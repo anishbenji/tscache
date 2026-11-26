@@ -9,6 +9,7 @@ import { writes } from "./persist-harness";
 import { deferred, MemoryStore } from "./persist-memory-store";
 import {
   all,
+  allPages,
   batch,
   config,
   expectRecords,
@@ -383,6 +384,108 @@ describe("lazily loaded persistence (§4.10.8)", () => {
       () => expect(h.store.records("persist")).toEqual(recordsOf(h.engine)),
       { timeout: 4000, interval: 1 },
     );
+  });
+});
+
+describe("a failed chunk reports stops after draining its waiting calls (§4.10.8)", () => {
+  function waiting(
+    onStopped?: (
+      event: Stop,
+      engine: Engine,
+      persistence: HostedPersistence,
+    ) => void,
+  ) {
+    vi.useFakeTimers({ now: 0 });
+    const engine = new Engine();
+    const store = new MemoryStore();
+    const chunk = deferred<LazyPersist>();
+    const stops: string[] = [];
+    const persistence = new HostedPersistence(
+      engine,
+      () => chunk.promise,
+      async () => store,
+      {
+        onStopped: (event) => {
+          stops.push(event.cacheId);
+          onStopped?.(event, engine, persistence);
+        },
+      },
+    );
+    for (const id of ["A", "B"]) {
+      engine.cache(config({ id }));
+      store.seed(id, fixture({ id }, [0, 4]));
+    }
+    return { engine, store, chunk, stops, persistence };
+  }
+
+  it("a removal from A's stop listener waits for B's cleanup", async () => {
+    let removal: ReturnType<typeof tracked> | undefined;
+    const h = waiting(({ cacheId }, engine, persistence) => {
+      if (cacheId === "A") {
+        removal = tracked(
+          Promise.resolve(
+            persistence.durably("B", () => engine.invalidate("B", all)),
+          ).then(() => undefined),
+        );
+      }
+    });
+    void h.persistence.open("A");
+    void h.persistence.open("B");
+    const cleanup = h.store.gate("write");
+    h.chunk.reject(new Error("chunk failed"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(h.stops).toEqual(["A", "B"]);
+    expect(removal?.done).toBe(false);
+    expect(writes(h.store)).toMatchObject([{ cacheId: "B", settled: false }]);
+
+    cleanup.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(removal?.done).toBe(true);
+    expect(writes(h.store)).toMatchObject([
+      {
+        cacheId: "B",
+        settled: true,
+        plan: {
+          strict: true,
+          deletePages: allPages,
+          putPages: [],
+          putCache: null,
+        },
+      },
+    ]);
+    expect(h.store.records("B")).toEqual({ cache: undefined, pages: [] });
+  });
+
+  it("a throwing stop listener rejects neither open and drops no report", async () => {
+    const h = waiting(({ cacheId }) => {
+      if (cacheId === "A") throw new Error("listener failed");
+    });
+    const opens = Promise.allSettled([
+      h.persistence.open("A"),
+      h.persistence.open("B"),
+    ]);
+    h.chunk.reject(new Error("chunk failed"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(h.stops).toEqual(["A", "B"]);
+    expect(await opens).toEqual([
+      { status: "fulfilled", value: undefined },
+      { status: "fulfilled", value: undefined },
+    ]);
+  });
+
+  it("an open after the failed drain reports its stop synchronously", async () => {
+    const h = waiting();
+    void h.persistence.open("A");
+    void h.persistence.open("B");
+    h.chunk.reject(new Error("chunk failed"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    h.engine.cache(config({ id: "C" }));
+    const opening = h.persistence.open("C");
+    expect(h.stops).toEqual(["A", "B", "C"]);
+    await opening;
   });
 });
 

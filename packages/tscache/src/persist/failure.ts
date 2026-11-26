@@ -5,19 +5,28 @@ export type Failure = { name: string; message: string };
  * The name and message of a thrown or rejected value. Total: it never
  * throws, whatever the value (a revoked `Proxy`, a throwing getter, an
  * object without a prototype), so a failure path that reports one always
- * runs to its end. A value it cannot read becomes `{ name: "Error",
- * message: "Error" }` (Codex gate round 5, R5-3; security lane run 4,
+ * runs to its end. Each field is read on its own, so a readable name
+ * survives an unreadable message (step 144, residual 2): a field it cannot
+ * read becomes `"Error"` (Codex gate round 5, R5-3; security lane run 4,
  * S4.1).
  */
 export function failureOf(error: unknown): Failure {
-  let name: unknown;
+  const source = (typeof error === "object" && error !== null ? error : {}) as {
+    name?: unknown;
+    message?: unknown;
+  };
+  let name = "Error";
+  try {
+    const value = source.name;
+    if (typeof value === "string") name = value;
+  } catch {
+    // Keeps "Error".
+  }
   let message: unknown;
   try {
-    ({ name, message } = (
-      typeof error === "object" && error !== null ? error : {}
-    ) as { name?: unknown; message?: unknown });
+    message = source.message;
   } catch {
-    return { name: "Error", message: "Error" };
+    return { name, message: "Error" };
   }
   let text = "Error";
   if (typeof message === "string") text = message;
@@ -28,5 +37,5 @@ export function failureOf(error: unknown): Failure {
       // Keeps "Error".
     }
   }
-  return { name: typeof name === "string" ? name : "Error", message: text };
+  return { name, message: text };
 }

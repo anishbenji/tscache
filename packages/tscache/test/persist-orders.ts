@@ -23,9 +23,10 @@
  *
  * After every event the run checks the properties below, each named after
  * the rule it comes from (docs/architecture.md §4.10.6 and §4.10.8, N58, N59
- * with user decisions 113 A and 123 A, N61, checklist §12). They are stated
- * on what the store, the opener and the calls' answers show, never on the
- * code's own state. A hosted order in which the chunk fails is also replayed
+ * with user decisions 113 A, 123 A, 131 A and 156 A1, N61, checklist §12).
+ * They are stated on what the store, the opener and the calls' answers
+ * show, never on the code's own state. A hosted order in which the chunk
+ * fails is also replayed
  * with the same calls made after the failure, and must leave the same store
  * log (`arrivalOrder`, round 4, R4-1).
  */
@@ -167,8 +168,8 @@ class Run {
   readonly events: string[] = [];
   readonly persister: Persister | undefined = undefined;
   readonly persistence: HostedPersistence | undefined = undefined;
-  /** Removals answered with records left under decision #131's case. */
-  open131 = 0;
+  /** Whether a stop reached the pending-removal case of #131 A and #156 A1. */
+  reached131 = false;
   violation: Violation | undefined;
   /** What the run did; a replay has none. */
   readonly trace: Trace[] = [];
@@ -647,6 +648,30 @@ function check(run: Run, final: boolean): void {
   const removalsOf = (id: string) => removals.filter((r) => r.cacheId === id);
   /** When a removal was made: its op may make it after an await. */
   const made = (r: Call) => (r.removed ?? r.start).seq;
+  /** A removal made but neither answered nor made durable by this point. */
+  const pendingAt = (r: Call, at: Point): boolean => {
+    if (r.removed === undefined) return false;
+    const m = r.removed.seq;
+    const madeDurable = (o: Op) =>
+      o.end?.ok === true && m < o.end.seq && o.end.seq < at.seq;
+    return (
+      m < at.seq &&
+      (r.end?.seq ?? Infinity) > at.seq &&
+      !writes.some(
+        (w) => w.cacheId === r.cacheId && w.start.seq > m && madeDurable(w),
+      ) &&
+      !storeClears.some(madeDurable) &&
+      !clears.some((c) => {
+        const opening = emptied(c);
+        const end = opening?.end?.seq ?? Infinity;
+        return opening?.outcome === "absent" && m < end && end < at.seq;
+      })
+    );
+  };
+  const pendingAtStop = (id: string): boolean => {
+    const stop = stopOf(id);
+    return stop !== undefined && removalsOf(id).some((r) => pendingAt(r, stop));
+  };
   const storeOpenAt = (seq: number) =>
     openers.some((o) => o.end?.ok === true && o.end.seq < seq);
   /**
@@ -674,16 +699,18 @@ function check(run: Run, final: boolean): void {
   };
   /**
    * The cleanup of `id` was queued before the barrier starting at `bs`: its
-   * cache stopped before it, and the stop queued it (not a load's stop) or a
-   * removal between the stop and `bs` did. It runs ahead of the clear, so a
-   * removal of the cache waits for it (§4.10.6 (i), (l)).
+   * cache stopped before it, and the stop queued it (an ordinary stop or
+   * one with a pending removal), or a removal between the stop and `bs`
+   * did. It runs ahead of the clear, so a removal of the cache waits
+   * for it (§4.10.6 (i), (l)).
    */
   const queuedBefore = (id: string, bs: number): boolean => {
     const stop = stopOf(id);
     return (
       stop !== undefined &&
       stop.seq < bs &&
-      (!loadStop(id) ||
+      (!deferredStop(id) ||
+        pendingAtStop(id) ||
         removalsOf(id).some((x) => made(x) > stop.seq && made(x) < bs))
     );
   };
@@ -726,6 +753,7 @@ function check(run: Run, final: boolean): void {
       stop !== undefined &&
       stop.seq < bs &&
       deferredStop(id) &&
+      !pendingAtStop(id) &&
       !removalsOf(id).some((x) => made(x) > stop.seq && made(x) < bs) &&
       !clears.some(
         (k) =>
@@ -913,6 +941,12 @@ function check(run: Run, final: boolean): void {
     }
   }
 
+  const failedBetween = (from: number, to: number) =>
+    openers.some(
+      (o) =>
+        o.end !== undefined && !o.end.ok && from < o.end.seq && o.end.seq < to,
+    );
+
   // N58, §4.10.6 Durability: a removal answers once its records are gone,
   // or once a failure the spec names released it.
   const accepted: Call[] = [];
@@ -934,17 +968,8 @@ function check(run: Run, final: boolean): void {
       last !== undefined &&
       ((last.end !== undefined && !last.end.ok && last.end.seq < a.seq) ||
         abandoned(last));
-    // §4.10.6 Open, Stopping: no store could be opened for it: an opening
-    // failed before a stop that came after the removal, or after the stop
-    // (its cleanup's), or one hung past the deadline.
-    const failedBetween = (from: number, to: number) =>
-      openers.some(
-        (o) =>
-          o.end !== undefined &&
-          !o.end.ok &&
-          o.end.seq > from &&
-          o.end.seq < to,
-      );
+    // §4.10.6 Open, Stopping: the cleanup's own opening failed after
+    // the stop, or an opening hung past the deadline.
     // Not while a persister's clearAll that owns the removal (ownedBy), or
     // one its cache stopped during, is pending at the answer: the clear is
     // the cache's deletion and settles the removal (§4.10.6 (l), Success;
@@ -965,8 +990,7 @@ function check(run: Run, final: boolean): void {
       stopped &&
       stop !== undefined &&
       !storeOpenAt(Math.min(a.seq, stop.seq)) &&
-      ((stop.seq > made(r) && failedBetween(-1, stop.seq)) ||
-        failedBetween(stop.seq, a.seq) ||
+      (failedBetween(stop.seq, a.seq) ||
         openers.some((o) => o.start.seq < a.seq && abandoned(o)));
     // N61, §4.10.6 The writer: its cleanup's deadline passed while a store
     // call or an opening still held the writer or the store.
@@ -1000,15 +1024,16 @@ function check(run: Run, final: boolean): void {
       return made(r) >= bs.seq || !stoppedAt(id, made(r));
     });
     // §4.10.6 Stopping: a stop with no store open, which did not end the
-    // load, has no cleanup at all, so no later removal deletes anything
-    // (decision #131's family). A stop after a failed opening defers its
-    // cleanup instead, and is not this case.
+    // load and held no pending removal, has no cleanup at all. A stop
+    // after a failed opening defers its cleanup instead.
     const noCleanup =
       stopped &&
       stop !== undefined &&
       !loadStop(id) &&
       !storeOpenAt(stop.seq) &&
-      !failedBetween(-1, stop.seq);
+      !failedBetween(-1, stop.seq) &&
+      made(r) > stop.seq &&
+      !pendingAtStop(id);
     // §4.10.6 Failures, one cleanup at most: an earlier removal of the
     // stopped cache waited for it, and it left the records.
     const spent = accepted.some(
@@ -1032,15 +1057,38 @@ function check(run: Run, final: boolean): void {
         "N58, §4.10.6 Durability: a removal answered with its records left",
         `removal ${id} at ${r.start.step}`,
       );
-    } else if (
-      (noCleanup || (openFailed && !stoppedAt(id, made(r)))) &&
-      !writeFailed &&
-      !clearFailed &&
-      !blocked
+    }
+  }
+
+  // #131 A and #156 A1: a removal pending at the stop waits for the cleanup.
+  for (const r of removals) {
+    const id = r.cacheId as string;
+    const stop = stopOf(id);
+    if (stop === undefined || !pendingAt(r, stop)) continue;
+    const clearPendingAtStop = clears.some(
+      (c) =>
+        c.start.seq < stop.seq &&
+        (c.end === undefined ? run.loaded() : c.loadedAtEnd) &&
+        (emptied(c)?.end?.seq ?? c.end?.seq ?? Infinity) > stop.seq,
+    );
+    if (clearPendingAtStop) continue;
+    run.reached131 = true;
+
+    const a = r.end;
+    if (a === undefined) continue;
+    const settledAfterStop = (o: Op) =>
+      o.start.seq > stop.seq && (o.end?.seq ?? Infinity) < a.seq;
+    if (
+      !clears.some((c) => failedClear(c) && (c.end?.seq ?? Infinity) < a.seq) &&
+      !writes.some((w) => w.cacheId === id && settledAfterStop(w)) &&
+      !storeClears.some(settledAfterStop) &&
+      !failedBetween(stop.seq, a.seq) &&
+      a.time - stop.time < T
     ) {
-      // Decision #131 (open): a removal not yet durable when the store could
-      // not be opened is released by the stop; the records stay. Pinned.
-      run.open131++;
+      run.fail(
+        "131 A: a removal pending at its cache's stop waits for the cleanup",
+        `removal ${id} at ${r.start.step}`,
+      );
     }
   }
 
@@ -1057,6 +1105,7 @@ function check(run: Run, final: boolean): void {
     const since = loadStop(id) ? open.start.seq : stop.seq;
     const deferredAt =
       deferredStop(id) &&
+      !pendingAtStop(id) &&
       stop.seq < m &&
       !removalsOf(id).some((x) => made(x) > stop.seq && made(x) < m) &&
       !clears.some(
@@ -1133,8 +1182,8 @@ interface Failure extends Violation {
 interface Explored {
   orders: number;
   failures: Failure[];
-  /** Orders that reached decision #131's case (pinned, not a failure). */
-  open131: number;
+  /** Orders that reached the pending-removal case with no clear pending. */
+  reached131: number;
 }
 
 /** Runs one order: its events up to `bound`, then time runs out. */
@@ -1287,12 +1336,12 @@ async function explore(
   bound: number,
   first: EventName,
 ): Promise<Explored> {
-  const result: Explored = { orders: 0, failures: [], open131: 0 };
+  const result: Explored = { orders: 0, failures: [], reached131: 0 };
   let prefix: number[] | undefined = [];
   while (prefix !== undefined) {
     const run = await runOrder(hosted, prefix, bound, first);
     result.orders++;
-    if (run.open131 > 0) result.open131++;
+    if (run.reached131) result.reached131++;
     if (run.violation !== undefined) {
       result.failures.push({
         ...run.violation,
@@ -1355,11 +1404,11 @@ export function orderTests(hosted: boolean): void {
       async (first) => {
         const result = await explore(hosted, BOUND, first);
         expect(byRule(result.failures)).toEqual({});
-        // Decision #131 (open): a removal not yet durable when the store's
-        // opening fails is released by the stop, its records left. Today's
-        // behaviour, pinned: the properties accept it, and it is reached.
+        // Decisions #131 A and #156 A1 reverse the old open131 pin, which
+        // accepted an answer at the stop with the records left on disk.
+        // The removal now waits for cleanup; the exploration must reach it.
         if (!hosted && first !== "clearAll") {
-          expect(result.open131).toBeGreaterThan(0);
+          expect(result.reached131).toBeGreaterThan(0);
         }
       },
       BOUND > 3 ? 900_000 : undefined,

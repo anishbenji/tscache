@@ -43,7 +43,8 @@ type StopEvent = ClientEvents["persistStopped"];
 /**
  * A stop's cleanup: true runs it now when a store is open, "deferred" at the
  * first later removal (a stop that ended the load, user decision 113 A),
- * false never.
+ * false never. Unless false, a stop of a cache holding a removal not yet
+ * durable queues the cleanup at once (user decision 131 A).
  */
 type Cleanup = boolean | "deferred";
 type Reason = StopEvent["reason"];
@@ -94,7 +95,9 @@ interface Tracked {
   cleaned: boolean;
   /**
    * Stopped: the stop ended the load, so its cleanup waits for the first
-   * later removal, which clears this (user decision 113 A).
+   * later removal, which clears this (user decision 113 A). Never set for a
+   * cache that held a removal not yet durable at the stop (user decision
+   * 131 A).
    */
   deferred: boolean;
   /**
@@ -228,7 +231,11 @@ export class Persister {
    */
   open(cacheId: string, startedAt?: number): Promise<void> {
     const known = this.#tracked.get(cacheId);
-    if (known !== undefined) return known.opened;
+    // After close() a known cache resolves at once, a held load included
+    // (§4.10.6, Close).
+    if (known !== undefined) {
+      return this.#closed ? Promise.resolve() : known.opened;
+    }
     let state: CacheState;
     try {
       state = cacheStateOf(this.#engine, cacheId);
@@ -659,6 +666,9 @@ export class Persister {
    * true, one cleanup job deletes its records. "deferred" (a stop that
    * ended the load) queues that job at the first later removal instead,
    * opening the store if need be (user decision 113 A); false has none.
+   * A cache holding a removal not yet durable has its cleanup queued at the
+   * stop, store open or not, unless `cleanup` is false or a clearAll is
+   * pending (user decision 131 A).
    */
   #stop(
     cache: Tracked,
@@ -673,7 +683,15 @@ export class Persister {
     this.#drop(cache);
     this.#dropJobs(cache);
     cache.resolveOpened();
-    if (cleanup === true && this.#store !== undefined) {
+    // A removal not yet durable waits for the cleanup now, also when no
+    // store is open: the cleanup opens one that exists (user decision 131 A).
+    const pending =
+      cleanup !== false &&
+      cache.removals > cache.durable &&
+      this.#barrier === undefined;
+    if ((cleanup === true && this.#store !== undefined) || pending) {
+      cache.deferred = false;
+      cache.absorbable = false;
       this.#queueCleanup(cache);
     } else {
       cache.deferred = cleanup === "deferred";

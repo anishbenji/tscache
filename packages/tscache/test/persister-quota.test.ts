@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { failureOf } from "../src/persist/failure";
 import { durably } from "../src/persist/persister";
 import {
   clearAll,
@@ -15,6 +16,7 @@ import {
   expectRecords,
   fixture,
   tracked,
+  unreadable,
 } from "./persist-test-helpers";
 
 // Contract tests for slice (c), the quota stop (architecture §4.10.6
@@ -30,6 +32,13 @@ const cleanupPlan = {
   putPages: [],
   putCache: null,
   strict: true,
+};
+
+const quotaWithUnreadableMessage = {
+  name: "QuotaExceededError",
+  get message(): string {
+    throw new Error("getter");
+  },
 };
 
 describe("a quota error stops the cache at once (§4.10.6, N47)", () => {
@@ -88,6 +97,25 @@ describe("a quota error stops the cache at once (§4.10.6, N47)", () => {
     await h.persister.durable("persist");
     expect(writes(h.store)).toHaveLength(2);
     expect(writes(h.store)[1]?.plan).toEqual(cleanupPlan);
+  });
+
+  it("a quota rejection with an unreadable message stops at once and runs strict cleanup", async () => {
+    const h = await opened();
+    const write = vi
+      .spyOn(h.store, "write")
+      .mockRejectedValueOnce(quotaWithUnreadableMessage);
+    h.engine.invalidate("persist", { start: 0, end: 0 });
+    await tick();
+
+    expect(h.stopped).toEqual([
+      {
+        cacheId: "persist",
+        reason: "quota-exceeded",
+        error: { name: "QuotaExceededError", message: "Error" },
+      },
+    ]);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(write).toHaveBeenNthCalledWith(2, "persist", cleanupPlan);
   });
 
   it("a retry rejected with QuotaExceededError stops at once, before the job's deadline", async () => {
@@ -302,5 +330,45 @@ describe("other rejections and the clearAll barrier keep their rules", () => {
     await finish(h.persister.flush());
     expect(writes(h.store)).toHaveLength(2);
     expectRecords(h.store.records("persist"), h.engine);
+  });
+});
+
+describe("failureOf reads each error field independently", () => {
+  it.each([
+    {
+      field: "message",
+      error: quotaWithUnreadableMessage,
+      expected: { name: "QuotaExceededError", message: "Error" },
+    },
+    {
+      field: "name",
+      error: {
+        get name(): string {
+          throw new Error("getter");
+        },
+        message: "readable message",
+      },
+      expected: { name: "Error", message: "readable message" },
+    },
+  ])(
+    "preserves the readable field when $field throws",
+    ({ error, expected }) => {
+      expect(failureOf(error)).toEqual(expected);
+    },
+  );
+
+  it.each(["null prototype", "revoked proxy", "throwing getter"] as const)(
+    "uses Error for both fields of a value with %s",
+    (kind) => {
+      expect(failureOf(unreadable(kind))).toEqual({
+        name: "Error",
+        message: "Error",
+      });
+    },
+  );
+
+  it("uses the error's string form for a non-string message", () => {
+    const error = Object.assign(new Error(), { message: 42 });
+    expect(failureOf(error)).toEqual({ name: "Error", message: String(error) });
   });
 });
