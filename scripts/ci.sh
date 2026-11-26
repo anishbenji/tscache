@@ -90,6 +90,7 @@ orders_log=$(mktemp)
 TSCACHE_EVENT_ORDERS=5 bunx vitest run --passWithNoTests=false \
   "${orders_files[@]}" >"$orders_log" 2>&1 &
 orders_pid=$!
+orders_started=$SECONDS
 # Whether the run is still going: `jobs -pr` lists its pid. Bash reaps a
 # finished job at once, and its pid may then belong to another process. A
 # non-empty list is not enough: when a signal stops the script during a
@@ -106,7 +107,10 @@ orders_running() {
 # remove the log.
 stop_orders() {
   if orders_running; then
-    kill "$orders_pid" 2>/dev/null || true
+    # By jobspec, not pid: the run can end and be reaped between the check
+    # and the kill, and bash then skips a reaped job instead of signalling a
+    # pid that may have been reused. Not `%1`: job numbers shift.
+    kill %TSCACHE_EVENT_ORDERS=5 2>/dev/null || true
     echo "Event-order run at bound 5 stopped early; its output so far:"
   else
     echo "Event-order run at bound 5 had finished; its output:"
@@ -140,9 +144,18 @@ bun scripts/bench.ts e2e --smoke
 # output, and fail with its status. Its output goes to a temporary file, so
 # a line every 30 s keeps this log growing while it runs: a review round
 # kills `bun run ci` after 600 s without output (scripts/review-watch.sh).
+# Those lines also keep that watchdog from stopping a hung run, so the run
+# has its own deadline from its start: 1200 s is 2.3 times the slowest
+# healthy local run (512 s), and on GitHub it fires at about 22 minutes,
+# before the job's 25-minute limit. The EXIT trap then stops the run and
+# prints its output.
 echo "Waiting for the event-order run at bound 5"
 waited=0
 while orders_running; do
+  if [ $((SECONDS - orders_started)) -ge 1200 ]; then
+    echo "Event-order run at bound 5 still running 1200 s after its start; stopping it" >&2
+    exit 124
+  fi
   sleep 5
   waited=$((waited + 5))
   if [ $((waited % 30)) -eq 0 ]; then
