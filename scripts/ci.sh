@@ -65,6 +65,19 @@ bun run fallow
 # below 95 (step 83 set it at 90; step 112 raised it).
 bun run fallow:health
 bunx vitest run --passWithNoTests
+# The persistence event-order tests once more at bound 5: every order of up
+# to 5 events (packages/tscache/test/persist-orders.ts; user decision 135).
+# The run above keeps bound 3. This one takes minutes, so it runs in the
+# background beside the steps below, after the main run so it does not
+# slow it; its output is printed and its status checked at the end, and the
+# trap stops it when a step fails first.
+orders_log=$(mktemp)
+TSCACHE_EVENT_ORDERS=5 bunx vitest run \
+  packages/tscache/test/persister-event-orders.test.ts \
+  packages/tscache/test/persist-hosted-event-orders.test.ts \
+  >"$orders_log" 2>&1 &
+orders_pid=$!
+trap 'kill "$orders_pid" 2>/dev/null || true; rm -f "$orders_log"' EXIT
 # What npm would publish: exactly the manifest, README, license and the
 # built code with its declarations, every entry among it; no test, fixture
 # or source map (scripts/check-pack.ts).
@@ -86,3 +99,11 @@ bunx playwright test --pass-with-no-tests
 bun scripts/size.ts
 bun scripts/bench.ts smoke
 bun scripts/bench.ts e2e --smoke
+# The bound 5 event-order run started after Vitest: wait for it, show its
+# output, and fail with its status.
+orders_status=0
+wait "$orders_pid" || orders_status=$?
+# Reaped: its pid may be reused, so the trap no longer kills it.
+trap 'rm -f "$orders_log"' EXIT
+cat "$orders_log"
+exit "$orders_status"

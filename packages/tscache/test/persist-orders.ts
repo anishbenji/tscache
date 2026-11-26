@@ -1337,13 +1337,15 @@ function byRule(
 const env = (globalThis as { process?: { env: Record<string, string> } })
   .process?.env;
 /**
- * Events per order: 3 in the normal suite and in `bun run ci`, 7,442 orders
- * (4,577 persister, 2,865 hosted) in about a second. TSCACHE_EVENT_ORDERS=5
- * runs every order that the round 1-3 reproductions fit (R3-2, the longest:
- * openA, clearAll, openB, invB, fail): 1,166,766 orders at round 4 (650,904
- * and 515,862); the hosted file has more since round 5's third loader
- * outcome. About 364 s for the two files side by side under the heavy-job
- * lock (step 132, round 5).
+ * Events per order: 3 in the normal suite (`bun run test`, and `bun run
+ * ci`'s main Vitest run), 7,442 orders (4,577 persister, 2,865 hosted) in
+ * about a second. TSCACHE_EVENT_ORDERS=5 runs every order that the round
+ * 1-3 reproductions fit (R3-2, the longest: openA, clearAll, openB, invB,
+ * fail): 1,166,766 orders at round 4 (650,904 and 515,862); the hosted file
+ * has more since round 5's third loader outcome. About 364 s for the two
+ * files side by side under the heavy-job lock (step 132, round 5).
+ * `bun run ci` also runs the two files at bound 5, in the background beside
+ * its later steps (scripts/ci.sh; user decision 135, step 143).
  */
 const BOUND = Number(env?.TSCACHE_EVENT_ORDERS ?? 3);
 
