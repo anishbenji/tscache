@@ -15,19 +15,16 @@ export function failureOf(error: unknown): Failure {
     name?: unknown;
     message?: unknown;
   };
-  let name = "Error";
-  try {
-    const value = source.name;
-    if (typeof value === "string") name = value;
-  } catch {
-    // Keeps "Error".
-  }
-  let message: unknown;
-  try {
-    message = source.message;
-  } catch {
-    return { name, message: "Error" };
-  }
+  // An unreadable field reads as "Error".
+  const field = (key: "name" | "message"): unknown => {
+    try {
+      return source[key];
+    } catch {
+      return "Error";
+    }
+  };
+  const name = field("name");
+  const message = field("message");
   let text = "Error";
   if (typeof message === "string") text = message;
   else {
@@ -37,5 +34,5 @@ export function failureOf(error: unknown): Failure {
       // Keeps "Error".
     }
   }
-  return { name, message: text };
+  return { name: typeof name === "string" ? name : "Error", message: text };
 }

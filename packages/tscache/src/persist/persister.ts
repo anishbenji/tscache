@@ -689,9 +689,8 @@ export class Persister {
       cleanup !== false &&
       cache.removals > cache.durable &&
       this.#barrier === undefined;
+    // `deferred` and `absorbable` are still false: only a stopped cache sets them.
     if ((cleanup === true && this.#store !== undefined) || pending) {
-      cache.deferred = false;
-      cache.absorbable = false;
       this.#queueCleanup(cache);
     } else {
       cache.deferred = cleanup === "deferred";
