@@ -363,3 +363,7 @@ The full before-and-after list is also in the director's `run/pr-144-spec-text.m
 - `bunx vitest run` on the 19 persist, persister, hosted and rpc-persist files except the hosted event orders: 321 passed; `persist-hosted-event-orders.test.ts` with `--testTimeout=60000`: 3 passed.
 - `bun scripts/test-clocks.ts`: 221 files clean.
 - Bound 5 through `heavy-run.sh`: `TSCACHE_EVENT_ORDERS=5` on `persister-event-orders.test.ts`, 3 passed in 176 s, exit 0; on `persist-hosted-event-orders.test.ts` with `--testTimeout=60000`, 3 passed in 343 s, exit 0.
+
+## History
+
+- **2026-11-27, fold.** The director folded the unpushed branch with `bin/fold-unpushed.sh` (USER 2026-11-27). The budget raise (was `d98fffdf`, now `ee74e3e4`) moved to right after the plan commit, reworded to say the 6,026 B is measured at the end of the step, so every commit passes `bun run size`; this settles the nit "Five commits are red on the size budget" above. The old head `49b5bcae` is the backup. The final tree is identical, and the branch keeps 12 commits. Commit hashes earlier in this file name the commits before the fold.
