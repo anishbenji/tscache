@@ -100,6 +100,8 @@ Red checks, on macOS bash 3.2.57 and GNU bash 5.2.37 (the security lane's build;
 
 `bash -n scripts/ci.sh` passes on both bashes.
 
+`heavy-run.sh "143 child: ci fix 4" bun run ci` at `c73e91a9`: exit 0 (755 s including the wait for the lock, taken at 18:16:30Z); main Vitest 180 files, 3517 passed; Playwright 202 passed (2.0 m); bound 5: 2 files, 6 passed, 364.2 s, with the progress line every 30 s of waiting and no deadline line.
+
 ## Contract-test changes
 
 None.
