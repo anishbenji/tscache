@@ -109,8 +109,22 @@ stop_orders() {
   if orders_running; then
     # By jobspec, not pid: the run can end and be reaped between the check
     # and the kill, and bash then skips a reaped job instead of signalling a
-    # pid that may have been reused. Not `%1`: job numbers shift.
+    # pid that may have been reused. Not `%1`: job numbers shift. The spec
+    # matches by prefix, so no other command here may start with
+    # `TSCACHE_EVENT_ORDERS=5`: an ambiguous spec signals nothing.
     kill %TSCACHE_EVENT_ORDERS=5 2>/dev/null || true
+    # Vitest stops on SIGTERM from its event loop, which a main thread
+    # blocked in synchronous code never reaches: after 5 s, SIGKILL, as
+    # scripts/review-watch.sh does. Vitest's watchdog then kills its workers.
+    local grace=0
+    while orders_running && [ "$grace" -lt 5 ]; do
+      sleep 1
+      grace=$((grace + 1))
+    done
+    if orders_running; then
+      kill -KILL %TSCACHE_EVENT_ORDERS=5 2>/dev/null || true
+      wait "$orders_pid" 2>/dev/null || true
+    fi
     echo "Event-order run at bound 5 stopped early; its output so far:"
   else
     echo "Event-order run at bound 5 had finished; its output:"
@@ -148,12 +162,14 @@ bun scripts/bench.ts e2e --smoke
 # has its own deadline from its start: 1200 s is 2.3 times the slowest
 # healthy local run (512 s), and on GitHub it fires at about 22 minutes,
 # before the job's 25-minute limit. The EXIT trap then stops the run and
-# prints its output.
+# prints its output. A run that has finished is judged by its own status,
+# however long it took; the deadline stops only a run still going.
+orders_deadline=1200
 echo "Waiting for the event-order run at bound 5"
 waited=0
 while orders_running; do
-  if [ $((SECONDS - orders_started)) -ge 1200 ]; then
-    echo "Event-order run at bound 5 still running 1200 s after its start; stopping it" >&2
+  if [ $((SECONDS - orders_started)) -ge "$orders_deadline" ]; then
+    echo "Event-order run at bound 5 still running ${orders_deadline} s after its start; stopping it" >&2
     exit 124
   fi
   sleep 5
