@@ -81,7 +81,8 @@ that removal deletes them, strict, and its call resolves once the deletion has s
 five seconds. A removal still waiting for the database when it fails to open, or when it does not open
 in time, deletes them the same way at once, and its call resolves once that deletion has settled. When
 the deletion fails as well, the records stay. So do they when the database opens only after the
-deletion's deadline: the removal has answered, and the records stay until a `clearAll` empties the
+deletion has given up at its deadline (at the deadline itself, whether the deletion still runs depends
+on whether the opening or the deadline's timer runs first): the removal has answered, and the records stay until a `clearAll` empties the
 database, since later removals write nothing; the next session loads them meanwhile. After
 the browser closes the database connection, a later load or write stops its cache with `'error'`, and
 the records stay, since the deletion fails too. A stop while `cache()` loads is emitted before the handle
