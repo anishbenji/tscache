@@ -80,7 +80,9 @@ its first later removal (`invalidate`, `clear`, a watermark moved back, a versio
 that removal deletes them, strict, and its call resolves once the deletion has settled, within about
 five seconds. A removal still waiting for the database when it fails to open, or when it does not open
 in time, deletes them the same way at once, and its call resolves once that deletion has settled. When
-the deletion fails as well, the records stay. Later removals write nothing. After
+the deletion fails as well, the records stay. So do they when the database opens only after the
+deletion's deadline: the removal has answered, and the records stay until a `clearAll` empties the
+database, since later removals write nothing; the next session loads them meanwhile. After
 the browser closes the database connection, a later load or write stops its cache with `'error'`, and
 the records stay, since the deletion fails too. A stop while `cache()` loads is emitted before the handle
 exists, so listen on the client:

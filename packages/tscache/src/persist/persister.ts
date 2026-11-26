@@ -97,7 +97,8 @@ interface Tracked {
    * Stopped: the stop ended the load, so its cleanup waits for the first
    * later removal, which clears this (user decision 113 A). Never set for a
    * cache that held a removal not yet durable at the stop (user decision
-   * 131 A).
+   * 131 A), unless a clearAll was pending then: the clear settles that
+   * removal (round 5, R5-1).
    */
   deferred: boolean;
   /**
@@ -1115,8 +1116,9 @@ export class Persister {
   }
 
   async #attemptCleanup(job: Job, cache: Tracked): Promise<void> {
-    // A deferred cleanup may find no store open: it opens one that exists
-    // (user decision 113 A). A failed opening fails the cleanup.
+    // A deferred cleanup, or one queued at the stop for a removal not yet
+    // durable, may find no store open: it opens one that exists (user
+    // decisions 113 A and 131 A). A failed opening fails the cleanup.
     const store =
       this.#store ?? (await this.#storeFor(true).catch(() => undefined));
     if (store !== undefined && this.#current === job) {
