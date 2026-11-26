@@ -5,13 +5,18 @@ export type Failure = { name: string; message: string };
  * The name and message of a thrown or rejected value. Total: it never
  * throws, whatever the value (a revoked `Proxy`, a throwing getter, an
  * object without a prototype), so a failure path that reports one always
- * runs to its end. Each field is read on its own, so a readable name
- * survives an unreadable message (step 144, residual 2): a field it cannot
- * read becomes `"Error"` (Codex gate round 5, R5-3; security lane run 4,
- * S4.1).
+ * runs to its end. Fields are read from objects and functions alike. Each
+ * field is read on its own, so a readable name survives an unreadable
+ * message (step 144, residual 2, and a callable value, round 2 R2-1): a
+ * field it cannot read becomes `"Error"` (Codex gate round 5, R5-3;
+ * security lane run 4, S4.1).
  */
 export function failureOf(error: unknown): Failure {
-  const source = (typeof error === "object" && error !== null ? error : {}) as {
+  // A function can carry fields too (a callable rejection value).
+  const readable =
+    (typeof error === "object" && error !== null) ||
+    typeof error === "function";
+  const source = (readable ? error : {}) as {
     name?: unknown;
     message?: unknown;
   };

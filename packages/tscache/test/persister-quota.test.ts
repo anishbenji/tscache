@@ -41,6 +41,16 @@ const quotaWithUnreadableMessage = {
   },
 };
 
+const callableQuotaWithUnreadableMessage = () => undefined;
+Object.defineProperty(callableQuotaWithUnreadableMessage, "name", {
+  value: "QuotaExceededError",
+});
+Object.defineProperty(callableQuotaWithUnreadableMessage, "message", {
+  get(): string {
+    throw new Error("getter");
+  },
+});
+
 describe("a quota error stops the cache at once (§4.10.6, N47)", () => {
   it("a flush rejected with QuotaExceededError stops with 'quota-exceeded', no retry, one cleanup", async () => {
     const h = await opened();
@@ -116,6 +126,26 @@ describe("a quota error stops the cache at once (§4.10.6, N47)", () => {
     ]);
     expect(write).toHaveBeenCalledTimes(2);
     expect(write).toHaveBeenNthCalledWith(2, "persist", cleanupPlan);
+  });
+
+  it("a callable quota rejection with an unreadable message stops without retrying", async () => {
+    const h = await opened();
+    const write = vi
+      .spyOn(h.store, "write")
+      .mockRejectedValueOnce(callableQuotaWithUnreadableMessage);
+    h.engine.invalidate("persist", { start: 0, end: 0 });
+    await tick();
+
+    expect(h.stopped).toEqual([
+      {
+        cacheId: "persist",
+        reason: "quota-exceeded",
+        error: { name: "QuotaExceededError", message: "Error" },
+      },
+    ]);
+    expect(write).toHaveBeenNthCalledWith(2, "persist", cleanupPlan);
+    await tick(10000);
+    expect(write).toHaveBeenCalledTimes(2);
   });
 
   it("a retry rejected with QuotaExceededError stops at once, before the job's deadline", async () => {
@@ -356,6 +386,13 @@ describe("failureOf reads each error field independently", () => {
       expect(failureOf(error)).toEqual(expected);
     },
   );
+
+  it("preserves a callable value's name when its message getter throws", () => {
+    expect(failureOf(callableQuotaWithUnreadableMessage)).toEqual({
+      name: "QuotaExceededError",
+      message: "Error",
+    });
+  });
 
   it.each(["null prototype", "revoked proxy", "throwing getter"] as const)(
     "uses Error for both fields of a value with %s",
