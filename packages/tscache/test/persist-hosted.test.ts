@@ -487,6 +487,26 @@ describe("a failed chunk reports stops after draining its waiting calls (§4.10.
     expect(h.stops).toEqual(["A", "B", "C"]);
     await opening;
   });
+
+  // Pre-review 1 (step 144): the open's own report goes through the same
+  // guard as the drained ones, so a throwing listener does not escape it.
+  it("an open after the failed drain answers when its stop listener throws", async () => {
+    const h = waiting(({ cacheId }) => {
+      if (cacheId === "C") throw new Error("listener failed");
+    });
+    void h.persistence.open("A");
+    void h.persistence.open("B");
+    h.chunk.reject(new Error("chunk failed"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    h.engine.cache(config({ id: "C" }));
+    let opening: Promise<void> | undefined;
+    expect(() => {
+      opening = h.persistence.open("C");
+    }).not.toThrow();
+    expect(h.stops).toEqual(["A", "B", "C"]);
+    await expect(opening).resolves.toBeUndefined();
+  });
 });
 
 // Implementer tests, written before the code (user decision 123 A; Codex
