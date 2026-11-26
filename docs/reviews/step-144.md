@@ -1,6 +1,6 @@
 # Step 144 — a removal waits for the cleanup its cache's stop queues (user decision 131 A), and step 132's three residuals
 
-Branch: `fix/144-removal-waits-cleanup` · Reviewer: Codex (gate), once the code lands · Rounds: 0 · Status: design pass; no code and no test yet · Verdict after triage: —
+Branch: `fix/144-removal-waits-cleanup` · Reviewer: Codex (gate), once the code lands · Rounds: 0 · Status: implemented (Codex's contract tests C1-C5 pass at bound 3); stopped for the director on two points: the size budget (`index (lazy, nested)` 26 B over) and an oracle gap at bound 5 (the contract test's `spent` rule, below) · Verdict after triage: —
 
 ## Scope
 
@@ -223,7 +223,10 @@ C1.1 to C1.5, C2 (five of six event-order tests), C3.1, C3.2, C4.1, C4.2's first
 
 ## Contract-test changes
 
-None yet. Planned: the retitle in C1 (assertions unchanged) and the flipped pin in C2, both by user decision 131 A.
+Both by user decisions 131 A and 156 A1; Codex made them with the contract tests, and no assertion was weakened.
+
+- **The flipped pin**, `packages/tscache/test/persist-orders.ts` (the event-order oracle). Old: the counter `open131` counted orders in which a removal not yet durable was released by a stop at a failed opening with its records left, the N58 property accepted that case (`openFailed`'s first disjunct and the unnarrowed `noCleanup`), and the test asserted `expect(result.open131).toBeGreaterThan(0)` ("today's behaviour, pinned"). New: that acceptance is gone, the new property "131 A: a removal pending at its cache's stop waits for the cleanup" rejects the old behaviour, and the counter is `reached131`, asserted `expect(result.reached131).toBeGreaterThan(0)`: the case is still reached, now under the property that forbids what the old pin accepted. Why: the old pin recorded behaviour the user has since decided against (131 A); keeping it would assert the defect.
+- **The retitle**, `packages/tscache/test/persister-deferred-cleanup.test.ts`. Old title: "is armed for a cache whose load a removal abandoned before the opening failed". New: "queues the cleanup at the stop when a removal abandoned the load: a later removal writes nothing". Assertions unchanged: its one strict write is now the cleanup queued at the stop rather than at the second removal, so the old title no longer described it.
 
 ## Decision concerns
 
@@ -238,3 +241,59 @@ None yet. Planned: the retitle in C1 (assertions unchanged) and the flipped pin 
 - Residual 1's reach is as stated. The persister has the same shape (`#openFailed` reports A before it stops B); decision 131 A fixes that one (C1.4).
 - Residual 2's fix, "read `name` and `message` in separate `try` blocks", is right, with one detail: an unreadable `message` must stay `"Error"` (Design section 3).
 - The `queuedBefore` note is right, and after 131 A needs the `pendingAtStop` exception as well (Design section 5).
+
+## Implementation
+
+Codex's contract tests C1-C5 (five files, uncommitted on `1211f615`) failed 17 tests and passed 306 on the plan's source (`bunx vitest run packages/tscache/test/persist packages/tscache/test/persister packages/tscache/test/rpc-persist`, the three source files set back to `1211f615` for the run); with the code below all 323 pass. They land in the code's commit, `fc860712`.
+
+- **#131 A with #156 A1** (`persister.ts`, `#stop`). One condition before the existing branch, as planned: a stop with `cleanup !== false`, `removals > durable` and no `clearAll` pending queues the cleanup at once, store open or not; the cleanup job opens a store that exists (`#attemptCleanup`, unchanged), and `durable()` waits for it. The `Cleanup` type, `Tracked.deferred` and `#stop`'s TSDoc name the rule. The plan's `cache.deferred = false; cache.absorbable = false;` were left out (commit `f4dffb9b`): only a stopped cache sets either flag, and `#stop` runs once per cache, so both are still false there. Tests: C1.1-C1.5 (`persister-deferred-cleanup.test.ts`, "a removal pending when its cache stops"), C2 (the oracle and its new property), and C1.6's existing R5-1 orders, unchanged.
+- **Residual 1** (`hosted.ts`). One field, `#reports`, defined only while `#settle` runs the waiting calls: `#stopUnloaded` pushes its event there during the drain and reports at once otherwise; a `finally` after the drain reports the buffer in order. Every report goes through `#report`, which ignores a listener's failure, as the persister's does (the in-scope choice in the decisions log). Tests: C3.1-C3.3 (`persist-hosted.test.ts`, "a failed chunk reports stops after draining its waiting calls").
+- **Residual 2** (`failure.ts`). Each field is read through its own `try` (one small helper since `f4dffb9b`); an unreadable field reads as `"Error"`, so a readable name survives an unreadable message, and an unreadable message stays `"Error"` rather than `String(error)` (the in-scope choice). Tests: C4.1-C4.2 (`persister-quota.test.ts`).
+- **Residual 3** (`persister.ts`, `open`). A tracked cache returns `Promise.resolve()` once `#closed`, else its `opened`; unknown-id validation is unchanged. Tests: C5.1-C5.2 (`persister-queue.test.ts`, "close (§4.10.6)").
+- **Mutation check of the new property** (the plan's validation step). With `cleanup !== false` replaced by `cleanup === "deferred"` (A2: failed openings only), at bound 3, 7 tests fail: all five event-order tests on "131 A: a removal pending at its cache's stop waits for the cleanup", and C1.5's two hung-opening tests. Reverted by copying the file back; `git diff packages/tscache/src/` was then the implementation only.
+
+### Docs (commit `2911efbd`)
+
+- **§4.10.6 Stopping.** Old: "and, when a store is open and the stop did not end the cache's load, one _cleanup_ job follows: …". New: "and, when a store is open and the stop did not end the cache's load, or when the cache holds a removal not yet durable and no `clearAll` is pending, one _cleanup_ job follows: …". Added before "A stop that ends the load": "A stop never defers the cleanup of a cache holding a removal not yet durable: a removal that abandoned the load before the store failed to open, or whose flush reached its deadline while the opening hung, has its cleanup queued at the stop, which opens a store that exists when none is open, and its call waits for it, within one deadline after the stop (user decisions 131 A, 2026-11-25, and 156 A1, 2026-11-26, amending N59)."; "A stop that ends the load" became "Otherwise, a stop that ends the load".
+- **§4.10.6 Close.** Removed: "One exception: an `open` of a cache whose load was still pending at `close()` returns that load's promise, so it resolves when the load ends, at the load's deadline at the latest."
+- **§4.10.1, What can outlive a removal.** Old: "Only a disk that refuses every write: when the removal's write has not landed by its deadline and the deletion that follows the stop fails or times out too, …". New: "Only a disk that refuses every write or cannot be opened: when the removal's write has not landed by its deadline, or the store failed to open first, and the deletion that follows the stop fails or times out too, …". The optional addition to "When calls wait for the disk" was not made: that sentence is true as written.
+- **§4.10.8**, after "and the call answers once it settled (user decision 123 A, 2026-11-21).": "The stops of the calls that waited are reported once they have all run, in arrival order, so a removal made when a stop is reported finds its cache stopped and waits for its cleanup; a listener's failure is ignored, as the persister ignores it (step 144)." `hosted.ts`'s module comment says the same.
+- **`site/guides/persistence.md`**, after "… and its call resolves once the deletion has settled, within about five seconds.": "A removal still waiting for the database when it fails to open, or when it does not open in time, deletes them the same way at once, and its call resolves once that deletion has settled."
+- **N59**: a new section, "Amendment, 2026-11-25 (user decisions 131 A and 156 A1)". Its §8 row summary is unchanged.
+- **`docs/releases/0.3.0.md`**, Compatibility: one bullet, such a removal now deletes the records and can take up to one more deadline.
+
+### Size (stopped here, as the brief requires)
+
+`bun run build`, then `bun run size` (brotli; exact bytes from `measureEntry` in `scripts/size-measure.ts`). `budgets.json` is not edited.
+
+| Entry                  | `1211f615` (plan) | `fc860712` (code) | `f4dffb9b` (shrunk) |   Budget |                  |
+| ---------------------- | ----------------: | ----------------: | ------------------: | -------: | ---------------- |
+| `index`                |           5 858 B |           5 858 B |             5 858 B |  5 952 B | ok               |
+| `index (lazy)`         |          18 409 B |          18 409 B |            18 409 B | 18 576 B | ok               |
+| `index (lazy, nested)` |           5 997 B |           6 036 B |         **6 026 B** |  6 000 B | **over by 26 B** |
+| `worker`               |          20 118 B |          20 166 B |            20 173 B | 20 640 B | ok               |
+| `worker (lazy)`        |           5 929 B |           5 963 B |             5 949 B |  6 448 B | ok               |
+
+`index (lazy, nested)` is the persist chunk (`persist/lazy.ts`: the persister, `failureOf`, `clearDisk` and the IndexedDB adapter) that the in-process hosting loads with `import()`: before this step it had 3 B of headroom, and the decision's code alone exceeds it. The commit message of `f4dffb9b` says the chunk went "from 6031" bytes; the measured figure for `fc860712` is 6 036 B, as in the table (history is not rewritten). Further cuts would touch code outside the step. The options are the director's: raise `index:lazy:nested` under the repository's raise rule (`docs/benchmarking.md`), or ask for a shrink elsewhere in the chunk.
+
+### Event orders at bound 5 (stopped here: a contract test looks wrong)
+
+`~/code/tscache-reports/bin/heavy-run.sh "144 child: bound 5" env TSCACHE_EVENT_ORDERS=5 bunx vitest run packages/tscache/test/persister-event-orders.test.ts packages/tscache/test/persist-hosted-event-orders.test.ts` on `f4dffb9b`: exit 1 in 479 s; the hosted file passes (3 of 3), the persister file fails "starting with openA" and "starting with openB" (2 orders each), "starting with clearAll" passes. Both failures break one rule, "N58, §4.10.6 Durability: a removal answered with its records left":
+
+- `openA [opener fail] clearA [opener hold] next ok <opener > clearA (end)` (choices `1,1,0,3,5,3,0`, removal A at 5);
+- `openB [opener fail] invB [opener hold] next ok <opener > invB (end)` (choices `1,2,0,3,5,3,1`, removal B at 5).
+
+A replay of each order (a scratch copy of `persist-orders.ts` with `runOrder` exported, deleted afterwards) shows what happens: the first removal is made while the load waits for the opening (seq 3), the opening fails (seq 6) and the stop (seq 8) queues the cleanup under 131 A; the cleanup's own opening (`ifExists`, seq 9) hangs, so the cleanup reaches its deadline and the first removal answers at 1500 ms with the records left, which the oracle accepts (`openFailed`, an opening hung past the deadline). The opening then resolves, and the second removal answers at once: the stop's one cleanup is spent, so it waits for nothing (§4.10.6 Stopping: "One cleanup at most: later removals of the stopped cache wait for nothing"). The code does what the specification says.
+
+The oracle's `spent` rule (`persist-orders.ts`, "one cleanup at most") counts only an earlier accepted removal made after the stop (`stoppedAt(id, made(x))`), which was the only way to spend a cleanup under 113 A. Under 131 A, a removal made before the stop and pending at it waits for the same cleanup, and the rule misses it. A one-line widening fixes both orders in the replay, with no other rule then broken:
+
+```ts
+const spent = accepted.some(
+  (x) =>
+    x.cacheId === id &&
+    (stoppedAt(id, made(x)) || (stop !== undefined && pendingAt(x, stop))) &&
+    (x.end?.seq ?? Infinity) < made(r),
+);
+```
+
+It only widens what the oracle accepts, and every other order at bound 5 already passed, so the run needs no repeat to show this change alone settles it; a confirming bound-5 run after it lands is still advisable. It is a change to Codex's contract test, so it is not made here; the brief says to stop and report. `bun run ci` was not run: it would fail on the size budget, and the oracle change must land first.
