@@ -457,6 +457,43 @@ describe("a failed chunk reports stops after draining its waiting calls (§4.10.
     expect(h.store.records("B")).toEqual({ cache: undefined, pages: [] });
   });
 
+  // Codex round 1 (step 144): the stops are reported once every waiting
+  // call has run, the held op and the queued clearAll included, so the
+  // clear is the only deletion of B. Reporting them right after the opens
+  // would write a separate cleanup for B ahead of the clear.
+  it("a removal from A's stop listener behind a queued clearAll waits for the clear alone", async () => {
+    let removal: ReturnType<typeof tracked> | undefined;
+    const h = waiting(({ cacheId }, engine, persistence) => {
+      if (cacheId === "A") {
+        removal = tracked(
+          Promise.resolve(
+            persistence.durably("B", () => engine.invalidate("B", all)),
+          ).then(() => undefined),
+        );
+      }
+    });
+    void h.persistence.open("A");
+    void h.persistence.open("B");
+    void h.persistence.durably("A", () => h.engine.put("A", batch([1])));
+    const cleared = tracked(
+      Promise.resolve(h.persistence.clearAll()).then(() => undefined),
+    );
+    const clear = h.store.gate("clearAll");
+    h.chunk.reject(new Error("chunk failed"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(h.stops).toEqual(["A", "B"]);
+    expect(h.store.log.map((call) => call.kind)).toEqual(["clearAll"]);
+    expect(removal?.done).toBe(false);
+
+    clear.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(removal?.done).toBe(true);
+    expect(cleared.done).toBe(true);
+    expect(writes(h.store)).toEqual([]);
+    expect(h.store.records("B")).toEqual({ cache: undefined, pages: [] });
+  });
+
   it("a throwing stop listener rejects neither open and drops no report", async () => {
     const h = waiting(({ cacheId }) => {
       if (cacheId === "A") throw new Error("listener failed");
