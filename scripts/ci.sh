@@ -71,13 +71,38 @@ bunx vitest run --passWithNoTests
 # background beside the steps below, after the main run so it does not
 # slow it; its output is printed and its status checked at the end, and the
 # trap stops it when a step fails first.
+orders_files=(
+  packages/tscache/test/persister-event-orders.test.ts
+  packages/tscache/test/persist-hosted-event-orders.test.ts
+)
+# Vitest reads the paths as filters, and the repository config passes with
+# no tests, so a renamed file would drop out of the run unnoticed.
+for f in "${orders_files[@]}"; do
+  [ -f "$f" ] || {
+    echo "event-order test file missing: $f" >&2
+    exit 1
+  }
+done
 orders_log=$(mktemp)
-TSCACHE_EVENT_ORDERS=5 bunx vitest run \
-  packages/tscache/test/persister-event-orders.test.ts \
-  packages/tscache/test/persist-hosted-event-orders.test.ts \
-  >"$orders_log" 2>&1 &
+TSCACHE_EVENT_ORDERS=5 bunx vitest run --passWithNoTests=false \
+  "${orders_files[@]}" >"$orders_log" 2>&1 &
 orders_pid=$!
-trap 'kill "$orders_pid" 2>/dev/null || true; rm -f "$orders_log"' EXIT
+# On an early exit (a later step failed, or a signal): stop the run if it is
+# still going, print what it wrote so a failure of its own is not lost, and
+# remove the log. Bash reaps a finished job at once, and its pid may then
+# belong to another process, so only a job that `jobs -pr` lists as running
+# is killed; it is the script's only background job.
+stop_orders() {
+  if [ -n "$(jobs -pr)" ]; then
+    kill "$orders_pid" 2>/dev/null || true
+    echo "Event-order run at bound 5 stopped early; its output so far:"
+  else
+    echo "Event-order run at bound 5 had finished; its output:"
+  fi
+  cat "$orders_log" 2>/dev/null || true
+  rm -f "$orders_log"
+}
+trap stop_orders EXIT
 # What npm would publish: exactly the manifest, README, license and the
 # built code with its declarations, every entry among it; no test, fixture
 # or source map (scripts/check-pack.ts).
@@ -100,10 +125,22 @@ bun scripts/size.ts
 bun scripts/bench.ts smoke
 bun scripts/bench.ts e2e --smoke
 # The bound 5 event-order run started after Vitest: wait for it, show its
-# output, and fail with its status.
+# output, and fail with its status. Its output goes to a temporary file, so
+# a line every 30 s keeps this log growing while it runs: a review round
+# kills `bun run ci` after 600 s without output (scripts/review-watch.sh).
+echo "Waiting for the event-order run at bound 5"
+waited=0
+while [ -n "$(jobs -pr)" ]; do
+  sleep 5
+  waited=$((waited + 5))
+  if [ $((waited % 30)) -eq 0 ]; then
+    echo "Event-order run at bound 5 still running after ${waited} s of waiting"
+  fi
+done
 orders_status=0
 wait "$orders_pid" || orders_status=$?
-# Reaped: its pid may be reused, so the trap no longer kills it.
-trap 'rm -f "$orders_log"' EXIT
+trap - EXIT
 cat "$orders_log"
-exit "$orders_status"
+rm -f "$orders_log"
+# Exit only on failure, so a step added below still runs.
+[ "$orders_status" -eq 0 ] || exit "$orders_status"

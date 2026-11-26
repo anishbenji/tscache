@@ -1342,8 +1342,9 @@ const env = (globalThis as { process?: { env: Record<string, string> } })
  * about a second. TSCACHE_EVENT_ORDERS=5 runs every order that the round
  * 1-3 reproductions fit (R3-2, the longest: openA, clearAll, openB, invB,
  * fail): 1,166,766 orders at round 4 (650,904 and 515,862); the hosted file
- * has more since round 5's third loader outcome. About 364 s for the two
- * files side by side under the heavy-job lock (step 132, round 5).
+ * has more since round 5's third loader outcome. About 486 s for the two
+ * files side by side, measured in `bun run ci` on the development machine
+ * (step 143, 2026-11-26; 364 s and 512 s in step 132's rounds 5 and 6).
  * `bun run ci` also runs the two files at bound 5, in the background beside
  * its later steps (scripts/ci.sh; user decision 135, step 143).
  */
