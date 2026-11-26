@@ -64,7 +64,10 @@ bun run fallow
 # The health floor: the project's Fallow health score (0-100) may not drop
 # below 95 (step 83 set it at 90; step 112 raised it).
 bun run fallow:health
-bunx vitest run --passWithNoTests
+# Without TSCACHE_EVENT_ORDERS, so a value exported by the caller cannot
+# change this run's bound: it keeps the harness default, bound 3, set only
+# in packages/tscache/test/persist-orders.ts.
+env -u TSCACHE_EVENT_ORDERS bunx vitest run --passWithNoTests
 # The persistence event-order tests once more at bound 5: every order of up
 # to 5 events (packages/tscache/test/persist-orders.ts; user decision 135).
 # The run above keeps bound 3. This one takes minutes, so it runs in the
