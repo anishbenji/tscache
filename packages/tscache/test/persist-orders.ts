@@ -1034,12 +1034,14 @@ function check(run: Run, final: boolean): void {
       !failedBetween(-1, stop.seq) &&
       made(r) > stop.seq &&
       !pendingAtStop(id);
-    // §4.10.6 Failures, one cleanup at most: an earlier removal of the
-    // stopped cache waited for it, and it left the records.
+    // §4.10.6 Failures, one cleanup at most: an earlier removal waited
+    // for the cleanup and it left the records. Under #156 A1, a removal
+    // already pending at the stop waits for that same cleanup.
     const spent = accepted.some(
       (x) =>
         x.cacheId === id &&
-        stoppedAt(id, made(x)) &&
+        (stoppedAt(id, made(x)) ||
+          (stop !== undefined && pendingAt(x, stop))) &&
         (x.end?.seq ?? Infinity) < made(r),
     );
     if (writeFailed || openFailed || clearFailed || blocked || noCleanup) {
