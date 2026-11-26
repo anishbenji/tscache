@@ -33,7 +33,7 @@ resolves, to the listeners attached by then. Check `client.mode` if persistence 
 - A removal (`invalidate`, `clear`, a watermark moved back, a version change, `clearAll`) is written at
   once, and the call that made it resolves only once it is durable, or once persistence of the cache has
   stopped and any attempt to delete its records has settled. Such a call takes at most about ten
-  seconds on a failing disk.
+  seconds on a failing disk, or about fifteen when it also waited for the persistence module to load.
 - When the last tab closes, the worker writes what was still waiting. Where the browser supports it
   (Chromium), tscache creates the worker with `extendedLifetime`, which keeps it running about 30 seconds
   after its last tab so that write can land. Elsewhere the option is ignored, and a worker that ends
@@ -80,10 +80,12 @@ its first later removal (`invalidate`, `clear`, a watermark moved back, a versio
 that removal deletes them, strict, and its call resolves once the deletion has settled, within about
 five seconds. A removal still waiting for the database when it fails to open, or when it does not open
 in time, deletes them the same way at once, and its call resolves once that deletion has settled. When
-the deletion fails as well, the records stay. So do they when the database opens only after the
-deletion has given up at its deadline (at the deadline itself, whether the deletion still runs depends
-on whether the opening or the deadline's timer runs first): the removal has answered, and the records stay until a `clearAll` empties the
-database, since later removals write nothing; the next session loads them meanwhile. After
+the deletion fails as well, the records stay. With the persistence module loaded, so do they when the
+database opens only after the deletion has given up at its deadline: the removal has answered, and the
+records stay until a `clearAll` empties the database, since later removals write nothing; the next
+session loads them meanwhile. The deletion gives up only once the worker handles its deadline, so a
+database that opens just after the five seconds can still have them deleted. When the module failed to load,
+a database that opens after the removal has answered still has the cache's records deleted then. After
 the browser closes the database connection, a later load or write stops its cache with `'error'`, and
 the records stay, since the deletion fails too. A stop while `cache()` loads is emitted before the handle
 exists, so listen on the client:
@@ -120,7 +122,7 @@ worker's first use of persistence or soon after a first `cache()`, the call wait
 first, so it can take up to ten seconds. When the module failed to load, `clearAll` still tries once to
 empty the database, within five seconds; when that fails as well, the records stay. In that case only, a
 database that opens after the call has answered is still emptied then; with the module loaded, a
-database that opens after the five seconds is not emptied.
+database that opens once the worker has handled the five-second deadline is not emptied.
 
 A client hosted in a dedicated worker or in-process persists nothing, but its `clearAll` empties the
 database too, so a logout from any page removes what a SharedWorker session stored. It loads the
