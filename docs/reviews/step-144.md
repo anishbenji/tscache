@@ -326,3 +326,40 @@ Under director decision 162 A, `index:lazy:nested` in `packages/tscache/bench/bu
 | `vite`                 |  1 266 B |        1 488 B |   unchanged |
 
 No other entry was over its budget. `bun run size` then passes. Per #162 A, whichever of steps 135 and 144 merges second re-measures and keeps the larger rule-derived budget (step 135 measured 6,085 B there, for 6,608 B).
+
+## Pre-review 1 and security lane 1
+
+Head `6ffa19a0`. Pre-review 1 (Claude Fable 5.2) and security lane 1 found no P0 or P1. Both verdicts: merge after fixes. Every finding is fixed except the size-red commits, which need a history rewrite and are left for the user.
+
+### Pre-review 1
+
+**[P2] §4.10.6 Open still says the cleanup of every cache waits for a removal.** Fixed in `761529cc`. The Open rule disagreed with Stopping for #131's own case. Before: "every tracked cache and every persisted cache opened later stop with `'unavailable'`; their cleanup waits for a removal (Failures, below), since no store is open." After: "…; their cleanup waits for a removal (Failures, below), since no store is open, unless the cache holds a removal not yet durable: its cleanup is then queued at the stop (Stopping, below; user decisions 131 A and 156 A1)."
+
+**[P2] `Tracked.deferred` TSDoc says "never set" where the code sets it.** Fixed in `761529cc`, comments only. With a `clearAll` pending, a stop of a cache holding a removal not yet durable takes the `else` branch and sets `deferred`; the clear settles the removal (R5-1). Before: "Never set for a cache that held a removal not yet durable at the stop (user decision 131 A)." After: "Never set for a cache that held a removal not yet durable at the stop (user decision 131 A), unless a clearAll was pending then: the clear settles that removal (round 5, R5-1)." The comment in `#attemptCleanup`, before: "A deferred cleanup may find no store open: it opens one that exists (user decision 113 A)." After: "A deferred cleanup, or one queued at the stop for a removal not yet durable, may find no store open: it opens one that exists (user decisions 113 A and 131 A)."
+
+**[nit] Five commits are red on the size budget.** Not fixed here. `fc860712`, `2911efbd`, `f4dffb9b`, `f4375adc` and `8b7a8e3e` measure `index (lazy, nested)` at 6,036 B, then 6,026 B, against the 6,000 B budget that `d98fffdf` raises. Making every commit green means moving `d98fffdf` ahead of `fc860712`, which keeps #162 A's raise in its own commit. That is a history rewrite, so it is a fold for Anish at settle; the director puts the budget commit first in the fold commands (user, 2026-11-26). The commits this round adds are each green on their own.
+
+**Note: a listener that throws from an `open()` made after the chunk failed** (`hosted.ts:297-298`) was untested. Added in `e3152a36`: the open does not throw, the stop is reported and the open answers. Making `#report` rethrow for that cache fails the test.
+
+**Note: `docs/review-checklist.md` §12** (the quota and failures item) still states the rule from before #131 A. The checklist is a Never path, so it is not changed here: it needs its own `chore/` step, which the user agreed to on 2026-11-26 and merges.
+
+**Decision concern: a hung opening that rejects after the flush deadline.** The stop's cleanup joins that opening, fails with it and makes no `ifExists` attempt of its own. This is within §4.10.6 ("an opening that fails fails the cleanup"; "one cleanup at most") and #156 A1's stated cost, and the oracle accepts it. It is in the family of #157 B and #164 A, both in step 153's scope; no change here.
+
+### Security lane 1
+
+**[P2] A slow but healthy opening: the removal is answered, nothing is deleted, and the persister then uses the store.** Documented, not changed: user decision 164 A (2026-11-26) moves a deletion at the moment a late opening resolves to step 153, beside #157 B, with its own contract test. Until then the docs name the case (`761529cc`). §4.10.1, before: "Only a disk that refuses every write or cannot be opened: when the removal's write has not landed by its deadline, or the store failed to open first, and the deletion that follows the stop fails or times out too, the records written before the removal stay, and a later session that can read them loads them." After: "Only a disk that refuses every write, cannot be opened, or opens too slowly: … the records written before the removal stay, and a later session that can read them loads them. That includes a slow opening: one that hangs past the deletion's deadline and then succeeds. The removal has answered by then, the worker's other caches use the store, and the removed cache's records stay until a `clearAll` empties the store, since later removals of the stopped cache write nothing; a later session loads them meanwhile (user decision 164 A moves a deletion to the moment such an opening resolves; step 153)." The persistence guide, before: "When the deletion fails as well, the records stay. Later removals write nothing." After: "When the deletion fails as well, the records stay. So do they when the database opens only after the deletion's deadline: the removal has answered, and the records stay until a `clearAll` empties the database, since later removals write nothing; the next session loads them meanwhile."
+
+**[P2] "About 10 s in all" understates the wait of a removal held for the chunk.** Fixed in `761529cc`. The lane measured 14,999 ms: the chunk loads at 4,999 ms, then the opening hangs through the flush deadline and the cleanup's. This is within the checklist's bound and the oracle's `3 * T` hosted limit; only the wording was wrong. §4.10.1, before: "On a failing disk such a call therefore takes at most about 10 s, and it never rejects." After: "On a failing disk such a call therefore takes at most about 10 s, or up to about 15 s when it also waited for the persistence code to load (the import has its own `timeoutMs`, §4.10.8), and it never rejects." The 0.3.0 release note, before: "(about 10 s in all on a failing disk)". After: "(about 10 s in all on a failing disk, or up to about 15 s when the removal also waited for the persistence code to load)".
+
+**[P2] Oracle: `queuedBefore` counts a removal pending at the stop even when a `clearAll` was pending at that stop.** Fixed in `d09188eb`, test-only. Codex, as contract-test author, made the change after checking it against §4.10.6. A removal pending at the stop counts as queued cleanup only when no `clearAll` was pending at the stop (`queuedAtStop`, used by `queuedBefore`, the barrier's `deferredAt` and the 113 A check), and a failed `clearAll` excuses such a removal only when its barrier began before the stop. Both make the oracle stricter. `queuedBefore` and the failed-clear excuse only narrow. The barrier's `deferredAt` is unchanged in effect, because a clear pending at the stop already fails its `clears` clause. The 113 A check's `deferredAt` gates a failure, so widening it is stricter too.
+
+**Decision concern: 156 A1 and a late opening.** Answered by user decision 164 A: step 153 adds the deletion when the late opening resolves.
+
+The full before-and-after list is also in the director's `run/pr-144-spec-text.md`, under "Spec text aligned with #131 A and #156 A1", for the user's review at merge (approved 2026-11-26).
+
+### Verification after these fixes (head `e3152a36`)
+
+- `bunx tsc -p packages/tscache --noEmit`: exit 0 before each commit.
+- `bunx vitest run` on the 19 persist, persister, hosted and rpc-persist files except the hosted event orders: 321 passed; `persist-hosted-event-orders.test.ts` with `--testTimeout=60000`: 3 passed.
+- `bun scripts/test-clocks.ts`: 221 files clean.
+- Bound 5 through `heavy-run.sh`: `TSCACHE_EVENT_ORDERS=5` on `persister-event-orders.test.ts`, 3 passed in 176 s, exit 0; on `persist-hosted-event-orders.test.ts` with `--testTimeout=60000`, 3 passed in 343 s, exit 0.
