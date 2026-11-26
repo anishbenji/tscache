@@ -1,6 +1,6 @@
 # Step 144 — a removal waits for the cleanup its cache's stop queues (user decision 131 A), and step 132's three residuals
 
-Branch: `fix/144-removal-waits-cleanup` · Reviewer: Codex (gate), once the code lands · Rounds: 0 · Status: implemented (Codex's contract tests C1-C5 pass at bound 3); stopped for the director on two points: the size budget (`index (lazy, nested)` 26 B over) and an oracle gap at bound 5 (the contract test's `spent` rule, below) · Verdict after triage: —
+Branch: `fix/144-removal-waits-cleanup` · Reviewer: Codex (gate), once the code lands · Rounds: 0 · Status: implemented (Codex's contract tests C1-C5 pass at bound 3); both stops resolved (the oracle correction `8b7a8e3e` under user decision 161 A, the budget raise `d98fffdf` under director decision 162 A; see "Resolution of the two stops") · Verdict after triage: —
 
 ## Scope
 
@@ -297,3 +297,32 @@ const spent = accepted.some(
 ```
 
 It only widens what the oracle accepts, and every other order at bound 5 already passed, so the run needs no repeat to show this change alone settles it; a confirming bound-5 run after it lands is still advisable. It is a change to Codex's contract test, so it is not made here; the brief says to stop and report. `bun run ci` was not run: it would fail on the size budget, and the oracle change must land first.
+
+## Resolution of the two stops
+
+### Stop 2, the oracle at bound 5: an oracle correction (commit `8b7a8e3e`)
+
+Under user decision 161 A, Codex, the contract-test author, checked the two flagged orders against §4.10.6 ("one cleanup at most": later removals of the stopped cache wait for nothing) and #156 A1 independently, without the director's conclusion. It agreed that both are oracle false positives and that the persister follows §4.10.6, and it made the change in `persist-orders.ts`: `spent` also counts an earlier removal pending at the stop, with a comment citing #156 A1. It replayed both orders red before the change and green after. The two orders:
+
+- `openA [opener fail] clearA [opener hold] next ok <opener > clearA (end)` (choices `1,1,0,3,5,3,0`);
+- `openB [opener fail] invB [opener hold] next ok <opener > invB (end)` (choices `1,2,0,3,5,3,1`).
+
+It is a correction for the case #156 A1 introduced, not a weakening: the rule still requires the one cleanup to have been spent by an earlier removal of the same cache that ended before the later removal was made, and before #131 A a removal pending at the stop could not wait for the stop's cleanup. The change is the expression shown under "Event orders at bound 5", as Biome formats it; it lands alone, test-only.
+
+### Stop 1, the size budget: raised by the repository's rule (commit `d98fffdf`)
+
+Under director decision 162 A, `index:lazy:nested` in `packages/tscache/bench/budgets.json` is raised by `budgetFor` (`scripts/size-budget.ts`: measured plus max(512 B, 3 %), rounded up to 16 B), in its own commit. Exact brotli bytes from `measureEntry` (`scripts/size-measure.ts`) after `bun run build` at `8b7a8e3e`:
+
+| Entry                  | Measured |     Old budget |  New budget |
+| ---------------------- | -------: | -------------: | ----------: |
+| `index`                |  5 858 B |        5 952 B |   unchanged |
+| `index (lazy)`         | 18 409 B |       18 576 B |   unchanged |
+| `index (lazy, nested)` |  6 026 B | 6 000 B (over) | **6 544 B** |
+| `worker`               | 20 173 B |       20 640 B |   unchanged |
+| `worker (lazy)`        |  5 949 B |        6 448 B |   unchanged |
+| `engine`               | 15 618 B |       16 016 B |   unchanged |
+| `fetcher`              |    178 B |          656 B |   unchanged |
+| `grid`                 |  3 725 B |        4 240 B |   unchanged |
+| `vite`                 |  1 266 B |        1 488 B |   unchanged |
+
+No other entry was over its budget. `bun run size` then passes. Per #162 A, whichever of steps 135 and 144 merges second re-measures and keeps the larger rule-derived budget (step 135 measured 6,085 B there, for 6,608 B).
