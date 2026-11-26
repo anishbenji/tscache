@@ -87,13 +87,22 @@ orders_log=$(mktemp)
 TSCACHE_EVENT_ORDERS=5 bunx vitest run --passWithNoTests=false \
   "${orders_files[@]}" >"$orders_log" 2>&1 &
 orders_pid=$!
+# Whether the run is still going: `jobs -pr` lists its pid. Bash reaps a
+# finished job at once, and its pid may then belong to another process. A
+# non-empty list is not enough: when a signal stops the script during a
+# later step, the trap runs while that step is still alive, and `jobs` lists
+# the step too.
+orders_running() {
+  case $'\n'"$(jobs -pr)"$'\n' in
+    *$'\n'"$orders_pid"$'\n'*) return 0 ;;
+  esac
+  return 1
+}
 # On an early exit (a later step failed, or a signal): stop the run if it is
 # still going, print what it wrote so a failure of its own is not lost, and
-# remove the log. Bash reaps a finished job at once, and its pid may then
-# belong to another process, so only a job that `jobs -pr` lists as running
-# is killed; it is the script's only background job.
+# remove the log.
 stop_orders() {
-  if [ -n "$(jobs -pr)" ]; then
+  if orders_running; then
     kill "$orders_pid" 2>/dev/null || true
     echo "Event-order run at bound 5 stopped early; its output so far:"
   else
@@ -130,7 +139,7 @@ bun scripts/bench.ts e2e --smoke
 # kills `bun run ci` after 600 s without output (scripts/review-watch.sh).
 echo "Waiting for the event-order run at bound 5"
 waited=0
-while [ -n "$(jobs -pr)" ]; do
+while orders_running; do
   sleep 5
   waited=$((waited + 5))
   if [ $((waited % 30)) -eq 0 ]; then
