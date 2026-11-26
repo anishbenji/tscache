@@ -78,7 +78,9 @@ and the next session loads them. A database that cannot be opened, or a persiste
 not load, stops every persisted cache of the worker the same way. Such a cache keeps its records until
 its first later removal (`invalidate`, `clear`, a watermark moved back, a version change, `clearAll`):
 that removal deletes them, strict, and its call resolves once the deletion has settled, within about
-five seconds. When the deletion fails as well, the records stay. Later removals write nothing. After
+five seconds. A removal still waiting for the database when it fails to open, or when it does not open
+in time, deletes them the same way at once, and its call resolves once that deletion has settled. When
+the deletion fails as well, the records stay. Later removals write nothing. After
 the browser closes the database connection, a later load or write stops its cache with `'error'`, and
 the records stay, since the deletion fails too. A stop while `cache()` loads is emitted before the handle
 exists, so listen on the client:
