@@ -697,12 +697,21 @@ function check(run: Run, final: boolean): void {
     }
     return start;
   };
+  const clearPendingAtStop = (stop: Point): boolean =>
+    clears.some(
+      (c) =>
+        c.start.seq < stop.seq &&
+        (c.end === undefined ? run.loaded() : c.loadedAtEnd) &&
+        (emptied(c)?.end?.seq ?? c.end?.seq ?? Infinity) > stop.seq,
+    );
+  const queuedAtStop = (id: string, stop: Point): boolean =>
+    pendingAtStop(id) && !clearPendingAtStop(stop);
   /**
    * The cleanup of `id` was queued before the barrier starting at `bs`: its
    * cache stopped before it, and the stop queued it (an ordinary stop or
-   * one with a pending removal), or a removal between the stop and `bs`
-   * did. It runs ahead of the clear, so a removal of the cache waits
-   * for it (§4.10.6 (i), (l)).
+   * one with a pending removal and no pending clearAll), or a removal
+   * between the stop and `bs` did. It runs ahead of the clear, so a removal
+   * of the cache waits for it (§4.10.6 (i), (l)).
    */
   const queuedBefore = (id: string, bs: number): boolean => {
     const stop = stopOf(id);
@@ -710,7 +719,7 @@ function check(run: Run, final: boolean): void {
       stop !== undefined &&
       stop.seq < bs &&
       (!deferredStop(id) ||
-        pendingAtStop(id) ||
+        queuedAtStop(id, stop) ||
         removalsOf(id).some((x) => made(x) > stop.seq && made(x) < bs))
     );
   };
@@ -753,7 +762,7 @@ function check(run: Run, final: boolean): void {
       stop !== undefined &&
       stop.seq < bs &&
       deferredStop(id) &&
-      !pendingAtStop(id) &&
+      !queuedAtStop(id, stop) &&
       !removalsOf(id).some((x) => made(x) > stop.seq && made(x) < bs) &&
       !clears.some(
         (k) =>
@@ -1066,14 +1075,8 @@ function check(run: Run, final: boolean): void {
   for (const r of removals) {
     const id = r.cacheId as string;
     const stop = stopOf(id);
-    if (stop === undefined || !pendingAt(r, stop)) continue;
-    const clearPendingAtStop = clears.some(
-      (c) =>
-        c.start.seq < stop.seq &&
-        (c.end === undefined ? run.loaded() : c.loadedAtEnd) &&
-        (emptied(c)?.end?.seq ?? c.end?.seq ?? Infinity) > stop.seq,
-    );
-    if (clearPendingAtStop) continue;
+    if (stop === undefined || !pendingAt(r, stop) || clearPendingAtStop(stop))
+      continue;
     run.reached131 = true;
 
     const a = r.end;
@@ -1081,7 +1084,12 @@ function check(run: Run, final: boolean): void {
     const settledAfterStop = (o: Op) =>
       o.start.seq > stop.seq && (o.end?.seq ?? Infinity) < a.seq;
     if (
-      !clears.some((c) => failedClear(c) && (c.end?.seq ?? Infinity) < a.seq) &&
+      !clears.some(
+        (c) =>
+          failedClear(c) &&
+          barrierStart(c).seq < stop.seq &&
+          (c.end?.seq ?? Infinity) < a.seq,
+      ) &&
       !writes.some((w) => w.cacheId === id && settledAfterStop(w)) &&
       !storeClears.some(settledAfterStop) &&
       !failedBetween(stop.seq, a.seq) &&
@@ -1107,7 +1115,7 @@ function check(run: Run, final: boolean): void {
     const since = loadStop(id) ? open.start.seq : stop.seq;
     const deferredAt =
       deferredStop(id) &&
-      !pendingAtStop(id) &&
+      !queuedAtStop(id, stop) &&
       stop.seq < m &&
       !removalsOf(id).some((x) => made(x) > stop.seq && made(x) < m) &&
       !clears.some(
