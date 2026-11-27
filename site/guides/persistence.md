@@ -32,7 +32,7 @@ resolves, to the listeners attached by then. Check `client.mode` if persistence 
   first. A live tail that only rewrites provisional points writes nothing.
 - A removal (`invalidate`, `clear`, a watermark moved back, a version change, `clearAll`) is written at
   once, and the call that made it resolves only once it is durable, or once persistence of the cache has
-  stopped and any attempt to delete its records has settled. Such a call takes at most about ten
+  stopped and the one attempt to delete its records has ended. Such a call takes at most about ten
   seconds on a failing disk, or about fifteen when it also waited for the persistence module to load.
 - When the last tab closes, the worker writes what was still waiting. Where the browser supports it
   (Chromium), tscache creates the worker with `extendedLifetime`, which keeps it running about 30 seconds
@@ -76,16 +76,14 @@ the cache and tries once to delete its records, since the disk may still hold wh
 when that fails too, the records stay. A load whose read fails or does not finish in time deletes nothing: the records stay,
 and the next session loads them. A database that cannot be opened, or a persistence module that does
 not load, stops every persisted cache of the worker the same way. Such a cache keeps its records until
-its first later removal (`invalidate`, `clear`, a watermark moved back, a version change, `clearAll`):
-that removal deletes them, strict, and its call resolves once the deletion has settled, within about
-five seconds. A removal still waiting for the database when it fails to open, or when it does not open
-in time, deletes them the same way at once, and its call resolves once that deletion has settled. When
-the deletion fails as well, the records stay. With the persistence module loaded, so do they when the
-database opens only after the deletion has given up at its deadline: the removal has answered, and the
-records stay until a `clearAll` empties the database, since later removals write nothing; the next
-session loads them meanwhile. The deletion gives up only once the worker handles its deadline, so a
-database that opens just after the five seconds can still have them deleted. When the module failed to load,
-a database that opens after the removal has answered still has the cache's records deleted then. After
+its first later removal (`invalidate`, `clear`, a watermark moved back, a version change, `clearAll`),
+which deletes them within about five seconds. A removal still waiting for the database when it fails to
+open, or when it does not open in time, deletes them too. In every case the call resolves once one
+strict attempt to delete the records (the cache's own, or a pending `clearAll`) has ended, and when that
+attempt fails or runs out of time the records can stay until a `clearAll` empties the database, and the
+next session loads them meanwhile
+([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive),
+What can outlive a removal). After
 the browser closes the database connection, a later load or write stops its cache with `'error'`, and
 the records stay, since the deletion fails too. A stop while `cache()` loads is emitted before the handle
 exists, so listen on the client:
@@ -121,8 +119,9 @@ until it ends. When the logout comes while the worker's persistence module is st
 worker's first use of persistence or soon after a first `cache()`, the call waits for that loading
 first, so it can take up to ten seconds. When the module failed to load, `clearAll` still tries once to
 empty the database, within five seconds; when that fails as well, the records stay. In that case only, a
-database that opens after the call has answered is still emptied then; with the module loaded, a
-database that opens once the worker has handled the five-second deadline is not emptied.
+database that opens after the call has answered still has that clear run then, which can fail too; with
+the module loaded, a database that opens once the worker has handled the five-second deadline is not
+emptied ([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive), What can outlive a removal).
 
 A client hosted in a dedicated worker or in-process persists nothing, but its `clearAll` empties the
 database too, so a logout from any page removes what a SharedWorker session stored. It loads the
