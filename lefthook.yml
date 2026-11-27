@@ -10,8 +10,10 @@ pre-commit:
   jobs:
     - name: gitleaks
       run: gitleaks git --staged --pre-commit --redact
-    # The type check runs after Biome has written and staged its fixes (an `import { Range }` that
-    # Biome turns into `import type { Range }` is TS1484 before the fix); if Biome fails, it is skipped.
+    # The type check runs after Biome has written its fixes to the working tree, which tsc reads (an
+    # `import { Range }` that Biome turns into `import type { Range }` is TS1484 before the fix); if
+    # Biome fails, it is skipped. Lefthook stages the fixes only after every job ends, so a job here
+    # that read the index would see the unfixed content.
     - name: fixed
       group:
         piped: true
