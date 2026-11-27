@@ -1,5 +1,7 @@
 # Hook staging per starter prompt §4: pre-commit stays sub-second;
 # heavyweight checks run pre-push; `bun run ci` is the full superset.
+# The type check runs at pre-commit too (user decision, 2026-11-27): a warm
+# `bun run typecheck` took 0.6 s on 2026-11-27, inside the budget.
 pre-commit:
   parallel: true
   jobs:
@@ -8,6 +10,11 @@ pre-commit:
       stage_fixed: true
     - name: gitleaks
       run: gitleaks git --staged --pre-commit --redact
+    # tsc checks the working tree, not the staged snapshot, so a partial commit can pass or fail on
+    # unstaged edits. Acceptable: the director's bin/check-commits.sh (tsc and Knip on every commit,
+    # outside the repo) runs before every first review round.
+    - name: typecheck
+      run: bun run typecheck
 
 commit-msg:
   jobs:
