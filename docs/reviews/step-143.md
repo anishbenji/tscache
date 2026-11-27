@@ -160,6 +160,8 @@ The Linux path itself was not run: this machine has no Linux host or container f
 
 `bash -n scripts/ci.sh` passes.
 
+`heavy-run.sh "143 child: ci fix 6" bun run ci` at `93151d69`: exit 0 (lock taken at 04:11:06Z after a wait, run done at about 04:17:58Z); main Vitest 180 files, 3517 passed; Playwright 202 passed (2.1 m); bound 5, launched by Node: 2 files, 6 passed, 370.2 s, with the progress line every 30 s of waiting and no deadline line. An earlier attempt at `ee0e6186` failed at `bunx biome ci .` on this file's then-unformatted table, before any test ran; the file was formatted before `93151d69`.
+
 ## History
 
 On 2026-11-27 the director reworded the body of the round 2 fix commit, `279d7406`, with `bin/fold-unpushed.sh`, because one body line began `kill:`. The final tree is identical and the branch kept its 11 commits; the reword changed `279d7406` to `894f8373` and `b54b6314` to `8a04868e`. The old head, `ca1f4af5`, is kept as a backup.
