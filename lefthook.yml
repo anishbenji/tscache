@@ -1,24 +1,31 @@
 # Hook staging per starter prompt §4: pre-commit runs only fast checks;
 # heavyweight checks run pre-push; `bun run ci` is the full superset.
-# The type check runs at pre-commit too (user decision, 2026-11-27). Warm runs
-# on 2026-11-27 at load about 4, one to three small files staged: Biome alone
-# 0.25 s, `bun run typecheck` alone 0.6 s; the set without the type check
-# 0.27 s, with it 0.78 s. It is the longest job, so it sets the set's time;
-# more under load.
+# The type check runs at pre-commit too (user decision, 2026-11-27), after
+# Biome. Warm runs on 2026-11-27 at load 5 to 7, one to three small files
+# staged: Biome alone 0.25 to 0.28 s, `bun run typecheck` alone 0.6 to 0.7 s;
+# the set without the type check 0.28 s, with it 0.88 to 0.95 s (the two run
+# in sequence, so their times add); more under load.
 pre-commit:
   parallel: true
   jobs:
-    - name: biome
-      run: bunx biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
-      stage_fixed: true
     - name: gitleaks
       run: gitleaks git --staged --pre-commit --redact
-    # tsc reads the working tree. Lefthook hides the unstaged hunks of partially staged files while
-    # it runs, but edits to files with nothing staged, and untracked .ts files, can pass or refuse a
-    # commit. Acceptable: the director's bin/check-commits.sh (tsc and Knip on every commit, outside
-    # the repo) runs before the first review round and before every push.
-    - name: typecheck
-      run: bun run typecheck
+    # The type check runs after Biome has written and staged its fixes (an `import { Range }` that
+    # Biome turns into `import type { Range }` is TS1484 before the fix); if Biome fails, it is skipped.
+    - name: fixed
+      group:
+        piped: true
+        jobs:
+          - name: biome
+            run: bunx biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+            stage_fixed: true
+          # tsc reads the working tree. Lefthook hides the unstaged hunks of partially staged files
+          # while it runs, but edits to files with nothing staged, and untracked .ts files, can pass or
+          # refuse a commit. Acceptable: the director's bin/check-commits.sh (tsc and Knip on every
+          # commit of the branch, merges included, outside the repo) runs before the first review
+          # round and before every push.
+          - name: typecheck
+            run: bun run typecheck
 
 commit-msg:
   jobs:
