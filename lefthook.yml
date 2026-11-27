@@ -13,9 +13,10 @@ pre-commit:
       stage_fixed: true
     - name: gitleaks
       run: gitleaks git --staged --pre-commit --redact
-    # tsc checks the working tree, not the staged snapshot, so unstaged edits and untracked .ts files
-    # can pass or refuse a commit. Acceptable: the director's bin/check-commits.sh (tsc and Knip on
-    # every commit, outside the repo) runs before every first review round.
+    # tsc reads the working tree. Lefthook hides the unstaged hunks of partially staged files while
+    # it runs, but edits to files with nothing staged, and untracked .ts files, can pass or refuse a
+    # commit. Acceptable: the director's bin/check-commits.sh (tsc and Knip on every commit, outside
+    # the repo) runs before the first review round and before every push.
     - name: typecheck
       run: bun run typecheck
 
