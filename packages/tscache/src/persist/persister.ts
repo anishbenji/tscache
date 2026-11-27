@@ -307,7 +307,8 @@ export class Persister {
 
   /**
    * Resolves once every removal recorded for the cache so far is durable, or
-   * once its persistence has stopped and its cleanup has settled (N58).
+   * once its persistence has stopped and its cleanup, if any, or the clear
+   * standing in for it, has settled (N58).
    */
   durable(cacheId: string): Promise<void> {
     const cache = this.#tracked.get(cacheId);
