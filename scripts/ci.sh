@@ -87,7 +87,11 @@ for f in "${orders_files[@]}"; do
   }
 done
 orders_log=$(mktemp)
-TSCACHE_EVENT_ORDERS=5 bunx vitest run --passWithNoTests=false \
+# Node runs Vitest's CLI (the package's `bin`) itself, not through `bunx`,
+# so the background job is Vitest's main process on every OS and the trap's
+# signals reach it: on Linux, `bunx` starts Node as a child and the signals
+# would reach only `bun` (step 143 R3-1).
+TSCACHE_EVENT_ORDERS=5 node node_modules/vitest/vitest.mjs run --passWithNoTests=false \
   "${orders_files[@]}" >"$orders_log" 2>&1 &
 orders_pid=$!
 orders_started=$SECONDS
