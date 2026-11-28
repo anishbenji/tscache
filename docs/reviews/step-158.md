@@ -296,3 +296,11 @@ Text of finding 2: `docs/design/m5-deploy-skew.md` §6 test 37. Before: "the ser
 Run 1 (Claude), base `b4ca1ac6`, head `3613f66f`: P0 0, P1 0, P2 1.
 
 - **S1.1 P2: fixed in `6205deee`.** `client/hosting.ts` `constructorUrl` used `new URL`, which encodes a query as UTF-8, while the `SharedWorker` constructor encodes it in the document's encoding; two documents of one origin in different encodings that pass one non-ASCII query started two workers announcing one string, one generation, so both persisted (on `main` they were two generations). In a document the URL is now assigned to an anchor element and its `href` read, which applies the document's base URL and encoding as the constructor does; an `href` that does not parse sends no `script`. Without a document, `new URL` against `location.href` stays. Tests 40f (the fallback without a document), 40g (the anchor's value is sent, not `new URL`'s) and 40h (an unparsed anchor sends no `script`). `docs/architecture.md` §3.1 (locked, amended under #172 A) says how the page resolves it: before, "resolved as the constructor resolves it, and the worker uses it …"; after, "resolved as the constructor resolves it (in a document through an anchor element, which applies the document's base URL and its encoding to the query; without one with `new URL` against `location.href`), and the worker uses it …". The D2 edge note above is corrected.
+
+### Part 3 results
+
+- `bunx vitest run` on the changed test files, from the repository root, before each commit: the new tests of finding 1 failed before `1574eb04` (13 failures) and pass after it; 40g failed before `6205deee` and passes after it; `bunx tsc --noEmit -p packages/tscache` clean before each commit.
+- `~/code/tscache-reports/bin/heavy-run.sh "158 pr1 ci" bun run ci` at `0cdad198`: exit 0. Vitest 193 files, 3948 tests; Playwright 230 passed, test 41 included; size, bench smoke and e2e bench smoke ok.
+- Sizes (brotli): `worker` 21.46 kB against its 22.13 kB budget (22,656 B, unchanged; 21.47 kB at `8aa7ea74`); `index` 6.41 kB (6.81 kB budget); every other entry unchanged and within budget. No budget changed.
+
+Not verified: Firefox and WebKit (not installed); a real windows-1252 document in a browser (40g uses a fake anchor; the Playwright tests exercise the anchor path in a UTF-8 page).
