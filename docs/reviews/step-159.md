@@ -1,6 +1,6 @@
 # Step 159 — one checklist line for statements of what can remain on disk
 
-Branch: `chore/159-checklist-durability-statements` · Reviewer: pre-review 1 (Claude Fable 5.2), not the gate; Codex · Rounds: 1 · Status: open · Verdict after triage: pending
+Branch: `chore/159-checklist-durability-statements` · Reviewer: pre-review 1 (Claude Fable 5.2), not the gate; Codex · Rounds: 2 · Status: open · Verdict after triage: pending
 
 ## Scope
 
@@ -18,7 +18,7 @@ Step 144 drew a documentation finding in five Codex rounds running. Most were pa
 
 ## Verification
 
-On the head after Codex round 1's fixes, with `origin/main` (`b4ca1ac6`) merged in, against the `dist/` built for pre-review 1's verification (the site's type check reads the package's types from `dist/`; no source changed since):
+On the head after Codex round 2's fixes, with `origin/main` (`b4ca1ac6`) merged in, against the `dist/` built for pre-review 1's verification (the site's type check reads the package's types from `dist/`; no source changed since):
 
 - `bun run docs:check` passes (249 anchors in 42 pages resolve; 12 mermaid diagrams parse).
 - `bunx biome check docs/review-checklist.md docs/reviews/step-159.md`: no findings.
@@ -55,9 +55,19 @@ On head `dbc9aebc`. One P1 and four P2. The director decided (full decision auth
 | R1-4 | P2  | The claim that the merge order of steps 144 and 159 does not matter is wrong: on `main` A§4.10.1 states a different guarantee from the one step 144 introduces                                          | moot     | The wording the item named is gone, the director's redesign above. The review file no longer claims the merge order is irrelevant: Scope says which text reviewers are pointed to depends on it, and that the pointer reads correctly against either text because it names no guarantee. | `c38ad130` |
 | R1-5 | P2  | "A call that removed coverage" misses an `invalidate()` on a cache whose load restored no in-memory coverage, which still records a removal and starts a cleanup                                        | moot     | The wording it concerns is gone: the item names removals, `clearAll` and logouts, and A§4.10.1 decides what each leaves, the director's redesign above.                                                                                                                                  | `c38ad130` |
 
+## Codex round 2 — reviewer verdict: merge after fixes
+
+On head `48f6ae5c`. One P1 and two P2. Each finding was checked before it was fixed (director's finding check, outside the repository: 2 valid, 1 partly, 0 invalid, 0 decision). The director took the check's smallest fix (full decision authority, 2026-11-28): one reworded sentence in the item, mirrored in Scope.
+
+| #    | Sev | Finding                                                                                                                                                                                                              | Decision | Resolution                                                                                                                                                                                                                                                                                        | Commit     |
+| ---- | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| R2-1 | P1  | `bun run ci` still fails the worker size gate (21.42 kB Brotli against a 21.31 kB budget), the failure R1-1 recorded                                                                                                 | accepted | Not this step's change: `main`'s worker budget fails, and step 160 fixes it there. `main` with step 160 is merged into this branch, `bun run ci` is run on that head and its result is recorded here.                                                                                             | —          |
+| R2-2 | P2  | Before step 144 merges, a passage that says every record stays after a timed-out `clearAll()` matches A§4.10.1 on `main` and passes the check, although A§4.10.7 lets a pending clear commit late                    | partly   | The pointer does not validate the claim; it is silent on it. The residue is valid: the item gave no route for A§4.10.1 itself being wrong, and Scope's claim that the pointer reads correctly against either text overstated. The item now files such a case against A§4.10.1, and Scope says so. | `c9cb143c` |
+| R2-3 | P2  | The item files a changed passage's defect against an unchanged, correct A§4.10.1, so the faulty passage (for example TSDoc claiming a superseded worker's `invalidate()` deletes from disk) draws no primary finding | accepted | The item now files a passage that claims more than A§4.10.1 allows against the changed passage, citing A§4.10.1, with any other affected passages listed in the same finding; A§4.10.1 is the target only when its own statement is wrong or incomplete.                                          | `c9cb143c` |
+
 ## Never paths touched
 
-`docs/review-checklist.md`, under user decision 176, one added item (reworded after pre-review 1, and replaced with a short pointer after Codex round 1, under the director's decisions of 2026-11-28).
+`docs/review-checklist.md`, under user decision 176, one added item (reworded after pre-review 1, replaced with a short pointer after Codex round 1, and its second sentence reworded a second time after Codex round 2, which says where a finding is filed, under the director's decisions of 2026-11-28). The second rewording is for the user's read at merge.
 
 ## Contract-test changes
 
