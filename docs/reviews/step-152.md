@@ -1,6 +1,6 @@
 # Step 152 — a logout fence for the `clearAll` relay (decision #151 D)
 
-Branch: `fix/152-logout-fence` · Reviewer: Codex (gate), once the code lands · Rounds: 0 · Status: implemented (fence 1), pre-review 1 fixed, awaiting the review loop · Verdict after triage: —
+Branch: `fix/152-logout-fence` · Reviewer: Codex (gate), once the code lands · Rounds: 1 · Status: implemented (fence 1), pre-review 1 and Codex round 1 fixed · Verdict after triage: —
 
 ## Scope
 
@@ -268,3 +268,26 @@ The director's Fable 5.2 pre-review of `f1f785c2` found no code bug and confirme
 | PR1-2 | P2  | `docs/architecture.md:1829` and `N46-persist-load-time.md:15`: "`cache()` resolves at once" is false while the persistence chunk is loading                | accepted | Confirmed in `persist/hosted.ts:151-157`: an open that arrives before the chunk waits for it, then the persister's cold `open` resolves at once. Both now say "without reading the disk; once the persistence chunk has loaded, at once". |
 | PR1-3 | P2  | `client.ts:103` `clearAll` TSDoc ("that SharedWorker") and `site/guides/persistence.md:48`, `:138` understate who is fenced                                | accepted | Confirmed: every SharedWorker whose persister runs the clear sets the flag, the relay's included. All three now name every SharedWorker that ran the clear, the caller's and each one the relay reached.                                  |
 | PR1-4 | nit | This file cited the pre-fold hashes `81436081` and `8b52971e`, a commitlint warning that the fold removed (`:249`), and Rounds 0                           | accepted | The code commit is `1e1cc3d5` and the ci run's head `a8fc7bd3` (each with the tree of its pre-fold commit); the warning line is gone. Rounds stays 0: a pre-review is not a gate round.                                                   |
+
+## Codex round 1
+
+Codex reviewed `10725ad9` (`.reviews/step-152/round-1.md`): three P2 findings, all wording; verdict "merge after fixes". The director's finding check (`~/code/tscache-reports/reviews/step-152/check-1.md`) found one valid and two partly valid, and named the sentences; each was re-checked against the text and the code before it was fixed. All three are fixed in `6fbf8d1e` (`docs: fix the step 152 codex round 1 findings`), documentation and TSDoc only; no behaviour or test changes.
+
+| #    | Sev | Finding                                                                                                                             | Check                       | Fix                                                                                                                                                                                                             | Commit     |
+| ---- | --- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| R1-1 | P2  | `docs/architecture.md` §4.10.1 (`:1828`) and the §4.10.9 server-rendering row (`:2336`) still promise a disk load after a logout    | valid                       | Confirmed in `persist/persister.ts:253` (a cleared worker's first open starts cold; C1.3 (b) pins it). §4.10.1 names the fence; the row says `hydrate` fills what the load did not apply and fills a cold cache | `6fbf8d1e` |
+| R1-2 | P2  | `N54-clear-on-logout.md:15` and `docs/architecture.md` §4.10.5 rule 3 (`:2046`) promise a cold, rewritten open after a failed clear | partly valid (the N54 half) | Confirmed in `persister.ts:248-252` and property (n): after a failed clear or `supersede()` a later open stops at once. Both sentences are limited to a pending or succeeded clear, as §4.10.6 (`:2164`) reads  | `6fbf8d1e` |
+| R1-3 | P2  | `client.ts:105` and `site/guides/persistence.md:139` imply that rejoining a cache that is live in the worker starts empty           | partly valid (nit)          | The sentences were literally correct (the worker opens), but "first opens" is clearer: the `clearAll` TSDoc, the guide and `docs/releases/0.3.0.md:63-65` now say "a persisted cache it first opens afterwards" | `6fbf8d1e` |
+
+Each fix follows user decision 176's checklist rule: no new "stay", "until" or "only" claim about stored records outside §4.10.1. The guide's next clause, "its first write replaces that cache's stored records", was left as written: a cache that stops after a failed clear makes no write, so the clause claims nothing there, and the round did not raise it.
+
+### Changed after Codex round 1 (for approval at merge)
+
+Every changed normative sentence, before and after:
+
+- `docs/architecture.md` §4.10.1, "What persists" (`:1828`). Before: "A cache opened with `persist: true` starts from the stored records, unless something changed it before they were applied (§4.10.5)." After: "A cache opened with `persist: true` starts from the stored records, unless something changed it before they were applied, or its worker has run a `clearAll` (the logout fence, §4.10.5 rule 3)." The comma before "or" is the one fit beyond the check's wording: without it the clause reads as "before … its worker has run".
+- `docs/architecture.md` §4.10.5 rule 3 (`:2046`). Before: "A cache opened after the call reads nothing: its `open` resolves at once, …". After: "A cache opened after the call, while the barrier is pending or after the clear has succeeded, reads nothing: its `open` resolves at once, …" (the rest of the sentence unchanged).
+- `docs/architecture.md` §4.10.9, the server-rendering row (`:2336`). Before: "… before the app's `hydrate`, which then fills only what the disk did not cover". After: "… before the app's `hydrate`, which then fills only what the load did not apply; a cache that loaded nothing (§4.10.5 rules 2 and 3) is filled from the snapshot". Biome re-padded that row only.
+- `docs/decisions/N54-clear-on-logout.md`, amendment of 2026-11-28 (`:15`). Before: "The barrier's rule "a cache opened meanwhile starts cold and is rewritten after it" now holds for every cache opened after the call, and the Resolution's …". After: "The barrier's rule "a cache opened meanwhile starts cold and is rewritten after it" now holds for every cache opened after the call while the clear is pending or after it succeeded; after a failed clear, or in a superseded persister, a cache opened later stops at once, as before; and the Resolution's …" (the rest unchanged).
+
+The R1-3 wording ("it opens later" or "it opens afterwards" becomes "it first opens afterwards") is not normative; the guide paragraph and the release note were rewrapped.
