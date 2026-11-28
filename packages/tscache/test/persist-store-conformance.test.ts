@@ -133,6 +133,54 @@ function conformance(label: string, make: () => Promise<PersistStore>): void {
         s.close();
       }
     });
+    it("C13: undefined putCache leaves an existing record or its absence intact", async () => {
+      const s = await make();
+      // #146 B widens the plan's required putCache field to include undefined.
+      // Declare that seam here so the contract compiles before the implementation lands.
+      const store = s as {
+        write: (
+          id: string,
+          plan: Omit<WritePlan, "putCache"> & {
+            putCache: WritePlan["putCache"] | undefined;
+          },
+        ) => Promise<void>;
+      };
+      try {
+        const data = fixture({}, [0, 4, 8]);
+        await s.write("persist", {
+          deletePages: [],
+          putPages: data.pages,
+          putCache: requireCache(data),
+          strict: false,
+        });
+        const replacement = requirePage(fixture({}, [5]), 0);
+        await store.write("persist", {
+          deletePages: [{ start: 0, end: 1 }],
+          putPages: [replacement],
+          putCache: undefined,
+          strict: true,
+        });
+        expect(await s.read("persist")).toEqual({
+          cache: data.cache,
+          pages: [replacement, requirePage(data, 2)],
+        });
+
+        await store.write("missing", {
+          deletePages: allPages,
+          putPages: [],
+          putCache: undefined,
+          strict: true,
+        });
+        expect(await s.read("missing")).toEqual({
+          cache: undefined,
+          pages: [],
+        });
+        if (s instanceof MemoryStore)
+          expect(s.caches.has("missing")).toBe(false);
+      } finally {
+        s.close();
+      }
+    });
     it("DataCloneError stores none of a plan, including its preceding deletions", async () => {
       const s = await make();
       try {

@@ -19,6 +19,7 @@ import {
 import { RpcServer } from "../src/rpc/server";
 import type { CacheConfig, MemoryStats } from "../src/types";
 import { PAGE_BYTES } from "./m3-memory-helpers";
+import { tick, writes } from "./persist-harness";
 import { deferred, MemoryStore } from "./persist-memory-store";
 import { batch, config, fixture, tracked } from "./persist-test-helpers";
 import { fakeChannels } from "./workers-channel";
@@ -733,6 +734,73 @@ describe("16: clearAll across workers (N135)", () => {
     expect(bus.posts[0]).toMatchObject({ t: "clearAll", v: 1 });
     expect(bus.posts[1]).toEqual(bus.posts[0]);
     expect(bus.counts).toEqual({ opened: 1, open: 0 });
+  });
+});
+
+describe("superseded removals across two servers", () => {
+  it("C18: the old tab waits for deletion and the new tab opens without that coverage", async () => {
+    vi.useFakeTimers({ now: 0 });
+    try {
+      const store = new MemoryStore();
+      store.seed("persist", fixture({}, [0, 4, 8]));
+      const makeServer = (lib: string) => {
+        const engine = new Engine();
+        const persistence = new HostedPersistence(
+          engine,
+          async () => lazy,
+          async () => store,
+        );
+        return new RpcServer(engine, lib, undefined, persistence);
+      };
+      const old = makeServer("1.0.0");
+      const current = makeServer("2.0.0");
+      const tab = await connect(old);
+      await tab.client.request("cache", config());
+      old.supersede({ lib: "2.0.0" });
+
+      const gate = store.gate("write");
+      const range = { start: 4, end: 4 };
+      const answer = tracked(
+        tab.client
+          .request("invalidate", { cacheId: "persist", range })
+          .then(() => undefined),
+      );
+      // A same-port round trip places the invalidation at the server before
+      // the fake clock runs the due write. A second round trip sees any reply.
+      await barrier(tab.client);
+      await tick();
+      await barrier(tab.client);
+      expect(answer.done).toBe(false);
+      expect(writes(store)).toStrictEqual([
+        {
+          kind: "write",
+          cacheId: "persist",
+          settled: false,
+          plan: {
+            deletePages: [{ start: 1, end: 1 }],
+            putPages: [],
+            putCache: undefined,
+            strict: true,
+          },
+        },
+      ]);
+      gate.release();
+      await answer.promise;
+      expect(writes(store)[0]?.settled).toBe(true);
+
+      const newerTab = await connect(current);
+      await newerTab.client.request("cache", config());
+      expect(
+        await newerTab.client.request("get", {
+          cacheId: "persist",
+          range,
+          options: { cacheOnly: true },
+        }),
+      ).toMatchObject({ timestamps: new Float64Array(), coverage: [] });
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
 });
 

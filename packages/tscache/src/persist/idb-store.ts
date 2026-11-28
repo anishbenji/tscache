@@ -156,7 +156,7 @@ class IdbStore implements PersistStore {
         put.add(page.page);
       }
       if (plan.putCache === null) caches.delete(cacheId);
-      else caches.put(plan.putCache);
+      else if (plan.putCache !== undefined) caches.put(plan.putCache);
     } catch (error) {
       // A record that cannot be cloned: none of the plan may land.
       failure = error;

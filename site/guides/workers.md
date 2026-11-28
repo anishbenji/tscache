@@ -203,7 +203,8 @@ later. The other is **superseded**, for as long as it runs:
   called. An event still on its way then (the worker was superseded, but its message had not reached
   the tab) arrives live and sets the property when it does.
 - It stops persisting. Each persisted cache reports `persistStopped` with `reason: 'superseded'`, and
-  nothing is deleted: the records belong to the newer worker now. How its removals and `clearAll()`
+  it writes no data: the records belong to the newer worker now, though its removals still delete what
+  they withdraw. How its removals and `clearAll()`
   answer then is under [Persistence](/guides/persistence#failures).
 - Everything else goes on. The tab reads and writes its worker's memory and fetches through its own
   fetcher. A view there is no longer told of changes made through the newer deploy's tabs, which use

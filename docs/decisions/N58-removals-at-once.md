@@ -8,11 +8,11 @@ Row N58 of the decision table in `docs/architecture.md` §8, whose introduction 
 
 ## Amendment, 2026-11-25
 
-As of 2026-11-25, N129 narrows N58 for superseded workers: per-cache removals are answered at once and records stay on disk. This is temporary: step 150 restores strict deletion for those removals (decision #146 B), and M5 is not released before it.
+On 2026-11-25 N129 narrowed N58 for superseded workers (user decision #143). Step 150 restores it (user decision #146 B, 2026-11-25): a superseded worker still flushes each per-cache removal, at once and strictly, as a deletion of the pages it withdrew that writes no data, and the call answers once that deletion is durable or at the removal's deadline (N61).
 
 - N129 is user decision 71, row F5 option (a), 2026-11-16.
 - The narrowing of N58 is user decision #143, 2026-11-25.
-- The fix is user decision #146 B, 2026-11-25.
+- Restored by user decision #146 B, 2026-11-25 (step 150).
 
 See [N129](N129-superseded-stops-persisting.md).
 

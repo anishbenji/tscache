@@ -8,4 +8,4 @@ Row N129 of the decision table in `docs/architecture.md` §8, whose introduction
 
 ## Amendment, 2026-11-25
 
-N129 narrows [N58](N58-removals-at-once.md) for superseded workers (user decision #143): a superseded worker's per-cache removals are answered at once and leave the records. Temporary: step 150 makes such a worker still delete what its per-cache removals withdraw, strictly, writing no data (user decision #146 B); M5 is not released before it.
+N129 narrowed [N58](N58-removals-at-once.md) for superseded workers (user decision #143, 2026-11-25) until step 150, which amends N129 for deletions (user decision #146 B): a superseded worker writes no data, but each per-cache removal it makes still deletes, strictly, the stored pages it withdrew, leaving the cache record, and answers once that deletion is durable (N58). Read "writes nothing" and "one writer" above as "writes no data" and "one writer of data". A removal waiting for durability at the call is no longer released: it waits for a deletion of its pages (§4.10.6, Superseding).

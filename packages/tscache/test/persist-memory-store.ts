@@ -186,7 +186,8 @@ export class MemoryStore implements PersistStore {
         next.set(page.page, structuredClone(page));
       this.pages.set(cacheId, next);
       if (copy.putCache === null) this.caches.delete(cacheId);
-      else this.caches.set(cacheId, structuredClone(copy.putCache));
+      else if (copy.putCache !== undefined)
+        this.caches.set(cacheId, structuredClone(copy.putCache));
     });
     this.tail = operation.catch(() => {});
     try {

@@ -12,8 +12,9 @@
  * first time, throws; `invB`, an op that awaits, invalidates B and, the
  * first time, rejects; `clearAll`; `ok` and `fail`, which settle one held
  * call, the run choosing which; `next`, which advances time to the next
- * timer. A user call runs either in the same turn as the one before or after
- * that turn's work. The outcomes: the store opener resolves, rejects,
+ * timer. Step 150 also explores an opt-in `supersede` event, at most once
+ * per order. A user call runs either in the same turn as the one before
+ * or after that turn's work. The outcomes: the store opener resolves, rejects,
  * throws, finds no database (the store is then empty) or is held; a store
  * read, write or clearAll succeeds, fails or is held; the chunk loader
  * throws an error or a value without a string form, or its import is held
@@ -88,6 +89,8 @@ interface Point {
   step: number;
   /** Fake time, ms. */
   time: number;
+  /** Distinguishes calls made in one synchronous turn from equal clock times. */
+  turn: number;
 }
 
 type Outcome = "ok" | "fail" | "throw" | "hold" | "absent" | "odd";
@@ -102,6 +105,7 @@ interface Op {
   unloaded: boolean;
   /** An opener call: whether it passed `ifExists` (a clear's or a cleanup's). */
   ifExists: boolean;
+  plan: WritePlan | undefined;
 }
 
 interface Call {
@@ -122,6 +126,8 @@ interface Call {
   loadedAtEnd: boolean;
   /** A removal: when the op made it (B's op awaits first). */
   removed: Point | undefined;
+  /** A clearAll: when its memory clear took effect. */
+  cleared: Point | undefined;
 }
 
 type EventName =
@@ -130,6 +136,7 @@ type EventName =
   | "openB"
   | "invB"
   | "clearAll"
+  | "supersede"
   | "ok"
   | "fail"
   | "next";
@@ -140,6 +147,7 @@ const USER: ReadonlySet<EventName> = new Set([
   "openB",
   "invB",
   "clearAll",
+  "supersede",
 ]);
 const IDS = ["A", "B"] as const;
 
@@ -179,6 +187,9 @@ class Run {
   failedAt: number | undefined;
   #seq = 0;
   step = 0;
+  turn = 0;
+  supersededAt: Point | undefined;
+  readonly #withSupersede: boolean;
   #removalsOf = new Map<string, number>();
   /** A replay: the outcomes of the opener and store calls, in order. */
   readonly #replay: readonly Outcome[] | undefined;
@@ -187,10 +198,12 @@ class Run {
   constructor(
     hosted: boolean,
     prefix: readonly number[],
+    withSupersede: boolean,
     replay?: readonly Outcome[],
   ) {
     this.choices = new Choices(prefix);
     this.hosted = hosted;
+    this.#withSupersede = withSupersede;
     this.#replay = replay;
     for (const id of IDS) this.memory.seed(id, fixture({ id }, [0, 4]));
     const store = this.#store();
@@ -224,6 +237,7 @@ class Run {
       seq: this.#seq++,
       step: this.step,
       time: vi.getMockedSystemTime()?.getTime() ?? 0,
+      turn: this.turn,
     };
   }
 
@@ -245,6 +259,7 @@ class Run {
       end: undefined,
       unloaded: !this.loaded(),
       ifExists: false,
+      plan: undefined,
     };
     this.ops.push(op);
     this.events.push(
@@ -273,11 +288,14 @@ class Run {
       kind: StoreKind,
       cacheId: string | undefined,
       run: () => Promise<T>,
+      plan?: WritePlan,
     ): Promise<T> => {
       const outcome =
         this.#replayed() ??
         (["ok", "fail", "hold"] as const)[this.choices.pick(3)];
       const op = this.#op(kind, outcome ?? "ok", cacheId);
+      if (this.#withSupersede && plan !== undefined)
+        op.plan = structuredClone(plan);
       if (outcome === "fail") this.memory.fail(kind);
       const gate = outcome === "hold" ? this.memory.gate(kind) : undefined;
       const promise = run();
@@ -291,7 +309,7 @@ class Run {
       read: (cacheId, pages) =>
         call("read", cacheId, () => this.memory.read(cacheId, pages)),
       write: (cacheId: string, plan: WritePlan) =>
-        call("write", cacheId, () => this.memory.write(cacheId, plan)),
+        call("write", cacheId, () => this.memory.write(cacheId, plan), plan),
       clearAll: () => call("clearAll", undefined, () => this.memory.clearAll()),
       close: () => this.memory.close(),
     };
@@ -393,6 +411,7 @@ class Run {
       planted,
       loadedAtEnd: false,
       removed: undefined,
+      cleared: undefined,
     };
     this.calls.push(call);
     return call;
@@ -443,6 +462,8 @@ class Run {
     if (!this.opened("B")) names.push("openB");
     else names.push("invB");
     names.push("clearAll");
+    if (this.#withSupersede && this.supersededAt === undefined)
+      names.push("supersede");
     if (this.held.length > 0) names.push("ok", "fail");
     if (vi.getTimerCount() > 0) names.push("next");
     return names;
@@ -498,17 +519,28 @@ class Run {
       }
       case "clearAll": {
         const call = this.#call("clearAll");
-        this.#answers(call, () => {
-          if (this.hosted) return this.persistence?.clearAll();
+        const clearMemory = () => {
+          call.cleared = this.point();
           this.engine.clearAll();
+        };
+        this.#answers(call, () => {
+          if (this.hosted) return this.persistence?.clearAll(clearMemory);
+          clearMemory();
           return this.persister?.clearAll();
         });
         return;
       }
+      case "supersede":
+        this.supersededAt = this.point();
+        if (this.hosted) this.persistence?.supersede();
+        else this.persister?.supersede();
+        return;
       case "ok":
       case "fail":
+        this.turn++;
         return this.#settle(name === "ok");
       case "next":
+        this.turn++;
         return vi.advanceTimersToNextTimerAsync().then(flush);
     }
   }
@@ -594,6 +626,185 @@ async function flush(): Promise<void> {
 
 // ── the properties ──────────────────────────────────────────────────────
 
+/** Whether this write could settle the removal by itself. A covers every page;
+ * B invalidates all, which spans pages -250 through 250 with this grid. */
+function coversRemoval(write: Op, removal: Call): boolean {
+  const plan = write.plan;
+  if (write.cacheId !== removal.cacheId || plan?.strict !== true) return false;
+  const first = removal.cacheId === "A" ? -Infinity : -250;
+  const last = removal.cacheId === "A" ? Infinity : 250;
+  return plan.deletePages.some(
+    ({ start, end }) => start <= first && end >= last,
+  );
+}
+
+/** (o1)-(o3) of step 150. The legacy rules still check operations outside
+ * this path and all other properties, including the clear barrier itself. */
+function checkSupersede(
+  run: Run,
+  writes: Op[],
+  reads: Op[],
+  clears: Call[],
+  removals: Call[],
+  now: Point,
+  final: boolean,
+): Set<Call> {
+  const covered = new Set<Call>();
+  const supersede = run.supersededAt;
+  if (supersede === undefined) return covered;
+
+  const laterWrites = writes.filter((w) => w.start.seq > supersede.seq);
+  for (const { plan, cacheId, start } of laterWrites) {
+    if (
+      plan === undefined ||
+      !Object.hasOwn(plan, "putCache") ||
+      plan.putCache !== undefined ||
+      plan.putPages.length !== 0 ||
+      !plan.strict
+    ) {
+      run.fail(
+        "step 150 (o1): a non-deletion write after supersede",
+        `${cacheId} at ${start.step}`,
+      );
+    }
+  }
+  for (const { cacheId, start } of reads) {
+    if (start.seq > supersede.seq)
+      run.fail(
+        "step 150 (o1): a read after supersede",
+        `${cacheId} at ${start.step}`,
+      );
+  }
+
+  for (const removal of removals) {
+    const { removed: made, end: answer } = removal;
+    if (made === undefined || (answer?.seq ?? Infinity) < supersede.seq)
+      continue;
+    covered.add(removal);
+    // D5 Z: if the hosted chunk failed there is no persister to delete.
+    if (run.importFailed() && !removal.loadedAtEnd) continue;
+    const carried = made.seq < supersede.seq;
+    const stop = run.stops.get(removal.cacheId ?? "");
+    // D3: a prior stop owned this removal's cleanup, which supersede releases.
+    if (carried && (stop?.seq ?? Infinity) < supersede.seq) continue;
+    // A transaction that was already durable when supersede was called is
+    // sufficient, even if the promise had not reached the caller.
+    if (
+      carried &&
+      writes.some(
+        (w) =>
+          coversRemoval(w, removal) &&
+          w.start.seq > made.seq &&
+          w.end?.ok === true &&
+          w.end.seq < supersede.seq,
+      )
+    )
+      continue;
+
+    const at = carried ? supersede : made;
+    const clear = clears.find((c) => {
+      const start = c.cleared;
+      if (start === undefined || (c.end?.seq ?? Infinity) <= at.seq)
+        return false;
+      // A pending barrier absorbs the removal, as does a clear in the same
+      // turn before any deletion attempt starts.
+      return (
+        start.seq < at.seq ||
+        (start.turn === at.turn &&
+          !laterWrites.some(
+            (w) => coversRemoval(w, removal) && w.start.seq < start.seq,
+          ))
+      );
+    });
+    const deleted = laterWrites.some(
+      (w) =>
+        w.start.seq > made.seq &&
+        coversRemoval(w, removal) &&
+        w.end?.ok === true &&
+        w.end.seq < (answer?.seq ?? Infinity),
+    );
+    const rule = carried ? "step 150 (o3)" : "step 150 (o2)";
+    const detail = `removal ${removal.cacheId} at ${made.step}`;
+    if (clear !== undefined) {
+      if (
+        answer !== undefined &&
+        !deleted &&
+        answer.step < (clear.end?.step ?? Infinity)
+      )
+        run.fail(
+          `${rule}: removal answered before its clearAll settled`,
+          detail,
+        );
+      if (
+        (clear.end !== undefined &&
+          answer === undefined &&
+          (final || now.step > clear.end.step)) ||
+        (answer !== undefined &&
+          clear.end !== undefined &&
+          answer.time > clear.end.time)
+      )
+        run.fail(`${rule}: removal waited past its clearAll`, detail);
+      continue;
+    }
+    // Step 150 correction (decisions-resolved.md, "step 150 bound-5 (o2)/(o3)",
+    // option A): a removal joins the cache's one queued or retrying deletion
+    // job, which keeps its deadline (§4.10.6 The writer, N61: one job per
+    // cache, a retry coalesced into it keeping the failed job's deadline). So
+    // the deadline runs from the earliest removal that job holds: one of this
+    // cache made no later and still waiting when this one was made, unless a
+    // deletion already started then settled it (a separate, in-flight job).
+    // The store log cannot show whether that removal's attempt was running
+    // at this one (then this one has a job and deadline of its own), so this
+    // earliest deadline bounds the job's from below: it applies to an answer
+    // before the deadline, and the removal's own deadline to waiting past it.
+    const held = removals.filter(
+      (r) =>
+        r.cacheId === removal.cacheId &&
+        r.removed !== undefined &&
+        r.removed.seq <= made.seq &&
+        (r.end?.seq ?? Infinity) > made.seq &&
+        !writes.some(
+          (w) =>
+            coversRemoval(w, r) &&
+            w.start.seq > (r.removed?.seq ?? Infinity) &&
+            w.start.seq < made.seq &&
+            w.end?.ok === true &&
+            w.end.seq <= (r.end?.seq ?? Infinity),
+        ),
+    );
+    const deadline = made.time + TIMEOUT_MS;
+    const jobDeadline =
+      Math.min(made.time, ...held.map((r) => r.removed?.time ?? Infinity)) +
+      TIMEOUT_MS;
+    // Step 150 correction (reviews/step-150/test-claims-check.md, claim 3): a
+    // clearAll called after the removal also takes its deletion over
+    // (§4.10.1, §4.10.6 (j)), when it settled no later than the answer.
+    const tookOver =
+      answer !== undefined &&
+      clears.some(
+        (c) =>
+          c.cleared !== undefined &&
+          c.cleared.seq > at.seq &&
+          c.cleared.seq < answer.seq &&
+          c.end !== undefined &&
+          c.end.step <= answer.step,
+      );
+    if (
+      answer !== undefined &&
+      !deleted &&
+      !tookOver &&
+      answer.time < jobDeadline
+    )
+      run.fail(
+        `${rule}: removal answered without a successful deletion before its deadline`,
+        detail,
+      );
+    if ((answer?.time ?? (final ? Infinity : now.time)) > deadline)
+      run.fail(`${rule}: removal waited past its deadline`, detail);
+  }
+  return covered;
+}
+
 /** Checks every property on what the run has observed so far. */
 function check(run: Run, final: boolean): void {
   const now = run.point();
@@ -604,6 +815,17 @@ function check(run: Run, final: boolean): void {
   const storeClears = run.ops.filter((o) => o.kind === "clearAll");
   const clears = run.calls.filter((c) => c.kind === "clearAll");
   const removals = run.calls.filter((c) => c.kind === "removal");
+  const superseded = checkSupersede(
+    run,
+    writes,
+    reads,
+    clears,
+    removals,
+    now,
+    final,
+  );
+  const afterSupersede = (op: Op) =>
+    op.start.seq > (run.supersededAt?.seq ?? Infinity);
   const openOf = (id: string) =>
     run.calls.find((c) => c.kind === "open" && c.cacheId === id);
   const stopOf = (id: string) => run.stops.get(id);
@@ -773,7 +995,12 @@ function check(run: Run, final: boolean): void {
         continue;
       const id = w.cacheId as string;
       const runningAttempt =
-        runningAt(id, bs.seq) &&
+        (runningAt(id, bs.seq) ||
+          (afterSupersede(w) &&
+            removals.some(
+              (r) =>
+                superseded.has(r) && made(r) < bs.seq && coversRemoval(w, r),
+            ))) &&
         openerPendingAt(bs) &&
         writes.find((x) => x.cacheId === id && x.start.seq > bs.seq) === w;
       if (!queuedBefore(id, bs.seq) && !runningAttempt) {
@@ -799,8 +1026,25 @@ function check(run: Run, final: boolean): void {
       // On success with no write of its own; a cleanup queued before the
       // call is not its own.
       const before = queuedBefore(id, bs.seq);
+      // Step 150 correction (reviews/step-150/test-claims-check.md, claim 4):
+      // a deletion owed to a removal made after this barrier ended is not
+      // this removal's own.
       const own = stoppedAt(id, made(r))
-        ? writes.find((w) => w.cacheId === id && w.start.seq > made(r))
+        ? writes.find(
+            (w) =>
+              w.cacheId === id &&
+              w.start.seq > made(r) &&
+              !(
+                afterSupersede(w) &&
+                removals.some(
+                  (x) =>
+                    x.cacheId === id &&
+                    made(x) >= end &&
+                    made(x) < w.start.seq &&
+                    coversRemoval(w, x),
+                )
+              ),
+          )
         : undefined;
       if (cleared(c) && own !== undefined && !before) {
         run.fail(
@@ -830,7 +1074,7 @@ function check(run: Run, final: boolean): void {
     // (n): after a failed clearAll nothing is written or read again.
     if (failedClear(c) && c.loadedAtEnd) {
       for (const o of [...writes, ...reads]) {
-        if (o.start.seq > end) {
+        if (o.start.seq > end && !(o.kind === "write" && afterSupersede(o))) {
           run.fail(
             "§4.10.6 (n): a store call after a failed clearAll",
             `${name(o)}, clearAll at ${c.start.step}`,
@@ -841,7 +1085,7 @@ function check(run: Run, final: boolean): void {
     // N59 amendment for user decision 123 A, §4.10.6 Failures: the clear is
     // the cleanup of every cache whose cleanup was deferred at the call.
     for (const w of writes) {
-      if (w.start.seq <= c.start.seq) continue;
+      if (w.start.seq <= c.start.seq || afterSupersede(w)) continue;
       const id = w.cacheId as string;
       const open = openOf(id);
       if (
@@ -886,6 +1130,7 @@ function check(run: Run, final: boolean): void {
   // §4.10.6 Failures, N59: one cleanup at most; a whole-store clear started
   // after the stop was its cleanup.
   for (const w of writes) {
+    if (afterSupersede(w)) continue;
     const id = w.cacheId as string;
     const stop = stopOf(id);
     if (stop === undefined || stop.seq > w.start.seq) continue;
@@ -918,7 +1163,7 @@ function check(run: Run, final: boolean): void {
   const accepted: Call[] = [];
   for (const r of removals) {
     const a = r.end;
-    if (a === undefined || !a.records) continue;
+    if (a === undefined || !a.records || superseded.has(r)) continue;
     const id = r.cacheId as string;
     const stop = stopOf(id);
     const stopped = stoppedAt(id, a.seq);
@@ -1050,7 +1295,12 @@ function check(run: Run, final: boolean): void {
     const id = r.cacheId as string;
     const stop = stopOf(id);
     const open = openOf(id);
-    if (r.end === undefined || stop === undefined || open === undefined)
+    if (
+      r.end === undefined ||
+      stop === undefined ||
+      open === undefined ||
+      superseded.has(r)
+    )
       continue;
     const m = made(r);
     // A clearAll since the load's open, or since a failed opening's stop.
@@ -1108,6 +1358,30 @@ function check(run: Run, final: boolean): void {
     for (const o of openers) {
       if (!o.unloaded || o.end?.ok !== true) continue;
       const end = o.end.seq;
+      // A dropped cleanup may leave only the opener. A whole-store clear
+      // pending at that opening still owes its deletion, even if it times out.
+      if (
+        run.supersededAt !== undefined &&
+        run.supersededAt.seq < end &&
+        !clears.some(
+          (c) =>
+            c.start.seq < o.start.seq &&
+            (c.end?.seq ?? Infinity) > o.start.seq &&
+            // Step 150 correction (reviews/step-150/test-claims-check.md,
+            // claim 5): the clear owes its deletion only while its own
+            // opening has not settled; its one attempt is over once an
+            // opening it could have used has settled.
+            !openers.some(
+              (p) =>
+                p !== o &&
+                p.unloaded &&
+                p.end !== undefined &&
+                p.end.seq > c.start.seq &&
+                p.end.seq < o.start.seq,
+            ),
+        )
+      )
+        continue;
       if (
         !run.ops.some(
           (x) =>
@@ -1143,9 +1417,10 @@ async function runOrder(
   prefix: readonly number[],
   bound: number,
   first: EventName,
+  withSupersede: boolean,
 ): Promise<Run> {
   vi.useFakeTimers({ now: 0 });
-  const run = new Run(hosted, prefix);
+  const run = new Run(hosted, prefix, withSupersede);
   /** Notes the trace position at which the chunk's failure was first seen. */
   const seen = () => {
     if (run.hosted && run.failedAt === undefined && run.importFailed()) {
@@ -1166,6 +1441,7 @@ async function runOrder(
         const same = names.filter((n) => USER.has(n));
         const pick = run.choices.pick(1 + same.length);
         if (pick === 0) {
+          run.turn++;
           await flush();
           run.trace.push({ kind: "turn" });
           seen();
@@ -1185,6 +1461,7 @@ async function runOrder(
       check(run, false);
     }
     if (run.violation === undefined) {
+      run.turn++;
       await flush();
       seen();
       check(run, false);
@@ -1196,7 +1473,15 @@ async function runOrder(
     vi.clearAllTimers();
     vi.useRealTimers();
   }
-  if (run.violation === undefined && run.failedAt !== undefined) {
+  if (
+    run.violation === undefined &&
+    run.failedAt !== undefined &&
+    // Eagerly failing the replay's chunk would start the cleanup of ops
+    // that had been held until after supersede (D5 Z).
+    !run.trace
+      .slice(0, run.failedAt)
+      .some((entry) => entry.kind === "user" && entry.name === "supersede")
+  ) {
     await arrivalOrder(run, run.failedAt);
   }
   return run;
@@ -1212,6 +1497,7 @@ async function timeRunsOut(run: Run): Promise<void> {
   run.choices.settled = true;
   for (let i = 0; i < 40 && vi.getTimerCount() > 0; i++) {
     if (run.violation !== undefined) break;
+    run.turn++;
     await vi.advanceTimersToNextTimerAsync();
     check(run, false);
   }
@@ -1234,7 +1520,7 @@ async function arrivalOrder(run: Run, failedAt: number): Promise<void> {
     .map((o) => o.outcome);
   const original = run.ops.filter((o) => o.kind !== "import");
   vi.useFakeTimers({ now: 0 });
-  const replay = new Run(true, [], outcomes);
+  const replay = new Run(true, [], run.supersededAt !== undefined, outcomes);
   let lost: string | undefined;
   try {
     await replay.prime();
@@ -1286,11 +1572,12 @@ async function explore(
   hosted: boolean,
   bound: number,
   first: EventName,
+  withSupersede: boolean,
 ): Promise<Explored> {
   const result: Explored = { orders: 0, failures: [], open131: 0 };
   let prefix: number[] | undefined = [];
   while (prefix !== undefined) {
-    const run = await runOrder(hosted, prefix, bound, first);
+    const run = await runOrder(hosted, prefix, bound, first, withSupersede);
     result.orders++;
     if (run.open131 > 0) result.open131++;
     if (run.violation !== undefined) {
@@ -1358,17 +1645,24 @@ const BOUND = Number(env?.TSCACHE_EVENT_ORDERS ?? 3);
 const orderTimeout = inject("tscacheTestTimeout");
 
 /** Declares one harness's order tests, one per first event. */
-export function orderTests(hosted: boolean): void {
+export function orderTests(
+  hosted: boolean,
+  { supersede = false }: { supersede?: boolean } = {},
+): void {
+  const firstEvents = ["openA", "openB", "clearAll"] as const;
+  const starts = supersede
+    ? [...firstEvents, "supersede" as const]
+    : firstEvents;
   describe(`every order of up to ${BOUND} events`, () => {
-    it.each(["openA", "openB", "clearAll"] as const)(
+    it.each(starts)(
       "starting with %s",
       async (first) => {
-        const result = await explore(hosted, BOUND, first);
+        const result = await explore(hosted, BOUND, first, supersede);
         expect(byRule(result.failures)).toEqual({});
         // Decision #131 (open): a removal not yet durable when the store's
         // opening fails is released by the stop, its records left. Today's
         // behaviour, pinned: the properties accept it, and it is reached.
-        if (!hosted && first !== "clearAll") {
+        if (!supersede && !hosted && first !== "clearAll") {
           expect(result.open131).toBeGreaterThan(0);
         }
       },
