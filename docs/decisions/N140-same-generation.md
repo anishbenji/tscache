@@ -8,4 +8,4 @@ Row N140 of the decision table in `docs/architecture.md` §8, whose introduction
 
 ## Note, 2026-11-28 (step 158, user decision #172 A)
 
-The resolution is unchanged. Since step 158 a worker's `url` is the constructor URL its pages sent at `init`, the URL the browser finds the worker by, and a fetcher string is resolved against the URL the worker's script was served from (`self.location.href`), which is where its `import()` resolves too. The two differ only behind a redirect. A worker that received no constructor URL announces `self.location.href`, as before.
+The resolution is unchanged. Since step 158 a worker's `url` is the constructor URL its pages sent at `init`, the URL the browser finds the worker by, and a fetcher string is resolved against the URL the worker's script was served from (`self.location.href`). The two differ only behind a redirect. A worker that received no constructor URL announces `self.location.href`, as before, and two workers are compared on their constructor URLs only when both announce one (with the served URL beside it as `served`), else on their served URLs.
