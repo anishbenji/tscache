@@ -452,6 +452,68 @@ describe("a removal pending when its cache stops (user decisions 131 A and 156 A
     expect(h.store.records("A")).toEqual(a);
   });
 
+  async function stoppedWithQueuedCleanups() {
+    const h = harness();
+    const opening = deferred<MemoryStore>();
+    h.openStore.mockReturnValueOnce(opening.promise);
+    for (const id of ["A", "B"]) {
+      h.engine.cache(config({ id }));
+      h.store.seed(id, fixture({ id }, [0, 4]));
+    }
+    const opens = Promise.all([h.persister.open("A"), h.persister.open("B")]);
+    await tick();
+    const removalA = invalidate(h, "A");
+    const removalB = invalidate(h, "B");
+
+    const cleanupA = h.store.gate("write");
+    opening.reject(failed());
+    await opens;
+    await tick();
+    await cleanupA.entered;
+    expect(h.stopped).toMatchObject([
+      { cacheId: "A", reason: "unavailable" },
+      { cacheId: "B", reason: "unavailable" },
+    ]);
+    expect(writes(h.store)).toMatchObject([{ cacheId: "A", settled: false }]);
+    expect(removalA.done).toBe(false);
+    expect(removalB.done).toBe(false);
+    return { h, cleanupA, removalB };
+  }
+
+  // R7-1: a later clearAll keeps the cleanups that the stop already queued.
+  it("settles B's removal before the later clearAll finishes", async () => {
+    const { h, cleanupA, removalB } = await stoppedWithQueuedCleanups();
+    const clear = h.store.gate("clearAll");
+    const clearing = tracked(clearAll(h));
+    cleanupA.release();
+    await tick();
+    await clear.entered;
+
+    expect(
+      h.store.log.map((call) =>
+        call.kind === "write" ? `write:${call.cacheId}` : call.kind,
+      ),
+    ).toEqual(["write:A", "write:B", "clearAll"]);
+    expect(clearing.done).toBe(false);
+    expect(removalB.done).toBe(true);
+
+    clear.release();
+    await finish(clearing.promise);
+  });
+
+  it("deletes B's records even when the later clearAll fails at its deadline", async () => {
+    const { h, cleanupA, removalB } = await stoppedWithQueuedCleanups();
+    h.store.fail("clearAll", Infinity);
+    const clearing = tracked(clearAll(h));
+    cleanupA.release();
+    await tick(4999);
+    expect(clearing.done).toBe(false);
+    await tick(1);
+    expect(clearing.done).toBe(true);
+    expect(removalB.done).toBe(true);
+    expect(h.store.records("B")).toEqual(empty);
+  });
+
   it("cleans up when a hung opening resolves after the flush deadline", async () => {
     const { h, opening, removal } = await pending();
     await tick(5000);

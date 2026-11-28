@@ -1091,7 +1091,9 @@ function check(run: Run, final: boolean): void {
           (c.end?.seq ?? Infinity) < a.seq,
       ) &&
       !writes.some((w) => w.cacheId === id && settledAfterStop(w)) &&
-      !storeClears.some(settledAfterStop) &&
+      // R7-1: only the hosting's clear after a chunk failure can stand in
+      // for this cleanup. A later persister clear leaves it queued.
+      !storeClears.some((k) => k.unloaded && settledAfterStop(k)) &&
       !failedBetween(stop.seq, a.seq) &&
       a.time - stop.time < T
     ) {
