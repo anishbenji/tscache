@@ -1,6 +1,6 @@
 # Step 152 — a logout fence for the `clearAll` relay (decision #151 D)
 
-Branch: `fix/152-logout-fence` · Reviewer: Codex (gate), once the code lands · Rounds: 0 · Status: design pass; no code and no test yet · Verdict after triage: —
+Branch: `fix/152-logout-fence` · Reviewer: Codex (gate), once the code lands · Rounds: 0 · Status: implemented (fence 1), awaiting the review loop · Verdict after triage: —
 
 ## Scope
 
@@ -148,7 +148,7 @@ New `describe("the logout fence through the lazy chunk (§4.10.8, step 152)")`.
 
 1. **A `clearAll` before the chunk, then an open.** (a) A held chunk, the store seeded for `persist`; `const clearing = persistence.clearAll()`; `engine.cache(config())`; `const opening = persistence.open("persist")`; resolve the chunk with `lazy`; `await finish(opening)`, `await finish(clearing)`. Expect no `read` in the store log, the cache empty and the store empty. Passes on `main`: the open reaches the persister after the clear, while its barrier is pending, and starts cold; it pins arrival order. (b) The same, but `await finish(clearing)` before `engine.cache` and `open`, and `store.seed("persist", …)` after the clear has settled: still no `read` and the cache empty. Fails on `main`: the open comes after the barrier and loads the records seeded after it.
 2. **A channel clear (`clearAll(undefined, "X")`) has the same effect**: after it settles, seed and open; no read. Fails on `main`.
-3. **An open before the `clearAll`, both waiting for the chunk.** `open` then `clearAll`, then resolve the chunk: the load starts and is abandoned by the clear (rule 2), the cache ends empty, and its first flush is a full rewrite. Passes on `main`; pins arrival order.
+3. **An open before the `clearAll`, both waiting for the chunk.** `open` then `clearAll`, then resolve the chunk: the open requests the store first and the clear abandons its load before any read (rule 2), the cache ends empty, and its first flush writes only the newly dirty page: the clear has deleted the old records and absorbed the rewrite (corrected at implementation: this plan first said a full rewrite; Codex's test pins `deletePages` equal to the one dirty page). Passes on `main`; pins arrival order.
 
 ### C4. `test/persist-orders.ts`: the event-order property
 
@@ -179,3 +179,71 @@ No other existing test fails under fence 1 (scratch `f1`, the 32 files of the ba
 - The event-order property C4 holds at bounds 3 and 5 in both harnesses.
 - The two flipped pins are recorded above; no other test changes.
 - The spec items 1–25 land in the same step, the "Before release" paragraph no longer names step 152, and no sentence in the repository says "until step 152" (`grep -rn "step 152"` outside `docs/reviews/` and the decision amendments finds none).
+
+## Implementation (fence 1)
+
+The director chose fence 1, and decided to ship the N54, N46 and N135 amendments and the checklist §12 edit in this step (`~/code/tscache-reports/decisions-resolved.md`, "step 152 logout fence", 2026-11-28, under the full decision grant).
+
+### Code
+
+`packages/tscache/src/persist/persister.ts` only, as Design §3 describes it:
+
+- A field `#cleared = false` beside `#barrier`, documented as "A clearAll() was called in this persister's life: no later open loads (§4.10.5 rule 3, the logout fence). Never reset."
+- `clearAll()` sets it right after the `#closed` check, before `let job = this.#barrier`, so a joining call sets it too.
+- `open()`: the cold branch's condition `this.#barrier !== undefined` becomes `this.#cleared`; the `#failure` branch stays first. Its comment, and the `open` and `clearAll` TSDoc, read as Design §3 proposes.
+
+No other file under `src/` changes behaviour; `client.ts` and `types.ts` change TSDoc only (spec items 19 and 20).
+
+### Contract tests and flipped pins
+
+Codex's contract tests C1 to C4 land in the same commit as the code (`81436081`), unedited: C1 in `persist-deploy-skew.test.ts` ("step 152: the logout fence across workers", three tests), C2 in `persister-clearall.test.ts` ("the logout fence (§4.10.5 rule 3, step 152)", five tests), C3 in `persist-hosted.test.ts` ("the logout fence through the lazy chunk (§4.10.8, step 152)", four tests), and C4, the rule "§4.10.5 rule 3 (step 152): a load for an open after a clearAll", in `persist-orders.ts`, with its header comment. Plan C3.3 is corrected above: the first flush after a load abandoned by a later clear writes only the newly dirty page, since the clear has deleted the old records and absorbed the rewrite.
+
+Two existing pins flip with decision #151 D (fence 1). They are not weakened: each now asserts the new behaviour at least as strictly as it asserted the old one (Contract-test changes, above):
+
+- `persister-clearall.test.ts`, "h2: a new cache starts cold during clear; success=true": after the successful clear, `open("C")` makes no new `store.read` and C holds no point (was: C holds the seeded point 7).
+- `persister-flush.test.ts`, "clearAll with no database passes ifExists, creates none, and a later open starts cold and opens the store at its first flush": the open makes no opener call (`[{ ifExists: true }]`); a `put` and `flush` then call the opener with `undefined` and write one full rewrite equal to memory (was: the open called the opener and loaded).
+
+On `main`'s `persister.ts` with these tests (the persister swapped in place, then restored): 14 tests fail across the six files, as the plan predicts: C1.1, C1.2, C1.3, C2.1, C2.2, C2.3, C3.1 (b) in both its local and channel cases, the two flipped pins, and four of the six order tests at bound 3 (persister "starting with openA", "openB", "clearAll"; hosted "starting with clearAll"); 145 pass.
+
+### Spec text (for your approval at merge)
+
+Every item of "Spec text" above landed with the sentence it proposes, verbatim; each item's "Current" text there is the before, and its "Proposed" text the after. Where each now stands:
+
+| Item       | File and line now                                                                                                                                 | Landed                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 1          | `docs/architecture.md:1829`                                                                                                                       | as proposed                                                              |
+| 2          | `docs/architecture.md:2046` (heading, the new rule, the added sentence, "persists")                                                               | as proposed                                                              |
+| 3          | `docs/architecture.md:2164`                                                                                                                       | as proposed                                                              |
+| 4          | `docs/architecture.md:2202`                                                                                                                       | as proposed                                                              |
+| 5          | `docs/architecture.md:2207`                                                                                                                       | as proposed                                                              |
+| 6          | `docs/architecture.md:2231` (heading and sentence)                                                                                                | as proposed                                                              |
+| 7          | `docs/architecture.md:2274`                                                                                                                       | as proposed                                                              |
+| 8          | `docs/architecture.md:2276` ("four premises"; the fence inserted before the `BroadcastChannel` premise)                                           | as proposed                                                              |
+| 9          | `docs/architecture.md:2278` (the step 135 limit removed, the coverage paragraph in its place)                                                     | as proposed                                                              |
+| 10, 11     | `docs/architecture.md:2529`, `:2448` (§8 rows N135 and N54, column padding kept)                                                                  | as proposed                                                              |
+| 12, 13, 14 | `docs/decisions/N54-clear-on-logout.md`, `N46-persist-load-time.md`, `N135-clear-all-relay.md`: a section "Amendment, 2026-11-28 (step 152)" each | as proposed, `<date>` = 2026-11-28                                       |
+| 15         | `site/guides/persistence.md:127`                                                                                                                  | as proposed (rewrapped)                                                  |
+| 16         | `site/guides/persistence.md:138-142`                                                                                                              | changed, below                                                           |
+| 17         | `site/guides/persistence.md:48-49`                                                                                                                | as proposed (rewrapped)                                                  |
+| 18         | `docs/guides/patterns.md:188`                                                                                                                     | as proposed (rewrapped)                                                  |
+| 19         | `packages/tscache/src/client/client.ts:103-106`                                                                                                   | as proposed                                                              |
+| 20         | `packages/tscache/src/types.ts:128-131`                                                                                                           | as proposed                                                              |
+| 21         | `persister.ts`: `open` and `clearAll` TSDoc, the cold-branch comment                                                                              | as proposed (Design §3)                                                  |
+| 22         | `docs/releases/0.3.0.md:6-12`                                                                                                                     | as proposed: steps 150 and 158 have not merged, so both stay (rewrapped) |
+| 23         | `docs/releases/0.3.0.md:62-66`                                                                                                                    | as proposed                                                              |
+| 24         | `docs/releases/0.3.0.md`, Known limits                                                                                                            | removed as proposed                                                      |
+| 25         | `docs/review-checklist.md:108`, `:109`                                                                                                            | as proposed                                                              |
+
+Item 16, the one change: step 150 has not merged, so, as the item says, the paragraph keeps a gate sentence naming step 150 only. Before: "… Step 152 closes this with a logout fence: 0.3.0 is not released before steps 150 and 152 merge." After: the proposed paragraph, ending "… A worker started later loads as usual. 0.3.0 is not released before step 150 merges."
+
+Outside `docs/reviews/`, "step 152" now appears only as a reference to this step (architecture §4.10.5 rule 3, §4.10.6, §8 rows N54 and N135; the dated amendments; checklist §12; the tests), never as "until step 152"; the 2026-11-26 amendment of N135 stays as written, as item 14 says.
+
+### Results
+
+- `bunx vitest run` on the four contract-test files (`persist-deploy-skew`, `persist-hosted`, `persister-clearall`, `persister-flush`): 4 files, 153 tests passed. The two event-order files at bound 3: 2 files, 6 passed.
+- `~/code/tscache-reports/bin/heavy-run.sh "152 child: orders 5" env TSCACHE_EVENT_ORDERS=5 bunx vitest run test/persist-hosted-event-orders.test.ts test/persister-event-orders.test.ts`: 2 files, 6 passed, 379.5 s.
+- `bunx tsc --noEmit -p packages/tscache`: clean. Biome on the changed TypeScript files: clean.
+- Sizes (`bun run build`, then `measureEntry` of `scripts/size-measure.ts`, brotli bytes): `worker` 21,936 on this branch and 21,936 on `main`'s persister, over its budget of 21,824 on both, so the step does not cause it (the known worker budget, step 160); `worker (lazy)` 6,038, from 6,022 on `main`'s persister (+16 B, the flag), within its budget of 6,448. No budget is changed.
+- `~/code/tscache-reports/bin/heavy-run.sh "152 child: ci 2" bun run ci` on `8b52971e` with this file's edit: exit 1, only at `bun scripts/size.ts` (`worker` 21.42 kB of 21.31 kB, over on `main` too, above; the report says so and the budget is not raised here). Every step before it passed: gitleaks, commitlint (one warning, below), test-clocks (239 files clean), the build with publint and attw, Biome (988 files), Knip, the integration snippets, Fallow and its health floor, Vitest (193 files, 3,921 tests passed), the docs checks, snippets and build, and Playwright (229 passed). The first run failed at Biome on this file's table, formatted with `biome format --write` before the second.
+- The two steps after the size check, which `bun run ci` did not reach, run on their own under the lock (`heavy-run.sh "152 child: bench smoke" bash -c 'bun scripts/bench.ts smoke && bun scripts/bench.ts e2e --smoke'`): exit 0, every case's count as expected.
+- Commit `81436081`'s body has a line starting "weakened:", which commitlint reads as a footer token and warns about (footer-leading-blank); a warning, not an error. Not rewritten (child rule 16); the wording can change when the director folds the branch.
