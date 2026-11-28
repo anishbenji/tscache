@@ -72,6 +72,18 @@ Measured as the index states, `wc -c` in kilobytes (1 KB = 1,000 bytes), after t
 
 Not changed: `CLAUDE.md`, `docs/review-checklist.md`, `scripts/`, `lefthook.yml`, `.github/` and every source and test file.
 
+## Pre-review 1 (Claude Opus 5.5), not the gate
+
+On head `9c7ea843`. One P2 and four nits.
+
+| #     | Sev | Finding                                                                                                                               | Triage                                                                                                                                                                                                 | Commit      |
+| ----- | --- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| PR1-1 | P2  | "the permission hook" is undefined in the repository, and the repository's own permission rules in `.claude/settings.json` go unnamed | accepted: the sentence now names the Bash guard, the permission rules in `.claude/settings.json` and any user-level hook; this departs from Edit A's exact wording (director, full decision authority) | this commit |
+| PR1-2 | nit | `docs/workflow.md` rows 2-4 and prompts B and E still name a Claude thread as implementer                                             | rejected: that loop is for runs without a director (line 5), and the trial runs only under a director, whose brief names the model                                                                     | —           |
+| PR1-3 | nit | The Roles table row says only "Claude"                                                                                                | rejected: the paragraph under the table states the trial; Edit A kept the row                                                                                                                          | —           |
+| PR1-4 | nit | Branch prefix `docs/` while the index says agent changes go on `chore/`                                                               | rejected: precedent #132 (`docs/105-agents-lines`)                                                                                                                                                     | —           |
+| PR1-5 | nit | The index's "measured on 2026-11-11" date no longer covers two rows                                                                   | rejected: earlier steps re-measured rows the same way without changing the date                                                                                                                        | —           |
+
 ## Verification
 
 Docs only, so no full `bun run ci` (no Playwright, bench or Vitest run): no source, test or configuration file changes. Checks run in the worktree:
