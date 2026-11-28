@@ -22,11 +22,11 @@
  * have all run, in arrival order, so a removal made when a stop is reported
  * finds its cache stopped and waits for its cleanup; a listener's failure is
  * ignored, as the persister ignores it. Each such cache was stopped by its load, so its records
- * stay until its first later removal, which runs one strict cleanup through
- * the store opener, without the persister, and waits for it (user decision
- * 113 A, N59). In the worker the opener imports the same chunk: when the
- * import fails again, the cleanup fails, its failure is ignored and the
- * records stay, as for any cleanup.
+ * can remain until its first later removal, which runs one strict cleanup
+ * through the store opener, without the persister, and waits for it (user
+ * decision 113 A, N59). In the worker the opener imports the same chunk:
+ * when the import fails again, the cleanup fails, its failure is ignored and
+ * records can remain, as for any cleanup.
  *
  * Deploy skew (§4.10.7, step 135): `supersede()` stops the persister, or is
  * remembered until the chunk has loaded (N129), and `clearAll` is posted to

@@ -260,9 +260,9 @@ export class Persister {
       const elapsed = startedAt === undefined ? 0 : this.#now() - startedAt;
       cache.loadTimer = setTimeout(
         () => {
-          // A loading cache has changed nothing: its records stay for a
-          // later session, unless a removal comes first (user decisions 95
-          // and 113 A, N59).
+          // A loading cache has changed nothing: its records can remain
+          // for a later session, unless a removal comes first (user
+          // decisions 95 and 113 A, N59).
           if (cache.status === "loading") {
             this.#stop(cache, "unavailable", undefined, "deferred");
           }
@@ -1276,9 +1276,9 @@ export class Persister {
 /**
  * Runs an op that names a cache (§4.10.8): when the op, or another
  * meanwhile, recorded a removal, it answers, success or failure, once that
- * removal is durable or the cache's persistence has stopped, within the
- * bound of §4.10.1, which says what the answer guarantees after a stop
- * (N58). The hosting calls it for every op of the RPC server that names a
+ * removal is durable or, after the cache's persistence has stopped, once
+ * the persister releases it (§4.10.1, which says what the answer guarantees
+ * after a stop; N58). The hosting calls it for every op of the RPC server that names a
  * cache.
  */
 export function durably(

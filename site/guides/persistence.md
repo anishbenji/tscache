@@ -31,9 +31,10 @@ resolves, to the listeners attached by then. Check `client.mode` if persistence 
 - Additions are written behind: about a second after the last change, and at most five seconds after the
   first. A live tail that only rewrites provisional points writes nothing.
 - A removal (`invalidate`, `clear`, a watermark moved back, a version change) is written at once, and the
-  call that made it resolves only once it is durable, or once persistence of the cache has stopped and
-  any attempt to delete its records has ended or run out of time (what each stop does with the records,
-  `'superseded'` included, is under [Failures](#failures)). `clearAll()` tries to empty the disk and
+  call that made it answers once the removal is durable or, after the cache's persistence has stopped,
+  once the persister releases it
+  ([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive),
+  What can outlive a removal, says what the disk can then hold). `clearAll()` tries to empty the disk and
   resolves once that clear has settled: use it to remove data from the disk. Either call takes at most
   about ten seconds on a failing disk, or about fifteen when it also waited for the persistence module to
   load.
@@ -78,8 +79,9 @@ the cache. A load whose read fails or does not finish in time stops the cache to
 cannot be opened, or a persistence module that does not load, stops every persisted cache of the worker.
 After the browser closes the database connection, a later load or write stops its cache with `'error'`.
 A call that removes coverage (`invalidate`, `clear`, a watermark moved back, a version change,
-`clearAll`) waits until the removal is durable or the cache's persistence has stopped, at most about ten
-seconds, or fifteen when it also waits for the persistence module to load. What the disk holds when
+`clearAll`) answers once the removal is durable or, after the cache's persistence has stopped, once the
+persister releases it, at most about ten seconds, or fifteen when it also waits for the persistence
+module to load. What the disk holds when
 such a call resolves after a stop, and what a later session can load, is set out in
 [architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive),
 What can outlive a removal. A stop while `cache()` loads is emitted before the handle exists, so listen
@@ -94,7 +96,7 @@ accord; a cache it opens later loads nothing. Its `invalidate`, `clear` and othe
 once and do not currently reach the disk; their deletion is restored before 0.3.0 is released. Until
 then a later load, the newer worker's or a later session's, can serve those records as current, until
 a newer dataset version, a watermark moved back, a rewrite of that range or `clearAll()` clears them.
-`clearAll()` still empties the disk and resolves once that clear has settled. A deletion still waiting when the worker is superseded, for a cache that stopped earlier for
+`clearAll()` still tries to empty the disk and resolves once that clear has settled. A deletion still waiting when the worker is superseded, for a cache that stopped earlier for
 one of the reasons above, does not run, and those records can remain too. The older worker's tabs keep
 working from memory until they are reloaded.
 

@@ -317,10 +317,11 @@ What to notice:
   are behind, except removals, which request a flush at once: a flush is due `debounceMs` (1000)
   after the latest change and no later than `maxDelayMs` (5000) after the first, and is planned from
   memory alone (`Persister.#plan`) without reading the disk.
-- `durably` holds an op's answer until a removal it, or another op meanwhile, recorded is durable, or
-  the cache's persistence has stopped, within the bound of
-  [architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive) (What can outlive a removal, which says what the
-  answer guarantees after a stop).
+- `durably` holds an op's answer when the op, or another op meanwhile, recorded a removal: the op
+  answers once the removal is durable or, after the cache's persistence has stopped, once the persister
+  releases it
+  ([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive);
+  What can outlive a removal says what the answer guarantees after a stop).
 - A `QuotaExceededError` stops the cache's persistence at once rather than retrying
   (`Persister.#rejected`); the stop reaches every tab as `persistStopped`.
 - `openIdbStore` opens one database per origin, `tscache` at version 1, with a `caches` and a `pages`
