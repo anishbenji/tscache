@@ -317,8 +317,9 @@ What to notice:
   are behind, except removals, which request a flush at once: a flush is due `debounceMs` (1000)
   after the latest change and no later than `maxDelayMs` (5000) after the first, and is planned from
   memory alone (`Persister.#plan`) without reading the disk.
-- `durably` holds an op's answer until a removal it, or another op meanwhile, recorded is on disk or
-  the cache's persistence has stopped; after a stop, a superseded one included, the disk may still hold
+- `durably` holds an op's answer until a removal it, or another op meanwhile, recorded is on disk, or
+  the cache's persistence has stopped and the cleanup run for it (or a `clearAll` standing in) has
+  settled or reached its deadline; after a stop, a superseded one included, the disk may still hold
   what it removed ([Failures](/guides/persistence#failures)).
 - A `QuotaExceededError` stops the cache's persistence at once rather than retrying
   (`Persister.#rejected`); the stop reaches every tab as `persistStopped`.
