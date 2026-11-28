@@ -150,6 +150,19 @@ A `RpcServer` with `features: WORKER_FEATURES` and `fetcherModule`-style refusin
 - **C8b, new: the new tab recovers through its own handler.** `a` connects without the refresh snippet; `backend.control({ expire: true })`; `a`'s read of 3..33 answers `'auth-pending'`, one request. `b` opens and connects with the snippet installed in the same `page.evaluate` as `createClient` (a new `support.ts` helper, `connectWithRefresh(page, options, ns)`, or an option of `connect`: `installRefresh` runs in a later evaluate, after the startup delivery). Expected: `b` hears one `authInvalid` with `token: "at-0"`; `updateCount(b)` polls to 1; `backend.state()` matches `{ refreshes: 1, reused: 0 }`; `sessionLost(b)` is `[]`; `a`'s read of 3..33 then has coverage `[3..33]` and no misses. Fails on main: `b` never hears the event and `updateCount(b)` stays 0.
 - **C8c, new: opening a tab with fresh credentials does not resume fetching.** `a` connects; expire; `a` refused once. `const { access } = await backend.refresh("rt-0")`; `b` connects with `backend.clientOptions(access)`. Expected: `b`'s read of 43..63 answers `'auth-pending'`; the backend's requests stay `{ "3-33": 1 }`; `b` hears one `authInvalid` with `token: "at-0"`; then `updateAuth(b, { ns: backend.ns, token: access })` and both tabs read with no misses. Fails on main: `b`'s join restores auth and its read fetches.
 
+### C9. `clearAll` ends the auth episode (security lane 1 S1.1, option A; part 2)
+
+Written by Codex after the director's S1.1 decision, before the implementation; A, A2, B, C and E failed on `ac914798`, D passed (a pin).
+
+| Test | File                                                                      | What it pins                                                                                                                                                                   |
+| ---- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A    | `orchestrator.test.ts`, "clearAll ends the auth episode (step 142, S1.1)" | After `clearAll` while invalid, a tab joining with new material hears no old refusal, and its get fetches with its own context                                                 |
+| A2   | `orchestrator.test.ts`, same `describe`                                   | A join may bring material refused before the `clearAll`: the hook hears it and the next fetch carries it                                                                       |
+| B    | `orchestrator.test.ts`, same `describe`                                   | A tab that brings no context after `clearAll` hears no refusal                                                                                                                 |
+| C    | `orchestrator.test.ts`, same `describe`                                   | The next fetch after `clearAll` carries the context in place, and its refusal starts a new episode broadcast to the tabs already present                                       |
+| D    | `orchestrator.test.ts`, same `describe`                                   | `clearAll` while auth is valid keeps the material: no hook, fetches carry the same context                                                                                     |
+| E    | `deploy-skew-rpc.test.ts`, "16: clearAll across workers (N135)"           | A `clearAll` relayed from another worker (`RpcServer.channelClear`) ends the receiving worker's episode the same way; the next refusal there is replayed to a new tab as usual |
+
 ### Pinned assertions that flip (the decision reverses them; record each in this file at implementation)
 
 1. `packages/tscache/test/orchestrator.test.ts:1314`, "a tab with other material restores auth through the hook, and fetches carry its context": `expect((await get(a, { start: 3, end: 13 })).misses).toEqual([])`, `expect(log().requests.at(-1)?.context).toEqual({ token: "fresh" })` and `expect((await get(c, { start: 23, end: 33 })).misses).toEqual([])` become C1d (auth stays invalid until `c`'s explicit `updateAuth`); the title becomes "a tab with other material reaches the hook but does not restore auth". `expect(log().auth).toEqual([{ token: "fresh" }])` stays.
@@ -289,3 +302,63 @@ Verification of these fixes (light work only; the director runs `bun run ci` aft
 - `bunx vitest run packages/tscache/test/orchestrator.test.ts -t C8` before the fix: 1 failed (the tab was sent `authInvalid` for `{ token: "old" }`); after it, the 20 test files that use `RpcServer` or `Orchestrator`: 424 tests passed.
 - `bunx biome check` on the changed files and `bun run docs:check`: clean.
 - `E2E_EXAMPLES=react-lwcharts bunx playwright test --project=examples e2e/examples/react-lwcharts.spec.ts` (built package, under the heavy-job lock): 4 passed.
+
+## Part 2: clearAll ends the auth episode (for approval at merge)
+
+The director took security lane 1's S1.1 option A (`~/code/tscache-reports/decisions-resolved.md`, "step 142 security lane 1 and pre-review 1"): a `clearAll` (logout) ends the auth episode. Codex's contract tests (C9 above, A–E) were written first; A, A2, B, C and E failed on `ac914798` and D passed. The implementation made all six pass without editing them.
+
+- **`orchestrator/auth.ts`.** New `AuthState.endEpisode()`: while auth is invalid it sets the state valid and forgets the remembered refusal (error and context); while valid it does nothing, so the step 133 refused-material rule keeps holding after an `updateAuth` restored auth. The context in place and the auth generation are not touched, so the next fetch carries that context and a refusal of it flips the state again (a new episode, broadcast to the tabs connected then; C).
+- **`orchestrator/orchestrator.ts`.** New `endAuthEpisode()`, which calls it.
+- **`rpc/server.ts`.** The memory clear of `#clearAll` and of `channelClear` (the relayed clear, N135) is now one method, `#clearMemory(requestId)`, which calls `endAuthEpisode()` first and then the engine's `clearAll` under the request's id (none for a relayed clear). It runs where the memory clear runs, so when the persistence defers the clear until its chunk has loaded, the episode ends with it; and it runs before the engine's clear, so a listener error that the clear rethrows (N22) cannot skip it.
+- Every other path keeps N33's and N142's episode rule: a refusal while invalid is reported once per episode, and a join while invalid still replays the refusal and its context (C1–C8 unchanged and passing).
+
+### Spec text (for approval at merge)
+
+Every sentence part 2 changes, before and after. Line numbers are `ac914798`'s.
+
+P1. **`docs/architecture.md:1660`, the §4.9 sketch, `Orchestrator`.** Before: the class ends at `settled()`. After: after `authRefusal`, "/\*\* A clearAll ran, this worker's or relayed (N135): ends the auth episode if auth is invalid (§4.9 Auth, step 142). \*/ endAuthEpisode(): void;".
+
+P2. **`docs/architecture.md:1666-1669`, the §4.9 sketch, `orchestrator/auth.ts` comment.** Before: "It also remembers the error and context of the last flip's refused fetch until the next flip, and exposes them only while auth is invalid:". After: "It also remembers the error and context of the last flip's refused fetch until the next flip, or until a clearAll while invalid ends the episode, and exposes them only while auth is invalid:", and a new line "endEpisode(): void; // while invalid: valid again, the refusal forgotten".
+
+P3. **`docs/architecture.md:1687`, §4.9 Loading (N30).**
+
+- Before: "… and auth is not restored, so auth stays invalid until the next `updateAuth` (§4.9.1 rule 4) …". After: "… and auth is not restored, so auth stays invalid until the next `updateAuth` or `clearAll` (§4.9.1 rule 4) …".
+- Before: "`AuthState` remembers the refused context from the flip until the next flip replaces it; nothing else forgets it, …". After: "`AuthState` remembers the refused context from the flip until the next flip replaces it, or until a `clearAll` while auth is invalid forgets it with the refusal (§4.9 Auth, step 142); nothing else forgets it, …".
+- Before: "… while it is invalid, nothing is fetched until a client's `updateAuth`, and the joining tab learns of the refusal …". After: "… while it is invalid, nothing is fetched until a client's `updateAuth` or a `clearAll`, and the joining tab learns of the refusal …".
+
+P4. **`docs/architecture.md:1691`, §4.9 Auth (locked).** Before (part 1's S1.1 documentation sentence, item 24): "Every tab of the origin receives it, including a tab that joined later and did not supply the refused context: a tab opened after a logout in the same browser profile, under another user's session, is sent the earlier session's refused context if no `updateAuth` has replaced it." After: "Every tab of the origin receives it, including a tab that joined later and did not supply the refused context. A `clearAll` ends the auth episode (step 142, security lane 1, S1.1): when it runs while auth is invalid, called by a tab of this worker or relayed from another worker (§4.10.8, N135), auth becomes valid again and the refusal, its error and its context, is forgotten, so a tab that joins afterwards is sent neither and may bring the refused material again (§4.9 Loading). The context in place stays: the next fetch carries it, and a refusal of it starts a new episode, broadcast to the tabs connected then. While auth is valid, a `clearAll` changes neither the state nor the remembered refusal. So a tab opened after a logout in the same browser profile, under another user's session, is not sent the earlier session's refusal when the logout called `clearAll`; it is sent the earlier session's refused context if the logout did not and no `updateAuth` has replaced it, and it hears a later refusal of the context still in place, as every tab connected then does, until an `updateAuth` replaces that context."
+
+P5. **`docs/architecture.md:1780`, §4.9.1 rule 6.** Before: "Auth stays invalid until a client's next `updateAuth` (a join never restores it, step 142), which also switches the generation, so no get joins them again." After: "Auth stays invalid until a client's next `updateAuth` or a `clearAll` (a join never restores it, step 142); the first also switches the auth generation and the second clears every cache, which moves the cache's generation on, so no get joins them again."
+
+P6. **`docs/decisions/N142-auth-on-join.md`.**
+
+- Before: "… and while it is invalid the state stays invalid until a client's own `updateAuth`." After: "… until a client's own `updateAuth` or a `clearAll`."
+- Before: none. After, a new paragraph after the Cost line: "A `clearAll` ends the auth episode (step 142, security lane 1, S1.1): when it runs while auth is invalid, called by a tab of this worker or relayed from another worker (N135), auth becomes valid again and the refusal, its error and its context, is forgotten, so a tab that joins afterwards is sent neither and may bring the refused material again. The context in place stays, so the next fetch carries it, and a refusal of it starts a new episode, broadcast to the tabs connected then. While auth is valid, a `clearAll` changes neither the state nor the remembered refusal. A tab opened after a logout that called `clearAll` is therefore not sent the earlier session's refusal. Cost: when no tab brings new material, one more fetch is refused under the old context, and that refusal names it to the tabs connected then."
+- Rejected, before: "…; and deciding at `init-ok` without waiting for queued updates (…)." After: "…; deciding at `init-ok` without waiting for queued updates (…); and, for the `clearAll` rule, documentation alone (the default would keep sending an earlier session's refused context to a later session's tabs) or omitting the context from the replay (it changes the event's payload for one path, and handlers may need it)."
+- Before: "mechanism choices D1–D5 taken by the director as recommended." After: "mechanism choices D1–D5 and the `clearAll` rule (S1.1 option A, 2026-11-28) taken by the director as recommended."
+
+P7. **`docs/decisions/N33-auth-invalid-context.md`, the amendment (item 13).** Before: "… such as a tab opened after a logout in the same browser profile if no `updateAuth` has replaced the refused context." After: "… if no `updateAuth` has replaced the refused context; a logout that calls `clearAll` while auth is invalid ends the episode and forgets the refusal first (N142)."
+
+P8. **`docs/INDEX.md`.** Before: sizes 401.7 KB (`docs/architecture.md`) and 245.7 KB (`docs/decisions/`). After: 403.1 KB and 246.9 KB.
+
+P9. **`site/guides/auth.md:21-22`, step 4.** Before: "Opening a tab never makes credentials valid again, whatever context it brings: only `updateAuth` does." After: "… only `updateAuth` does, or a `clearAll`. A `clearAll` (logout) while credentials are invalid makes them valid again and forgets the refusal, so a tab opened after it is not sent the earlier session's refused context; the next fetch carries the context still in place."
+
+P10. **`site/how-it-works/auth.md:61-69`.** Before: "… but a join never makes auth valid again: only a tab's own `updateAuth` call does." After: "… only a tab's own `updateAuth` call does, or a `clearAll`, which ends the episode and forgets the refusal." Before: "The worker remembers the refused context until the next refusal replaces it, and checks the rule …". After: "The worker remembers the refused context until the next refusal replaces it or a `clearAll` while auth is invalid forgets it, and checks the rule …".
+
+P11. **`site/how-it-works/tabs.md:62-63`.** Before: "auth stays invalid until the next `updateAuth`, and a refresh that took effect first stays in place". After: "auth stays invalid until the next `updateAuth` or `clearAll`, and a refresh that took effect first stays in place".
+
+P12. **`site/guides/fetcher.md:71`, errors table.** Before: "… no fetch runs until the next `updateAuth` ([Credentials](/guides/auth))". After: "… no fetch runs until the next `updateAuth` or `clearAll` ([Credentials](/guides/auth))". Biome realigned the table.
+
+P13. **`docs/releases/0.3.0.md:136-138`, Compatibility (item 22).** Before: "… whatever context it brings: only `updateAuth` does (user decision #106 C). An application …". After: "… only `updateAuth` does (user decision #106 C), or a `clearAll`. A `clearAll` (logout) while credentials are invalid makes them valid again and forgets the refusal, so a tab opened after it is not sent the earlier session's refused context. An application …".
+
+P14. **TSDoc.**
+
+- `orchestrator/auth.ts` header. Before: "… nothing is fetched until a client's updateAuth flips it back, which a join never does." After: "… which a join never does, or a clearAll ends the episode (step 142, S1.1)."
+- `auth.ts`, `#refused`. Appended: "A clearAll while invalid forgets it (endEpisode)."
+- New: `AuthState.endEpisode()`, "A clearAll (logout) ends the auth episode (step 142, S1.1): while invalid, auth becomes valid again and the refusal is forgotten, so a tab that joins afterwards is sent neither it nor its context, and may bring the refused material again. The context in place is kept: the next fetch carries it, and a refusal of it starts a new episode. While valid, nothing changes."; `Orchestrator.endAuthEpisode()`, "A clearAll ran (step 142, S1.1): ends the auth episode, if one is open (AuthState.endEpisode)."; `RpcServer.#clearMemory`, "A clearAll's memory clear, of this worker or relayed (N135): it ends the auth episode first (step 142, S1.1), so a listener error the clear rethrows (N22) cannot skip that, then empties every cache under `requestId`."
+
+Not changed: the §8 row for N142 (a one-line summary that stays true), §2.5's "opening a tab never restores auth" (still true), and `site/concepts/events.md` (the payload is unchanged).
+
+### Observation for the director (not a deviation)
+
+As the decision's Con says, the next fetch after a `clearAll` carries the context still in place, so when no tab brings new material its refusal names that context to every tab connected then, a later session's tab that joined with no context included (C pins the new episode; part 2 changes nothing else). A fetch already in flight under that context when `clearAll` ran has the same effect when it is refused afterwards, since the auth generation does not change. P4 says both.

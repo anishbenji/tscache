@@ -19,7 +19,9 @@ With tokens, the flow is:
    `'auth-pending'` too, and hears the same `authInvalid` once, right after it connects (a listener
    attached right after `await createClient(...)` receives it), so its own handler refreshes or adopts
    the current tokens. Opening a tab never makes credentials valid again, whatever context it brings:
-   only `updateAuth` does.
+   only `updateAuth` does, or a `clearAll`. A `clearAll` (logout) while credentials are invalid makes
+   them valid again and forgets the refusal, so a tab opened after it is not sent the earlier session's
+   refused context; the next fetch carries the context still in place.
 5. Any tab refreshes and calls `client.updateAuth(newContext)`. The fetcher's optional `updateAuth` hook
    runs, the new context takes effect, and fetching resumes.
 6. Tabs read again; the ranges that were `'auth-pending'` are fetched.

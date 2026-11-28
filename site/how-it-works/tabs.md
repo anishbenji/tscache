@@ -60,7 +60,7 @@ context that is not the identical value (`Object.is`) the worker holds, the cont
 `updateAuth` path, so the fetcher's hook hears it, but a join never makes auth valid again. A context that is the same
 material (`sameMaterial`: equal primitives, or plain arrays and objects equal member by member) as the
 one the last refusal named changes nothing, whatever the auth state: auth stays invalid until the next
-`updateAuth`, and a refresh that took effect first stays in place ([Auth refresh](./auth)). While auth
+`updateAuth` or `clearAll`, and a refresh that took effect first stays in place ([Auth refresh](./auth)). While auth
 is invalid, a joining tab is sent `authInvalid` right after its `init-ok`. If it names another module, its `init` is refused
 with a `ConfigError` and its `createClient` rejects; with the fetcher in the worker's name, only a
 connection made without that name gets this far, which is a 0.2.0 page, and a 0.2.0 client sees the
