@@ -1,6 +1,6 @@
 # Step 156 — type check in pre-commit
 
-Branch: `chore/156-precommit-typecheck` · Reviewers: Claude Fable 5.2 pre-review 1, Claude Opus 5.5 security lanes 1 and 2, Codex round 1 (all triaged below) · Rounds: 1 · Status: Codex round 1 fixed (verdict merge after fixes), awaiting round 2
+Branch: `chore/156-precommit-typecheck` · Reviewers: Claude Fable 5.2 pre-review 1, Claude Opus 5.5 security lanes 1 and 2, Codex rounds 1 and 2 (all triaged below) · Rounds: 2 · Status: settled (round 2's one finding settled by user decision 175 A)
 
 ## Scope
 
@@ -77,10 +77,18 @@ Run 2 at `976f4635` (`~/code/tscache-reports/reviews/step-156/security-2.md`), o
 | SEC2-1 | P3  | The `lefthook.yml` comment and Scope said the type check runs after Biome has "written and staged" its fixes; Lefthook stages them only after the whole hook ends, so a later job reading the index would see the unfixed content | accepted | Both now say the fixes are in the working tree, which tsc reads, and that Lefthook stages them after every job ends | this commit |
 | SEC2-2 | P3  | Measured time still said, in the present tense, that the type check runs in parallel with Biome and adds little when Biome has more to check                                                                                      | accepted | Those two paragraphs now say they describe the parallel layout before round 1                                       | this commit |
 
+## Codex round 2
+
+On head `51984f6c`. One P0; every earlier finding confirmed fixed; verdict: block.
+
+| #    | Sev | Finding                                                                                                                                                                           | Triage                                       | Resolution                                                                                                                                                                                                                                                                                                                              |
+| ---- | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R2-1 | P0  | The hook runs the type check after Biome, while the user decision of 2026-11-27 said it runs in parallel with Biome and gitleaks, and no user approval of the change was recorded | valid: a decision concern, taken to the user | User decision 175 A (2026-11-28) approves the sequence: Biome first, then the type check; gitleaks stays in parallel. It amends the "in parallel" wording of the 2026-11-27 decision, on the measurements in this file: in parallel 6 of 6 commits were falsely refused with TS1484, in sequence 0 of 3; about 0.9 s warm against 0.8 s |
+
 ## Contract-test changes
 
 None.
 
 ## Decision concerns
 
-None.
+Round 2 (R2-1): the changed hook order, settled by user decision 175 A (2026-11-28).
