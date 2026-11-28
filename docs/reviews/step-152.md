@@ -291,3 +291,8 @@ Every changed normative sentence, before and after:
 - `docs/decisions/N54-clear-on-logout.md`, amendment of 2026-11-28 (`:15`). Before: "The barrier's rule "a cache opened meanwhile starts cold and is rewritten after it" now holds for every cache opened after the call, and the Resolution's …". After: "The barrier's rule "a cache opened meanwhile starts cold and is rewritten after it" now holds for every cache opened after the call while the clear is pending or after it succeeded; after a failed clear, or in a superseded persister, a cache opened later stops at once, as before; and the Resolution's …" (the rest unchanged).
 
 The R1-3 wording ("it opens later" or "it opens afterwards" becomes "it first opens afterwards") is not normative; the guide paragraph and the release note were rewrapped.
+
+## Security lane (Claude), not the gate
+
+- run 1, head `f1f785c2`: P0 0, P1 0, P2 0.
+- run 2, head `b9700911`: P0 0, P1 0, P2 0. Since run 1 only the `clearAll` TSDoc changed in `src/`; it matches the code.
