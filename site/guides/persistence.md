@@ -137,9 +137,10 @@ is still emptied then; with the module loaded, a database that opens after the f
 emptied.
 
 After a `clearAll`, every SharedWorker that ran it, the caller's and each one it reached, loads nothing
-more from the database for the rest of its life: a persisted cache it opens afterwards starts empty and
-is fetched, and its first write replaces that cache's stored records. So no worker that has cleared can
-serve back pre-logout records that a slower worker wrote late. A worker started later loads as usual.
+more from the database for the rest of its life: a persisted cache it first opens afterwards starts
+empty and is fetched, and its first write replaces that cache's stored records. So no worker that has
+cleared can serve back pre-logout records that a slower worker wrote late. A worker started later loads
+as usual.
 0.3.0 is not released before step 150 merges.
 
 A client hosted in a dedicated worker or in-process persists nothing, but its `clearAll` empties the

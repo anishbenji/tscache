@@ -102,8 +102,8 @@ export interface TscacheClient {
    * and the promise does not wait for them. Their tabs hear `cacheCleared`,
    * possibly more than once. Afterwards every SharedWorker that ran the
    * clear, the caller's and each one the relay reached, loads no stored
-   * records for the rest of its life, so a persisted cache it opens later
-   * starts empty. The logout's limits are in the persistence guide,
+   * records for the rest of its life, so a persisted cache it first opens
+   * afterwards starts empty. The logout's limits are in the persistence guide,
    * "Sensitive data and logout" (site/guides/persistence.md).
    */
   clearAll(): Promise<void>;
