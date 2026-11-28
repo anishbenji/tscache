@@ -12,4 +12,4 @@ User decision 83, reading (i) (step 129): the "at most 5 s" above is the bound o
 
 ## Amendment, 2026-11-28 (step 152)
 
-Eagerly, when the cache opens, unless a `clearAll` was called in the persister's life: then the cache starts cold, reads nothing and `cache()` resolves at once (N54's amendment of the same date, architecture §4.10.5 rule 3).
+Eagerly, when the cache opens, unless a `clearAll` was called in the persister's life: then the cache starts cold and `cache()` resolves without reading the disk; once the persistence chunk has loaded, at once (N54's amendment of the same date, architecture §4.10.5 rule 3).

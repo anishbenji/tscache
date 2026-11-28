@@ -100,7 +100,8 @@ export interface TscacheClient {
    * other SharedWorkers of the origin of 0.3.0 or later (N135), which clear
    * their caches and the disk too; a 0.1.0 or 0.2.0 worker is not reached,
    * and the promise does not wait for them. Their tabs hear `cacheCleared`,
-   * possibly more than once. Afterwards that SharedWorker loads no stored
+   * possibly more than once. Afterwards every SharedWorker that ran the
+   * clear, the caller's and each one the relay reached, loads no stored
    * records for the rest of its life, so a persisted cache it opens later
    * starts empty. The logout's limits are in the persistence guide,
    * "Sensitive data and logout" (site/guides/persistence.md).

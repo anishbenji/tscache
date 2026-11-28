@@ -45,10 +45,11 @@ resolves, to the listeners attached by then. Check `client.mode` if persistence 
 ## Loading
 
 `cache()` of a persisted cache resolves once its records are loaded and applied, so the first `get`
-through the handle sees them; on a stalled disk it waits at most five seconds. After a `clearAll`, that
-worker loads nothing more ([Sensitive data and logout](#sensitive-data-and-logout)). A second tab
-opening the same cache waits for the same load. A range the records do not cover, an evicted one
-included, reads as uncached and is fetched; it never reads as a confirmed gap.
+through the handle sees them; on a stalled disk it waits at most five seconds. After a `clearAll`, every
+SharedWorker that ran it, the caller's and each one it reached, loads nothing more for the rest of its
+life ([Sensitive data and logout](#sensitive-data-and-logout)). A second tab opening the same cache
+waits for the same load. A range the records do not cover, an evicted one included, reads as uncached
+and is fetched; it never reads as a confirmed gap.
 
 With a memory budget ([Memory](/guides/patterns#memory)), a page the worker evicts leaves the disk too:
 the next write-behind flush deletes its record, so the stored records never hold more than memory did,
@@ -135,11 +136,11 @@ fails as well, the records stay. In that case only, a database that opens after 
 is still emptied then; with the module loaded, a database that opens after the five seconds is not
 emptied.
 
-After a `clearAll`, the worker that ran it loads nothing more from the database for the rest of its
-life: a persisted cache it opens afterwards starts empty and is fetched, and its first write replaces
-that cache's stored records. So no worker that has cleared can serve back pre-logout records that a
-slower worker wrote late. A worker started later loads as usual. 0.3.0 is not released before step
-150 merges.
+After a `clearAll`, every SharedWorker that ran it, the caller's and each one it reached, loads nothing
+more from the database for the rest of its life: a persisted cache it opens afterwards starts empty and
+is fetched, and its first write replaces that cache's stored records. So no worker that has cleared can
+serve back pre-logout records that a slower worker wrote late. A worker started later loads as usual.
+0.3.0 is not released before step 150 merges.
 
 A client hosted in a dedicated worker or in-process persists nothing, but its `clearAll` empties the
 database too, so a logout from any page removes what a SharedWorker session stored, within the limits
