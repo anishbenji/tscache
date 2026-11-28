@@ -488,6 +488,46 @@ it("a carried deletion stays queued until a same-step clearAll can take it", asy
   expect(writes(h.store)).toEqual([]);
 });
 
+it.each(["before", "after"] as const)(
+  "a carried removal keeps its deadline when clearAll runs %s supersede in the same turn",
+  async (order) => {
+    const h = seeded();
+    await h.persister.open(id);
+    h.store.fail("write");
+    const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+    await tick();
+    expect(writes(h.store).map(({ settled }) => settled)).toEqual([true]);
+
+    const retry = h.store.gate("write");
+    await tick(debounceMs);
+    expect(writes(h.store).map(({ settled }) => settled)).toEqual([
+      true,
+      false,
+    ]);
+    expect(answer.done).toBe(false);
+
+    if (order === "after") h.persister.supersede();
+    const clearing = tracked(clearAll(h));
+    if (order === "before") h.persister.supersede();
+
+    // The retry holds the disk clear past the removal's original deadline.
+    await tick(timeoutMs - debounceMs - 1);
+    expect(answer.done).toBe(false);
+    await tick(1);
+    expect(clearing.done).toBe(false);
+    expect(writes(h.store).map(({ settled }) => settled)).toEqual([
+      true,
+      false,
+    ]);
+    expect(answer.done).toBe(true);
+
+    retry.release();
+    await finish(clearing.promise);
+    expect(h.store.records(id)).toEqual({ cache: undefined, pages: [] });
+    expect(writes(h.store)).toHaveLength(2);
+  },
+);
+
 it("a superseded deletion retries a rejected store opening after debounceMs", async () => {
   const h = seeded();
   h.persister.supersede();

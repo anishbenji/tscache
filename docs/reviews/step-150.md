@@ -278,6 +278,14 @@ The check found no unit contract test for claim 3's case (C8 covers only a remov
 
 **Budget raise.** `packages/tscache/bench/budgets.json` raises `worker:lazy` from 6,448 to 7,040 bytes: the measured 6.37 kB brotli plus 512 B, the rule in `docs/benchmarking.md` (the superseded worker's deletions and their deadlines). No other budget changes; `worker` stays over its budget as on `main` (inherited, step 160).
 
+- Part 2 pins (Codex, after the implementer's part 2): two deterministic tests in
+  `persister-supersede-deletions.test.ts`, one per bound-5 fix (a `clearAll()` before and after `supersede()` that
+  takes a removal's deletion over while a retry is held): the removal answers at its own deadline, not at the clear's
+  settle. Each fails with its fix reverted in a scratch copy. Codex also confirmed the implementer's two changes:
+  `deletionLayout()` reads `format` and `config` from the independent `recordsOf` oracle, and the (o2)/(o3) `ifExists`
+  exception admits only an opener that found no database, started after the removal and settled before its answer.
+  Bound 3 on the four event-order files 14 of 14 (2.9 s); bound 5 on the two supersede files 8 of 8 (506 s).
+
 ## Results
 
 All in the worktree, uncommitted (see Contract-test concerns); Node from the newest `~/.nvm` install.
