@@ -181,6 +181,7 @@ Not flipping (checked): ":341 broadcasts authInvalid once …" (its second tab j
 None for the user: #106 C settles the behaviour, and D1–D5 are the director's under full decision authority. The PR touches `docs/architecture.md` and `types.ts` (Never from 0.1.0), so it needs the user's merge.
 
 - **DC2.1** (security lane 2): decided by the director under full decision authority, option A (`~/code/tscache-reports/decisions-resolved.md`, "step 142 security lane 2, S2.1 and DC2.1"). The library change is deferred to a later step; N142 lists it as a rejected alternative (P19).
+- **DC3.1** (security lane 3): the auth queue has no bound, so the documented logout waits on an `updateAuth` hook that may never settle. Decided by the director under full decision authority, option A (`~/code/tscache-reports/decisions-resolved.md`, "step 142 security lane 3, S3.1-S3.3 and DC3.1"): N142's Cost line names the wait and the guide asks for a bounded hook (P23, P28). A library logout (one call that drops the context, advances the auth generation and clears) is a later step's design question (step 162 candidate).
 
 ## Verification
 
@@ -377,6 +378,24 @@ P19. **`docs/decisions/N142-auth-on-join.md:13`, rejected alternatives.** Before
 
 P20. **`docs/INDEX.md`.** Before: 246.9 KB (`docs/decisions/`). After: 247.3 KB.
 
+Security lane 3 (S3.1–S3.3 and DC3.1, option A; documentation, the snippet and TSDoc only, no library change) adds P21–P28, in `098b768d`. Line numbers are `7b978ae9`'s.
+
+P21. **`site/snippets/persistence.ts:43-46`, the `logout` snippet (S3.1).** Before: `await client.updateAuth(undefined);` then `await client.clearAll();`, the second under "Then empty every cache and, from a client of any hosting, the database too: resolves once the records are gone, or the clear gave up." After: `try { await client.updateAuth(undefined); } finally { await client.clearAll(); }`, the clear under "Then, even when the switch rejected, empty every cache and, from a client of any hosting, the database too: resolves once the records are gone, or the clear gave up."
+
+P22. **`site/guides/persistence.md:122-124`, Sensitive data and logout (S3.2).** Before: "… and the clear drops the responses of fetches issued before it ([Credentials and refresh](/guides/auth)):". After: "… and the clear drops the responses of fetches issued before it ([Credentials and refresh](/guides/auth)), until a tab connects with the earlier context: a tab that read the stored token before the logout brings it back when it connects afterwards. So remove the stored credential before `updateAuth`, and log out in every tab:".
+
+P23. **`site/guides/persistence.md:127`, after the snippet (S3.1).** Before: none. After, a new paragraph: "A fetcher `updateAuth` hook that rejects leaves the earlier context in place and must not hold up the clear, hence the `finally`; a hook that never settles holds up the logout too, since the switch waits for it, so bound the hook's own work, with a timeout on any request it makes."
+
+P24. **`site/guides/auth.md:27-29`, step 4 (S3.2).** Before: "… and a refusal that arrives after it, of a fetch issued before it, is ignored, as below ([Sensitive data and logout](…))." After: "… is ignored, as below. A tab that connects afterwards with the earlier context, because it read the stored token before the logout, brings that context back, so remove the stored credential before `updateAuth`, and log out in every tab ([Sensitive data and logout](…))."
+
+P25. **`packages/tscache/src/client/client.ts:105`, the `clearAll` TSDoc (S3.3; TSDoc only).** Before: it ends at "… are in the persistence guide, "Sensitive data and logout" (site/guides/persistence.md)." After, appended: "While credentials are invalid it also ends that auth episode, and the context in place stays, so a logout replaces the context with `updateAuth` first (the same section)."
+
+P26. **`site/usage/client.md:59`, `client.clearAll()` (S3.3).** Before: none. After, appended to the first paragraph: "While credentials are invalid it also ends that auth episode, and the context in place stays, so a logout replaces the context with `updateAuth` first ([Sensitive data and logout](…))."
+
+P27. **`site/concepts/invalidation.md:30`, the SharedWorker warning (S3.3).** Before: "… (a logout, a version change you detected yourself). To refetch a range for one view, `invalidate` it." After: "… (a logout, a version change you detected yourself). While credentials are invalid, `clearAll` also ends that auth episode, and the context in place stays, so a logout replaces the context with `updateAuth` first ([Sensitive data and logout](…)). To refetch a range for one view, `invalidate` it."
+
+P28. **`docs/decisions/N142-auth-on-join.md:9`, the Cost line (DC3.1), and `docs/INDEX.md`.** Before: "… as an `import()` that never settles does (decision 25). No timeout is added." After: "… as an `import()` that never settles does (decision 25). It holds up a logout that waits for its `updateAuth` too: the auth queue has no bound of its own, so a hook that never settles keeps that call, and the logout's `clearAll` after it, from running (step 142, security lane 3, DC3.1). No timeout is added." `docs/INDEX.md`: 247.3 KB (`docs/decisions/`) becomes 247.6 KB.
+
 Not changed: the §8 row for N142 (a one-line summary that stays true), §2.5's "opening a tab never restores auth" (still true), and `site/concepts/events.md` (the payload is unchanged).
 
 ### Observation for the director (not a deviation)
@@ -403,3 +422,17 @@ Verification of the S2.1 fix (light work only; documentation and a snippet):
 - `bunx biome check` on the changed files and `git diff --check`: clean.
 - `bunx tsc --noEmit -p packages/tscache`: clean.
 - `bun run ci` was not run: nothing under `packages/` changed.
+
+- run 3, head 7b978ae9: P0 0, P1 0, P2 3
+- S3.1 P2: fixed in 098b768d (the logout snippet clears in a `finally`; the guide asks for a bounded hook)
+- S3.2 P2: fixed in 098b768d (the guides say a tab that connects with the earlier context brings it back; remove the stored credential first, log out in every tab)
+- S3.3 P2: fixed in 098b768d (the `clearAll` TSDoc, `site/usage/client.md` and `site/concepts/invalidation.md` say it ends the auth episode and keeps the context)
+- DC3.1: decided by the director, option A; a library logout is a later step's design question (Decision concerns)
+
+Verification of the run 3 fixes (light work only; documentation, a snippet and TSDoc):
+
+- `bun run build`, then `bun run docs:run`: exit 0, `persistence.ts` among the snippets passing.
+- `bun run check:integrations`: exit 0.
+- `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams parse).
+- `bunx biome check` on the changed files: clean. `bunx tsc --noEmit -p packages/tscache`: clean. `git diff --check`: clean.
+- `bun run ci` was not run: the only change under `packages/` is TSDoc.
