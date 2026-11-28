@@ -436,3 +436,6 @@ Verification of the run 3 fixes (light work only; documentation, a snippet and T
 - `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams parse).
 - `bunx biome check` on the changed files: clean. `bunx tsc --noEmit -p packages/tscache`: clean. `git diff --check`: clean.
 - `bun run ci` was not run: the only change under `packages/` is TSDoc.
+
+- run 4, head e6368755: P0 0, P1 0, P2 0, P3 1
+- S4.1 P3: fixed in the commit after e6368755 (the persistence guide says a rejected switch is a failed logout to retry, and that a hook must accept the signed-out context)
