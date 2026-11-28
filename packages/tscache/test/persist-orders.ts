@@ -22,12 +22,13 @@
  * settle, and every later call succeeds.
  *
  * After every event the run checks the properties below, each named after
- * the rule it comes from (docs/architecture.md §4.10.6 and §4.10.8, N58, N59
- * with user decisions 113 A and 123 A, N61, checklist §12). They are stated
- * on what the store, the opener and the calls' answers show, never on the
- * code's own state. A hosted order in which the chunk fails is also replayed
- * with the same calls made after the failure, and must leave the same store
- * log (`arrivalOrder`, round 4, R4-1).
+ * the rule it comes from (docs/architecture.md §4.10.5 rule 3, the step 152
+ * logout fence, §4.10.6 and §4.10.8, N58, N59 with user decisions 113 A and
+ * 123 A, N61, checklist §12). They are stated on what the store, the opener
+ * and the calls' answers show, never on the code's own state. A hosted order
+ * in which the chunk fails is also replayed with the same calls made after
+ * the failure, and must leave the same store log (`arrivalOrder`, round 4,
+ * R4-1).
  */
 
 import { describe, expect, inject, it, vi } from "vitest";
@@ -760,6 +761,15 @@ function check(run: Run, final: boolean): void {
   };
 
   for (const c of clears) {
+    for (const r of reads) {
+      const open = openOf(r.cacheId as string);
+      if (open !== undefined && open.start.seq > c.start.seq) {
+        run.fail(
+          "§4.10.5 rule 3 (step 152): a load for an open after a clearAll",
+          name(r),
+        );
+      }
+    }
     const bs = barrierStart(c);
     // The barrier ends when the disk was emptied, or when the call answered.
     const end = emptied(c)?.end?.seq ?? c.end?.seq ?? Infinity;

@@ -183,6 +183,11 @@ export class Persister {
   #current: Job | undefined;
   /** The pending clearAll job: the barrier (N54). */
   #barrier: Job | undefined;
+  /**
+   * A clearAll() was called in this persister's life: no later open loads
+   * (§4.10.5 rule 3, the logout fence). Never reset.
+   */
+  #cleared = false;
   #seq = 0;
   /** The writer is being stepped; a nested #pump only asks for another step. */
   #pumping = false;
@@ -222,7 +227,9 @@ export class Persister {
   }
 
   /**
-   * Starts persisting a cache: loads and applies its records. Idempotent.
+   * Starts persisting a cache: loads and applies its records, unless a
+   * `clearAll()` was called in this persister's life, when it starts cold and
+   * reads nothing (§4.10.5 rule 3). Idempotent.
    * `startedAt` (performance.now() time, default now) starts the load's
    * deadline earlier: the hosting's lazy loading of this module counts
    * against the same bound (§4.10.8).
@@ -243,8 +250,9 @@ export class Persister {
       // or persists any more.
       const { reason, error, cleanup } = this.#failure;
       this.#stop(cache, reason, error, cleanup);
-    } else if (this.#barrier !== undefined) {
-      // No load during a clearAll (§4.10.5 rule 3): cold, rewritten after it.
+    } else if (this.#cleared) {
+      // No load after a clearAll call (§4.10.5 rule 3, the logout fence):
+      // cold, rewritten after the barrier.
       this.#run(cache);
       cache.rewrite = true;
       this.#quiet(cache);
@@ -315,13 +323,15 @@ export class Persister {
   }
 
   /**
-   * Empties the disk (N54), holding every flush and load until its job
-   * settles; resolves once the disk is empty, or once every tracked cache
-   * has stopped. The caller runs `Engine.clearAll()` in the same
-   * synchronous step, just before.
+   * Empties the disk (N54), holding every flush until its job settles; no
+   * open loads after the call, for the persister's life (the logout fence,
+   * §4.10.5 rule 3); resolves once the disk is empty, or once every
+   * tracked cache has stopped. The caller runs `Engine.clearAll()` in the
+   * same synchronous step, just before.
    */
   clearAll(): Promise<void> {
     if (this.#closed) return Promise.resolve();
+    this.#cleared = true;
     let job = this.#barrier;
     if (job === undefined) {
       const now = this.#now();

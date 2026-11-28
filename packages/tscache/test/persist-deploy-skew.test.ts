@@ -642,34 +642,41 @@ describe("N135: clear relay across queued workers", () => {
 /** FIFO delivery to the subscribers present at post, excluding the sender.
  * The test drives delivery independently of the persisters' timers. */
 function channel() {
-  const inboxes = new Map<string, string[]>();
+  const workers = new Map<
+    string,
+    { inbox: string[]; deliver: () => Promise<void> }
+  >();
   const posts: { from: string; clearId: string }[] = [];
   return {
     posts,
     join(from: string, store: MemoryStore, engine = new Engine()) {
       const inbox: string[] = [];
-      inboxes.set(from, inbox);
       const worker = hosted(
         engine,
         store,
         (clearId) => {
           posts.push({ from, clearId });
-          for (const [recipient, pending] of inboxes) {
-            if (recipient !== from) pending.push(clearId);
+          for (const [recipient, pending] of workers) {
+            if (recipient !== from) pending.inbox.push(clearId);
           }
         },
         () => `${from}-logout`,
       );
-      return {
-        ...worker,
-        inbox,
-        async deliver() {
-          const clearId = inbox.shift();
-          if (clearId === undefined)
-            throw new Error(`no clear posted to ${from}`);
-          await finish(callClear(worker.persistence, undefined, clearId));
-        },
+      const deliver = async () => {
+        const clearId = inbox.shift();
+        if (clearId === undefined)
+          throw new Error(`no clear posted to ${from}`);
+        await finish(callClear(worker.persistence, undefined, clearId));
       };
+      workers.set(from, { inbox, deliver });
+      return { ...worker, inbox, deliver };
+    },
+    async drain() {
+      while ([...workers.values()].some(({ inbox }) => inbox.length > 0)) {
+        for (const { inbox, deliver } of workers.values()) {
+          while (inbox.length > 0) await deliver();
+        }
+      }
     },
   };
 }
@@ -781,3 +788,120 @@ it.each([
     }
   },
 );
+
+describe("step 152: the logout fence across workers", () => {
+  const preLogout = (ts: Float64Array) =>
+    [...ts].filter((time) => time === 0 || time === 1);
+
+  it("a worker that already relayed the logout cannot pass a lagging flush to a newcomer", async () => {
+    const store = new MemoryStore();
+    const bus = channel();
+    const sender = bus.join("S", store);
+    const cleared = bus.join("A", store);
+    const lagging = bus.join("B", store);
+    sender.chunk.resolve(lazy);
+    cleared.chunk.resolve(lazy);
+    lagging.chunk.resolve(lazy);
+    lagging.engine.cache(config());
+    await lagging.persistence.open("persist");
+    lagging.engine.put("persist", batch([0, 1]), { range: span(0, 1) });
+
+    await finish(callClear(sender.persistence));
+    await cleared.deliver();
+    await cleared.deliver();
+    // B flushes before it has heard any clear.
+    await tick(debounceMs);
+    expect(store.records("persist").pages).toHaveLength(1);
+
+    cleared.engine.cache(config());
+    await cleared.persistence.open("persist");
+    const afterOpen = cleared.engine.get("persist", all).timestamps;
+    await lagging.deliver();
+    // A has not yet heard B's relay. An invalidation would write back the
+    // rest of a page that A loaded before B cleared the disk.
+    cleared.engine.invalidate("persist", span(0));
+    await tick();
+
+    const newcomer = bus.join("C", store);
+    newcomer.chunk.resolve(lazy);
+    newcomer.engine.cache(config());
+    await newcomer.persistence.open("persist");
+    await bus.drain();
+    await tick(10 * timeoutMs);
+    await bus.drain();
+
+    expect(store.records("persist")).toEqual(empty);
+    expect(
+      [sender, cleared, lagging, newcomer].map(({ inbox }) => inbox),
+    ).toEqual([[], [], [], []]);
+    expect(preLogout(newcomer.engine.get("persist", all).timestamps)).toEqual(
+      [],
+    );
+    expect(preLogout(cleared.engine.get("persist", all).timestamps)).toEqual(
+      [],
+    );
+    expect(afterOpen).toHaveLength(0);
+  });
+
+  it("the logout originator cannot reload and write back a lagging flush", async () => {
+    const store = new MemoryStore();
+    const bus = channel();
+    const sender = bus.join("A", store);
+    const lagging = bus.join("B", store);
+    sender.chunk.resolve(lazy);
+    lagging.chunk.resolve(lazy);
+    lagging.engine.cache(config());
+    await lagging.persistence.open("persist");
+    lagging.engine.put("persist", batch([0, 1]), { range: span(0, 1) });
+
+    await finish(callClear(sender.persistence));
+    await tick(debounceMs);
+    sender.engine.cache(config());
+    await sender.persistence.open("persist");
+    const afterOpen = sender.engine.get("persist", all).timestamps;
+    await lagging.deliver();
+    sender.engine.put("persist", batch([2]), { range: span(2) });
+    await tick(debounceMs);
+
+    const newcomer = bus.join("C", store);
+    newcomer.chunk.resolve(lazy);
+    newcomer.engine.cache(config());
+    await newcomer.persistence.open("persist");
+    await bus.drain();
+    await tick(10 * timeoutMs);
+
+    expect(preLogout(newcomer.engine.get("persist", all).timestamps)).toEqual(
+      [],
+    );
+    expect(afterOpen).toHaveLength(0);
+  });
+
+  it("a newcomer still loads after logout while the cleared worker opens cold", async () => {
+    const store = new MemoryStore();
+    const bus = channel();
+    const sender = bus.join("S", store);
+    sender.chunk.resolve(lazy);
+    await finish(callClear(sender.persistence));
+    sender.engine.cache(config());
+    await sender.persistence.open("persist");
+    sender.engine.put("persist", batch([5]), { range: span(5) });
+    await tick(debounceMs);
+    await bus.drain();
+
+    const newcomer = bus.join("N", store);
+    newcomer.chunk.resolve(lazy);
+    newcomer.engine.cache(config());
+    await newcomer.persistence.open("persist");
+    expect(newcomer.engine.get("persist", all).timestamps).toEqual(
+      new Float64Array([5]),
+    );
+
+    store.seed("other", fixture({ id: "other" }, [3]));
+    sender.engine.cache(config({ id: "other" }));
+    await sender.persistence.open("other");
+    expect(sender.engine.get("other", all).timestamps).toHaveLength(0);
+    expect(store.log).not.toContainEqual(
+      expect.objectContaining({ kind: "read", cacheId: "other" }),
+    );
+  });
+});
