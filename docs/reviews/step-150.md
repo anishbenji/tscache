@@ -415,6 +415,7 @@ Run 2, head 742bea72: P0 0, P1 0, P2 0, two nits (`~/code/tscache-reports/review
 | ---- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | S2.1 | nit | Each `clearAll` during one barrier pushes duplicate held entries for removals not yet durable (`persister.ts:394`, `:658-663`), so repeated calls within one barrier grow the held set                 | valid   | Accepted as a limit, not fixed: the held set is reset when the clear settles, so it cannot grow past one barrier, and only same-origin code calling `clearAll` repeatedly can cause it     |
 | S2.2 | nit | The `persistStopped` TSDoc, `site/guides/workers.md` and `docs/releases/0.3.0.md` say a superseded worker's removals "still delete"; not after a chunk failure, a missed deadline or a layout mismatch | valid   | Fixed in 27b0ab38: each says the removals "try to delete" and points to the persistence guide's Failures section, as `site/guides/persistence.md` already does; TSDoc only, no type change |
+- run 3, head 567d5f59: P0 0, P1 0, P2 0. Since run 2 only the `persistStopped` TSDoc changed in `src/`; the tests, the e2e case and the mutation pins add no exposure.
 
 ## Pre-review 2 (Opus), not the gate
 
