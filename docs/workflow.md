@@ -130,7 +130,7 @@ Never enable the plugin's review gate; it loops Claude and Codex and drains usag
 | ⑪ Fetcher orchestration   | Dedup keying, flank coalescing, `authInvalid`/`updateAuth` races, `get` never blocking on auth                                                      |
 | ⑫ Playwright suite        | Tests passing for the wrong reason (pages vs contexts), flakiness, timing assumptions                                                               |
 
-The Bash guard (`.claude/hooks/guard-bash.ts`) is frozen and excluded from adversarial review: it is a tripwire for common accidents, and `bun run ci`, which re-runs gitleaks and commitlint on every commit (tsc, Knip and the tests on the head only), is the backstop. Change it only for an accident actually observed, with a regression case.
+The Bash guard (`.claude/hooks/guard-bash.ts`) is frozen and excluded from adversarial review: it is a tripwire for common accidents, and `bun run ci`, which re-runs gitleaks and commitlint on every commit (Biome, tsc, Knip and the tests on the head only), is the backstop. Change it only for an accident actually observed, with a regression case.
 
 ## Model choice
 

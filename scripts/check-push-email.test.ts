@@ -837,19 +837,26 @@ describe("isAllowed", () => {
   });
 });
 
+/**
+ * The tracked `lefthook.yml` as Lefthook reads it, dumped in the throwaway
+ * repository: a developer's lefthook-local.yml in the checkout would
+ * otherwise be merged in.
+ */
+function lefthookDump() {
+  copyFileSync(join(ROOT, "lefthook.yml"), join(dir, "lefthook.yml"));
+  const lefthook = join(ROOT, "node_modules", ".bin", "lefthook");
+  return JSON.parse(
+    execFileSync(lefthook, ["dump", "--format", "json"], {
+      cwd: dir,
+      env: { ...env, LEFTHOOK_CONFIG: join(dir, "lefthook.yml") },
+      encoding: "utf8",
+    }),
+  );
+}
+
 describe("lefthook.yml pre-push", () => {
   it("runs the check first, as a script job with stdin, under a piped hook", () => {
-    // The tracked file alone, dumped in the throwaway repository: a developer's
-    // lefthook-local.yml in the checkout would otherwise be merged in.
-    copyFileSync(join(ROOT, "lefthook.yml"), join(dir, "lefthook.yml"));
-    const lefthook = join(ROOT, "node_modules", ".bin", "lefthook");
-    const dump = JSON.parse(
-      execFileSync(lefthook, ["dump", "--format", "json"], {
-        cwd: dir,
-        env: { ...env, LEFTHOOK_CONFIG: join(dir, "lefthook.yml") },
-        encoding: "utf8",
-      }),
-    );
+    const dump = lefthookDump();
     const hook = dump["pre-push"];
     expect(hook.piped).toBe(true);
     expect(hook.parallel).toBeUndefined();
@@ -860,5 +867,33 @@ describe("lefthook.yml pre-push", () => {
       use_stdin: true,
     });
     expect(dump.source_dir).toBe("scripts/");
+  });
+});
+
+describe("lefthook.yml pre-commit", () => {
+  // Lefthook 2.2.2 skips a pre-commit run job only when nothing is staged,
+  // deleted files included (StagedFilesWithDeleted), unless the job has a
+  // file template, `files` or a filter: the type check must have none, so a
+  // commit that only deletes a still-imported module is type-checked too
+  // (step 156, Neon lane 2).
+  it("runs gitleaks beside Biome then the type check, a plain run job, in a piped group", () => {
+    const hook = lefthookDump()["pre-commit"];
+    expect(hook.parallel).toBe(true);
+    expect(hook.jobs.map((job: { name: string }) => job.name)).toEqual([
+      "gitleaks",
+      "fixed",
+    ]);
+    const group = hook.jobs[1].group;
+    expect(group.piped).toBe(true);
+    expect(group.parallel).toBeUndefined();
+    expect(group.jobs.map((job: { name: string }) => job.name)).toEqual([
+      "biome",
+      "typecheck",
+    ]);
+    expect(group.jobs[0].stage_fixed).toBe(true);
+    expect(group.jobs[1]).toEqual({
+      name: "typecheck",
+      run: "bun run typecheck",
+    });
   });
 });
