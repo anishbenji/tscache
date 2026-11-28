@@ -1,6 +1,6 @@
 # Step 147 — the fetcher's identity at the import
 
-Branch: `fix/147-fetcher-identity-at-import` · Reviewers: none yet (design pass) · Rounds: 0 · Status: design and contract-test plan, for the director; no source or test change on the branch yet · Merge: by the user (it amends locked decision N140 with a dated note)
+Branch: `fix/147-fetcher-identity-at-import` · Reviewers: none yet (design pass) · Rounds: 0 · Status: implemented (option B, seam S1), for review; the design pass and plan below are kept as written · Merge: by the user (it amends locked decision N140 with a dated note)
 
 ## Scope
 
@@ -167,9 +167,76 @@ With `workerUrl: "/wrap/deep/worker.js"` and the string `"../fetcher-b.js"`, the
 4. **Main's worker budget** is already exceeded on `b4ca1ac6` (CI run 46127751031). It needs its own fix before or with this step. Step 147 adds no brotli bytes.
 5. **Order with step 158**: the second to merge keeps the fallback's base at `self.location.href` (Interactions).
 
+## Implementation
+
+The director chose option B with seam S1 (`~/code/tscache-reports/decisions-resolved.md`, "step 147 fetcher identity at import"). #130 stays A.
+
+- `orchestrator/orchestrator.ts`: a new exported function `importedUrl(module, resolve = (s) => import.meta.resolve(s))` returns `resolve(module)`, or `module` when the call throws. Its default sits in `orchestrator.ts`, the file that holds the `import()`, so both share one base. `#import` computes `importedUrl(module)` before the `import()` and returns it; `#loading` is a `Promise<string>`; `load()` returns `Promise<string>`: the first load resolves with the loading promise's value, and a joining load awaits it, runs its `updateAuth` path as before, and returns the same string. The `fetcher-conflict` reservation still compares raw strings. `importedUrl` carries a `@public` tag, since the fallback's contract test looks it up at run time (`Reflect.get`) and Knip cannot see that use.
+- `rpc/server.ts`: `#init` records `await this.#orchestrator.load(fetcher)` with `#installed(url)` in place of `#installed(fetcher.module)`. The R6-3 order (record right after a successful load, before the connection guard) is unchanged.
+- `rpc/generations.ts`: no code change; TSDoc only.
+- The worker's fallback base stays `self.location.href` (`entries/worker.ts`, unchanged), as step 158 requires of whichever step merges second.
+- Fallow reported the two wrapper fixtures' root-absolute imports (`/dist/worker.js`, `/fetcher.js`) as unresolved. Each now carries the `// fallow-ignore-next-line unresolved-import` comment and a note that `e2e/pages/fetcher.js` already uses. The import lines themselves are unchanged.
+- Implementer test (not contract), `packages/tscache/test/vite-worker.test.ts`: under `worker.format: 'es'` exactly one emitted file holds the orchestrator (marked by "already runs fetcher") and it holds `import.meta.resolve(`; under the default `'iife'` the one file holds the orchestrator and no `import.meta`. That pins the two Vite rows of the bundler table. The existing assertions are unchanged.
+
 ## Contract-test changes
 
-None yet. The two planned flips of contract test 35 are listed under Contract tests, for the implementing step to record here when it makes them.
+- `packages/tscache/test/fetcher-identity.test.ts` (new, Codex): cases 1–5 of the plan, with the fixture `packages/tscache/test/fixtures/fetcher-self-url.js`. Unchanged by the implementation.
+- `e2e/deploy-skew.spec.ts` (Codex): 37a and 37b, with the fixtures `e2e/pages/wrap/deep/worker.js` and `e2e/pages/wrap/fetcher-b.js` (Fallow comments added, as above).
+- **Flipped assertions** (user decision #138 option 1; flips, not weakenings: each load still resolves, and now resolves with its identity):
+  - `orchestrator-deploy-skew.test.ts`, "35: callers naming the same module share the pending load and both answer": `orchestrator.load({ module: gate.module })` `.resolves.toBeUndefined()` became `.resolves.toBe(gate.module)`.
+  - `orchestrator-deploy-skew.test.ts`, "35: a failed module load leaves the slot free for another module": `orchestrator.load({ module: otherModule })` `.resolves.toBeUndefined()` became `.resolves.toBe(otherModule)`.
+
+No contract test was edited by the implementer.
+
+## Spec text (for your approval at merge)
+
+Every changed sentence, before and after. The N140 amendment is dated 2026-11-28, the day of the director's decision; the plan left the date to the merge.
+
+1. `docs/decisions/N140-same-generation.md`, new section after Resolution.
+   - Before: none.
+   - After: "## Amendment, 2026-11-28 — Step 147 (user decision #138, option 1, 2026-11-25): a fetcher is compared as the URL of the module the worker imported, not as the page's string resolved against the worker's URL. The worker takes that URL from `import.meta.resolve`, called beside the `import()` in the module that holds it, so it has the import's own base; where a bundler hides `import.meta.resolve`, the string is resolved against the worker's URL as before. Two strings for one module are still one generation, and every other rule of this decision is unchanged."
+2. `docs/architecture.md` §4.7, `Announce` sketch.
+   - Before: "`fetcher?: string; // the module it loaded, resolved against `url` (see the relative-string limit below); absent when none`"
+   - After: "`fetcher?: string; // the URL of the module it imported (see "The fetcher's identity" below); absent when none`"
+3. §4.7, Generations.
+   - Before: "…their `fetcher`s are equal or one of them is absent, each `fetcher` resolved against its worker's `url` (`./fetcher.js` and `/fetcher.js` can be one module)."
+   - After: "…their `fetcher`s are equal or one of them is absent, each `fetcher` the URL of the module its worker imported (`./fetcher.js` and `/fetcher.js` can be one module)."
+4. §4.7, the bullet "A relative fetcher string (step 135, gate round 8; known limit, user decision #138 option 1)".
+   - Before: "`fetcher` is the string the page sent, resolved against the worker's `url` (N140). `import()` resolves it against the file that holds the call, tscache's own chunk. The two agree while tscache's files sit beside the worker script, as in the documented setups; with a worker that wraps tscache from another directory, or re-chunked code, a relative string announces a URL that is not the module loaded, so two modules can count as one generation (both persist) or one module under two strings as two (one is superseded). An absolute string is immune, and the guides say to pass one. Recording the identity where the module is imported is a later step, with #130."
+   - After: "**The fetcher's identity (N140, amended in step 147).** `fetcher` is the URL the worker's `import()` loaded the module from: the orchestrator calls `import.meta.resolve` on the page's string beside the `import()`, in the module that holds the call, so both resolve against the same base, tscache's own chunk (import maps included), and `load()` resolves with that URL, which the server records (`onFirstInit`, `onFirstFetcher`). Where a bundler hides `import.meta.resolve` (Vite's `'iife'` worker format, webpack without module output, Rspack, which makes the call throw), the call fails, the server records the string, and `Generations` resolves it against the worker's `url`, the rule before step 147. In Vite's `'iife'` format the worker is one file, so that is the import's base too. Under webpack and Rspack it is exact while the chunk that holds tscache's code is emitted beside the worker entry. Otherwise a relative string can still announce a URL that is not the module loaded, and an absolute string is immune, as the guides say."
+5. §4.7, "An unnamed worker's later fetcher", last sentence.
+   - Before: "The user kept this as a known limit (decision #130 A, 2026-11-25); the later step that takes the fetcher's identity at the import may revisit it."
+   - After: "The user kept this as a known limit (decision #130 A, 2026-11-25), and step 147, which takes the fetcher's identity at the import, kept it: the module's URL is what the later answers carry, and no second `announce` is posted."
+6. §4.9, Loading (N30), first sentence; a sentence appended.
+   - Before: "`init.fetcher` makes the server call `load()` before answering: `import(module)` once per worker (…, N141)."
+   - After: the same, followed by "`load()` resolves with the module's identity, the URL `import.meta.resolve` gives for it beside the `import()`, or the string itself where a bundler hides that call (§4.7, The fetcher's identity)."
+7. `docs/releases/0.3.0.md`, Known limits, after the fetcher-behind-an-unchanged-URL item.
+   - Before: none.
+   - After: "A relative `fetcher.module` is compared by the URL the worker imported it from. Under a bundler that hides `import.meta.resolve` (webpack without module output, Rspack) it is resolved against the worker script's URL instead, which is the same module only while the chunk with tscache's code sits beside the worker script; pass an absolute URL or path."
+8. `packages/tscache/src/rpc/generations.ts`, TSDoc of `Announcement.fetcher`.
+   - Before: "The fetcher module it loaded, resolved against `url`; absent when none."
+   - After: "The URL of the fetcher module it imported, or, where the bundler hides `import.meta.resolve`, its string resolved against `url`; absent when none."
+9. `generations.ts`, TSDoc of `resolved`.
+   - Before: "A fetcher string as a URL against its worker's script, when it is one."
+   - After: "A fetcher as a URL: already one when the import resolved it; otherwise the string against its worker's script, when it is one."
+10. `generations.ts`, TSDoc of `announce`.
+    - Before: "The worker's first connection has completed `init`, so it knows its fetcher: posts the one `announce`."
+    - After: "The worker's first connection has completed `init`, so it knows its fetcher (the URL it was imported from): posts the one `announce`."
+11. `packages/tscache/src/rpc/server.ts`, TSDoc of `onFirstInit`.
+    - Before: "Called once, right after the first `init-ok`, with the fetcher module the worker has installed by then, if any …"
+    - After: "Called once, right after the first `init-ok`, with the URL of the fetcher module the worker has installed by then (what `Orchestrator.load` resolved with), if any …"
+12. `server.ts`, TSDoc of `onFirstFetcher`.
+    - Before: "Called once, as soon as the worker installs its first fetcher module, …"
+    - After: "Called once, with that module's URL, as soon as the worker installs its first fetcher module, …"
+13. `server.ts`, TSDoc of `#installed`.
+    - Before: "The orchestrator holds `module` now (step 135, gate rounds 5 and 6): the worker's fetcher identity is the first module installed, however the connection that loaded it ends."
+    - After: "The orchestrator holds the module now; `module` is its URL as `load()` resolved it (step 147). The worker's fetcher identity is the first module installed, however the connection that loaded it ends (step 135, gate rounds 5 and 6)."
+14. `packages/tscache/src/orchestrator/orchestrator.ts`, TSDoc of `load`; a sentence appended.
+    - Before: "import()s the module once (N30). … and the same module shares the one load."
+    - After: the same, followed by "Resolves with the module's identity (architecture §4.7): the URL `import.meta.resolve` gives beside the import, or the string where a bundler hides it."
+15. `orchestrator.ts`, TSDoc of the new `importedUrl`: new text, describing the function, its default and the fallback.
+
+Unchanged, as the plan says: `docs/guides/worker-setup.md`, `site/troubleshooting.md`, `site/guides/fetcher.md` (they describe which module loads, which this step does not change), `docs/design/m5-deploy-skew.md` and `docs/reviews/step-135.md`.
 
 ## Decision concerns
 
@@ -183,3 +250,22 @@ None raised by a reviewer (no rounds yet). The director's open decisions are lis
 - Sizes: `bun run build` then `bun scripts/size.ts` on main and on the patched copy (table above).
 - Bundler probes in scratch: Vite 8.3.8 (both worker formats), webpack 5.113.0 (classic and module output) and Rspack 1.7.12 (table above).
 - Not verified: Turbopack, Bun's bundler, a browser run of 37a and 37b, and bound 5 (not affected).
+
+## Results of the implementation
+
+- `bunx tsc --noEmit -p packages/tscache`: clean. `bun run knip`: clean. `bun run fallow`: exit 0 (two `added-suppression` warnings, the fixture comments above). `bun run fallow:health`: passes.
+- `bunx vitest run` from the repository root on `fetcher-identity`, `orchestrator-deploy-skew`, `deploy-skew-rpc`, `generations`, `deploy-skew-entry`, `bundler-hints` and `vite-worker`: 7 files, 110 tests passed. Run from `packages/tscache`, without the root setup file, `generations` and `deploy-skew-entry` each fail one realm-without-`BroadcastChannel` case, on main's checkout too: not this step.
+- `bun run ci` once on the committed tree, through `heavy-run.sh "147 implement ci"`: Vitest 194 files, 3917 tests passed; Playwright 231 passed, 37a and 37b included; the docs checks and build passed. It then failed at `bun scripts/size.ts` on the worker budget only (below). An earlier attempt on the uncommitted tree stopped at the `flake-hunt` self-test "no changed test files fails", which needs a tree without uncommitted test files, so the run was repeated after committing.
+- The two steps after the size check, `bun scripts/bench.ts smoke` and `bun scripts/bench.ts e2e --smoke`, run separately through `heavy-run.sh "147 bench smokes"`: every case ok.
+
+Sizes (`bun scripts/size.ts` in that run, against main's `b4ca1ac6` from the table above):
+
+| Entry                   | main `b4ca1ac6` | step 147 |   Budget |
+| ----------------------- | --------------: | -------: | -------: |
+| `worker` (brotli)       |        21.42 kB | 21.43 kB | 21.31 kB |
+| `worker` (minified)     |        73.95 kB | 74.06 kB |        — |
+| `index (lazy)` (brotli) |        18.65 kB | 18.70 kB | 19.05 kB |
+
+The worker entry is over its budget on main already (step 160 fixes the budget). This step adds 0.01 kB brotli and 0.11 kB minified to it; the budget is not changed here. Every other entry is within its budget.
+
+Not verified: Turbopack and Bun's bundler (not probed; the `catch` covers them at worst), and a webpack or Rspack build of the package (probed in scratch at design time only).
