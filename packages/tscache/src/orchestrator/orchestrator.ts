@@ -548,6 +548,14 @@ export class Orchestrator {
   }
 
   /**
+   * A clearAll ran (step 142, S1.1): ends the auth episode, if one is open
+   * (AuthState.endEpisode).
+   */
+  endAuthEpisode(): void {
+    this.#auth.endEpisode();
+  }
+
+  /**
    * The authInvalid payload while auth is invalid, undefined while it is
    * valid: what the server sends a connection that becomes ready (step 142).
    */

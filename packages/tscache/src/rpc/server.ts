@@ -297,8 +297,7 @@ export class RpcServer {
    * memory clear rethrows (N22) has no caller to reach.
    */
   channelClear(clearId: string): void {
-    const clearMemory = () =>
-      this.#caused(undefined, () => this.#engine.clearAll());
+    const clearMemory = () => this.#clearMemory(undefined);
     const persistence = this.#persistence;
     try {
       if (persistence === undefined) clearMemory();
@@ -592,12 +591,22 @@ export class RpcServer {
    * clear runs under the request's id, also when the persistence defers it.
    */
   #clearAll(requestId: string): unknown {
-    const clearMemory = () =>
-      this.#caused(requestId, () => this.#engine.clearAll());
+    const clearMemory = () => this.#clearMemory(requestId);
     const persistence = this.#persistence;
     return persistence === undefined
       ? clearMemory()
       : persistence.clearAll(clearMemory);
+  }
+
+  /**
+   * A clearAll's memory clear, of this worker or relayed (N135): it ends
+   * the auth episode first (step 142, S1.1), so a listener error the clear
+   * rethrows (N22) cannot skip that, then empties every cache under
+   * `requestId`.
+   */
+  #clearMemory(requestId: string | undefined): void {
+    this.#orchestrator.endAuthEpisode();
+    this.#caused(requestId, () => this.#engine.clearAll());
   }
 
   /** Runs an engine call with `requestId` as the cause of its changes. */

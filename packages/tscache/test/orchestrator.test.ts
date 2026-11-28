@@ -24,6 +24,7 @@ interface Log {
   requests: FetchRequest[];
   auth: unknown[];
   mode: "ok" | "fail" | "auth" | "slow" | "bad" | "auth-mutate";
+  authError?: string;
   /** The auth hook vandalizes the context it is given. */
   mutateOnAuth?: boolean;
   /** What a stalled fetch does once released. */
@@ -57,7 +58,7 @@ const fetcherSource = `
       g.requests.push(req);
       if (g.mode === "fail") throw new Error("backend down");
       if (g.mode === "bad") return { timestamps: [req.range.start + 1], fields: { price: [1], volume: [1] } };
-      if (g.mode === "auth") { const e = new Error("401"); e.code = "tscache:auth-invalid"; throw e; }
+      if (g.mode === "auth") { const e = new Error(g.authError ?? "401"); e.code = "tscache:auth-invalid"; throw e; }
       if (g.mode === "auth-mutate") {
         // Vandalizes its context, then refuses: the worker's own copy must not change.
         delete req.context.token;
@@ -1692,6 +1693,88 @@ describe("a tab that joins while auth is invalid is told (step 142, #106 C)", ()
     expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
     expect(log().requests.at(-1)?.context).toEqual({ token: "new" });
     expect(beforeRefresh).toEqual(["hello"]);
+  });
+});
+
+describe("clearAll ends the auth episode (step 142, S1.1)", () => {
+  it("A: the next session fetches with its own context and hears no old refusal", async () => {
+    const { server, a } = await invalidated({ token: "session-a" });
+    await a.request("clearAll", {});
+    log().mode = "ok";
+
+    const context = { token: "session-b" };
+    const b = await join(server, context);
+    const { misses } = await get(b, { start: 23, end: 33 });
+    expect({
+      refusals: await kept(b),
+      misses,
+      fetchedWith: log()
+        .requests.slice(1)
+        .map((req) => req.context),
+    }).toEqual({ refusals: [], misses: [], fetchedWith: [context] });
+  });
+
+  it("A2: a join can supply material refused before clearAll", async () => {
+    const context = { token: "session-a" };
+    const { server, a } = await invalidated(context);
+    await a.request("clearAll", {});
+    log().mode = "ok";
+    await join(server, { token: "session-b" });
+
+    // Keeping the refusal hidden while valid would still reject this material.
+    const c = await join(server, context);
+    expect(log().auth).toEqual([{ token: "session-b" }, context]);
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toEqual(context);
+  });
+
+  it("B: a tab that brings no context hears no refusal after clearAll", async () => {
+    const { server, a } = await invalidated({ token: "session-a" });
+    await a.request("clearAll", {});
+
+    const b = await join(server);
+    expect(await kept(b)).toEqual([]);
+  });
+
+  it("C: the next fetch can start a new auth episode for the tabs already present", async () => {
+    resetLog("auth");
+    const context = { token: "session-a" };
+    const { a, b } = await pair(context);
+    const range = { start: 3, end: 13 };
+    const pending = [{ range, reason: "auth-pending" }];
+    expect((await get(a, range)).misses).toEqual(pending);
+    await a.request("clearAll", {});
+
+    log().authError = "401 after clearAll";
+    expect((await get(a, range)).misses).toEqual(pending);
+    expect((await get(b, range)).misses).toEqual(pending);
+    const expected = [
+      refusedPayload(context),
+      { error: { name: "Error", message: "401 after clearAll" }, context },
+    ];
+    expect([await kept(a), await kept(b)]).toEqual([expected, expected]);
+    expect(log().requests.map((req) => req.context)).toEqual([
+      context,
+      context,
+    ]);
+  });
+
+  it("D: clearAll while auth is valid preserves the current material", async () => {
+    resetLog();
+    const context = { token: "session-a" };
+    const a = await join(new RpcServer(new Engine(), "0.0.0"), context);
+    await a.request("cache", config);
+    const range = { start: 3, end: 13 };
+    expect((await get(a, range)).misses).toEqual([]);
+
+    await a.request("clearAll", {});
+    expect((await get(a, range)).misses).toEqual([]);
+    expect(await kept(a)).toEqual([]);
+    expect(log().requests.map((req) => req.context)).toEqual([
+      context,
+      context,
+    ]);
+    expect(log().auth).toEqual([]);
   });
 });
 

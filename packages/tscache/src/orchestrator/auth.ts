@@ -4,7 +4,7 @@
  * hears it once: the tabs connected then from the broadcast, a tab that
  * joins while it is invalid right after its init-ok (step 142); nothing is
  * fetched until a client's updateAuth flips it back, which a join never
- * does.
+ * does, or a clearAll ends the episode (step 142, S1.1).
  */
 
 import type { Evt } from "../rpc/protocol";
@@ -33,7 +33,8 @@ export class AuthState {
   /**
    * The error and context of the last flip's refused fetch (step 133): kept
    * until the next flip replaces it, whatever the state, so a joining tab
-   * cannot switch material already refused back in (see wasRefused).
+   * cannot switch material already refused back in (see wasRefused). A
+   * clearAll while invalid forgets it (endEpisode).
    */
   #refused: AuthRefusal | undefined;
 
@@ -91,6 +92,20 @@ export class AuthState {
   /** New material arrived: fetches may resume. */
   restore(): void {
     this.#valid = true;
+  }
+
+  /**
+   * A clearAll (logout) ends the auth episode (step 142, S1.1): while
+   * invalid, auth becomes valid again and the refusal is forgotten, so a
+   * tab that joins afterwards is sent neither it nor its context, and may
+   * bring the refused material again. The context in place is kept: the
+   * next fetch carries it, and a refusal of it starts a new episode. While
+   * valid, nothing changes.
+   */
+  endEpisode(): void {
+    if (this.#valid) return;
+    this.#valid = true;
+    this.#refused = undefined;
   }
 
   /**

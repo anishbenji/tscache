@@ -59,6 +59,15 @@ const fetcherModule = (tag: string) =>
   `)}`;
 const moduleA = fetcherModule("a");
 const moduleB = fetcherModule("b");
+const refusingModule = `data:text/javascript,${encodeURIComponent(`
+  export default {
+    async fetch() {
+      const error = new Error("401");
+      error.code = "tscache:auth-invalid";
+      throw error;
+    },
+  };
+`)}`;
 
 const plain: CacheConfig = config({ id: "plain", persist: false });
 
@@ -80,13 +89,15 @@ function shared(
 }
 
 /** A connected port of `server`, with the events it receives. */
-async function connect(server: RpcServer, module?: string) {
+async function connect(server: RpcServer, module?: string, context?: unknown) {
   const channel = new MessageChannel();
   const port = channel.port1 as MessagePortLike;
   server.attach(port);
   const client = await PortClient.connect(
     channel.port2 as MessagePortLike,
-    module === undefined ? {} : { fetcher: { module } },
+    module === undefined
+      ? {}
+      : { fetcher: { module, ...(context === undefined ? {} : { context }) } },
   );
   const events: Evt[] = [];
   client.on((evt) => events.push(evt));
@@ -349,15 +360,6 @@ describe("15: the superseded event (N129, N132)", () => {
   });
 
   it("C6: a late join hears superseded before its authInvalid replay (step 142)", async () => {
-    const module = `data:text/javascript,${encodeURIComponent(`
-      export default {
-        async fetch() {
-          const error = new Error("401");
-          error.code = "tscache:auth-invalid";
-          throw error;
-        },
-      };
-    `)}`;
     const server = new RpcServer(
       new Engine(),
       LIB_VERSION,
@@ -373,7 +375,7 @@ describe("15: the superseded event (N129, N132)", () => {
       const client = await PortClient.connect(
         channel.port2 as MessagePortLike,
         {
-          fetcher: { module, context },
+          fetcher: { module: refusingModule, context },
         },
       );
       open.push(client);
@@ -646,6 +648,47 @@ describe("15: the superseded event (N129, N132)", () => {
 });
 
 describe("16: clearAll across workers (N135)", () => {
+  it("E: clearAll from another worker ends the receiving worker's auth episode (step 142)", async () => {
+    const bus = fakeChannels();
+    const store = new MemoryStore();
+    const sender = shared(bus, {}, store);
+    const receiver = shared(bus, {}, store);
+    const a = await connect(sender.server);
+    const b = await connect(receiver.server, refusingModule, "session-a");
+    await b.client.request("cache", plain);
+    const range = { start: 0, end: 0 };
+    expect(
+      await b.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    const refusal = {
+      t: "evt",
+      scope: "client",
+      event: "authInvalid",
+      payload: {
+        error: { name: "Error", message: "401" },
+        context: "session-a",
+      },
+    };
+    expect(b.events.filter(({ event }) => event === "authInvalid")).toEqual([
+      refusal,
+    ]);
+
+    await a.client.request("clearAll", {});
+    await barrier(b.client);
+    expect(b.events.map(({ event }) => event)).toContain("cacheCleared");
+
+    const c = await connect(receiver.server);
+    await barrier(c.client);
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([]);
+
+    expect(
+      await c.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([
+      refusal,
+    ]);
+  });
+
   it("a worker hearing another's clearAll clears memory and disk for each message, and relays once", async () => {
     const bus = fakeChannels();
     const store = new MemoryStore();
