@@ -1,6 +1,6 @@
 # Development and Review Workflow
 
-How each step is built, tested and reviewed. The commit plan of starter §11 (①–⑭) is complete; later steps are numbered as `AGENTS.md` (Steps) says. Claude implements; Codex writes contract tests and reviews; the user approves and merges. Roles and hard rules are in `AGENTS.md`.
+How each step is built, tested and reviewed. The commit plan of starter §11 (①–⑭) is complete; later steps are numbered as `AGENTS.md` (Steps) says. Claude implements (Gemini 4 Neon on trial steps, `AGENTS.md` Roles); Codex writes contract tests and reviews; the user approves and merges. Roles and hard rules are in `AGENTS.md`.
 
 The primary driver is **T3 Code**. When a director thread runs the project, it delegates each step to a child agent in its own git worktree and starts every review round through its budgeted round script (`AGENTS.md`, Review rounds); otherwise one Claude thread works each step, plus a Codex thread for contract tests. Reviews are automated — Codex runs headless through `scripts/codex-review.sh`, and the loop goes review → triage → fix until every finding is settled. The fallback is the **Claude Code CLI**, which runs the same script. Both read the same repository files.
 
@@ -8,7 +8,7 @@ The primary driver is **T3 Code**. When a director thread runs the project, it d
 
 | File                                           | Read by                                                     | Purpose                                                                                                                                                         |
 | ---------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENTS.md`                                    | Codex natively; Claude through `CLAUDE.md`                  | Shared rules, roles, review rules                                                                                                                               |
+| `AGENTS.md`                                    | Codex and Antigravity natively; Claude through `CLAUDE.md`  | Shared rules, roles, review rules                                                                                                                               |
 | `docs/INDEX.md`                                | Everyone, at the start of a task                            | Which document to read when, with sizes and owners, and how to read one decision (`docs/decisions/`)                                                            |
 | `CLAUDE.md`                                    | Claude                                                      | Imports `AGENTS.md`, plus Claude-only notes                                                                                                                     |
 | `.claude/settings.json`                        | Claude Code, and Agent SDK hosts that load project settings | Permissions, Bash guard hook, Codex plugin                                                                                                                      |
