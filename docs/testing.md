@@ -42,6 +42,8 @@ Never race an operation against a timer to prove it answers promptly. Await it: 
 
 Timeouts detect hangs. They are never an assertion of speed, and raising one never fixes a flake.
 
+The one exception is a deterministic, CPU-bound test whose cost is the work it checks, such as an exhaustive enumeration or a scan the test measures: its time is measured under load, and it sets its own timeout, about twice the worst case, at the call site with a comment giving the numbers. The exception covers three tests only, 30 s each (user decision 2026-11-26, step 154, beside user decision 90 for the mutation run; `docs/reviews/step-154.md`): the event-order harness's bound-3 tests in `packages/tscache/test/persister-event-orders.test.ts` and `packages/tscache/test/persist-hosted-event-orders.test.ts` (one setting in `packages/tscache/test/persist-orders.ts`; Vitest runs each file's test once per first event, six cases), and the O(log n) test in `packages/tscache/test/cache-reader-ranges.test.ts`. The 30 s is set once, as `tscacheTestTimeout` in `vitest.config.ts`'s `test.provide` (`vitest.mutation.config.ts` provides its 60 s the same way), and read with `inject` at two call sites; a provided value comes only from a configuration, never from the shell, and a run that loads neither configuration gives the three tests Vitest's default timeout. Any other test needs the user's OK again, with measurements, and the rule does not open to new cases by itself. Any other test that crosses Vitest's 5 s default is a slowdown to investigate.
+
 ## Shared state
 
 Each app of the examples project has one mock backend and one server process for all its tests, and its spec runs serially (`test.describe.configure({ mode: "serial" })`). A test that changes the backend (its clock, failures, latency, the dataset version) undoes it in `afterEach` or before it ends. A test that needs a precondition sets it up itself: the server-rendered tests first have the server render once (`serverReadsCurrentVersion`), because its in-process cache outlives tests and a test may have restated the data.
@@ -49,6 +51,8 @@ Each app of the examples project has one mock backend and one server process for
 `--repeat-each` makes copies of a serial group that run side by side on different workers, against the same backend. Repeat with `--workers 1`, as `scripts/flake-hunt.sh` does.
 
 Playwright's web servers listen on fixed ports and, outside CI, reuse a server already running. Two checkouts must not run Playwright at the same time.
+
+Node has a real `BroadcastChannel`, and it spans every thread of the process. The worker entry and the hostings that post a `clearAll` open the workers' channel when the realm has one (architecture §4.7, §4.10.7), so with the real one a `clearAll` in one test file could clear the engine of another, and a worker under test could be superseded by another file's. `packages/tscache/test/setup-channel.ts` removes it before each test file of the package: a hosting under test behaves as in a realm without `BroadcastChannel`, and a test of the channel installs the fake of `packages/tscache/test/workers-channel.ts`, whose delivery is synchronous or held by the test.
 
 ## Retries
 
