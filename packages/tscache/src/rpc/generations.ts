@@ -21,8 +21,10 @@ export interface Announcement {
   /** Its script URL (`self.location.href`), so its build. */
   url: string;
   /**
-   * The URL of the fetcher module it imported, or, where the bundler hides
-   * `import.meta.resolve`, its string resolved against `url`; absent when none.
+   * The URL its import of the fetcher module requested (before any
+   * redirect), or, where `import.meta.resolve` is missing or hidden (older
+   * engines, some bundlers), its string resolved against `url`; absent when
+   * none.
    */
   fetcher?: string;
   /** The SharedWorker's name: its generation key (N125). */
@@ -237,7 +239,7 @@ export class Generations {
 
   /**
    * The worker's first connection has completed `init`, so it knows its
-   * fetcher (the URL it was imported from): posts the one `announce`. From now on it answers the
+   * fetcher (the URL its import requested): posts the one `announce`. From now on it answers the
    * `announce` of other workers and compares itself with them.
    */
   announce(fetcher: string | undefined): void {
