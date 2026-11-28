@@ -56,14 +56,18 @@ sequenceDiagram
    stays answered. Each page calls `get` again; the new fetches carry the new context.
 
 A tab that joins with `createClient({ fetcher: { module, context } })` while another tab's context is in
-place sends its context in `init`. When it is not the identical value, the worker applies it through
-the same `updateAuth` path ([Sharing across tabs](./tabs#later-tabs)), with one exception: a context
-that is the same material (`sameMaterial`) as the one the last refusal named changes nothing, whatever
-the auth state. A tab that read the expired token at startup therefore neither reopens fetching nor
-undoes a refresh that took effect before its turn. The worker remembers the refused context until the
-next refusal replaces it, and checks the rule when the update's turn comes and again after the
-fetcher's hook, in case a refusal lands while the hook runs. A tab's own `updateAuth` call is always
-applied.
+place sends its context in `init`. When it is not the identical value, the worker passes it to the
+fetcher's `updateAuth` hook and switches the context and the auth generation in the same queue as
+`updateAuth` ([Sharing across tabs](./tabs#later-tabs)), but a join never makes auth valid again: only
+a tab's own `updateAuth` call does. While auth is invalid, the worker sends the joining tab the last
+refusal's `authInvalid` right after its `init-ok`, so its handler refreshes or adopts the current
+tokens. A join with no context or the identical value, and a tab that names no fetcher, first waits for
+the updates already queued, so a tab is not told of a refusal that a refresh queued before it is about
+to cure. One exception to the switch: a context that is the same material (`sameMaterial`) as the one
+the last refusal named changes nothing, so a tab that read the expired token at startup does not undo
+a refresh that took effect before its turn. The worker remembers the refused context until the next
+refusal replaces it, and checks the rule when the update's turn comes and again after the fetcher's
+hook, in case a refusal lands while the hook runs. A tab's own `updateAuth` call is always applied.
 
 Drawn from:
 

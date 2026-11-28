@@ -1655,10 +1655,23 @@ class Orchestrator {
   invalidate(cacheId: string, range: Range): void;
   /** Gets currently subscribed to auth invalidation (diagnostics and tests). */
   readonly authWaiters: number;
+  /** The authInvalid payload while auth is invalid, undefined while it is
+   *  valid: what the server sends a connection that becomes ready (step 142). */
+  readonly authRefusal: AuthRefusal | undefined;
+  /** Resolves when the auth updates queued so far are applied or skipped;
+   *  never rejects. An init that names no fetcher awaits it (step 142). */
+  settled(): Promise<void>;
 }
 // orchestrator/auth.ts — AuthState: 'valid' | 'invalid'; see rules. It also
-// remembers the context of the last flip's refused fetch until the next flip:
+// remembers the error and context of the last flip's refused fetch until the
+// next flip, and exposes them only while auth is invalid:
 //   wasRefused(context: unknown): boolean; // sameMaterial with that context
+//   readonly refusal: AuthRefusal | undefined; // undefined while valid
+/** The authInvalid payload: the refused fetch's error and context (N33). */
+interface AuthRefusal {
+  readonly error: { name: string; message: string };
+  readonly context: unknown;
+}
 /** Whether two structured-cloned contexts are certainly the same material:
  *  primitives by Object.is, plain arrays and plain objects member by member,
  *  keys in any order. False for anything it cannot be sure of (Map, Date,

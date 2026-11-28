@@ -1292,8 +1292,9 @@ const refusedPayload = (context: unknown) => ({
 // and Loading). A joining tab whose context is the same material as the
 // refused one (sameMaterial), or that brings no context, changes nothing:
 // auth stays invalid until the next updateAuth (§4.9.1 rule 4). One with
-// other material takes the updateAuth path and restores auth. The same
-// holds when auth flips to invalid while the join's own hook is running.
+// other material reaches the fetcher's hook and switches the context, but
+// since step 142 a join never restores auth (#106 C). The same holds when
+// auth flips to invalid while the join's own hook is running.
 describe("a tab joining while auth is invalid (step 133)", () => {
   it("a tab without a context leaves auth invalid: nothing is fetched for any tab", async () => {
     const { server, a, refusals } = await invalidated({ token: "old" });
@@ -1643,7 +1644,6 @@ describe("a tab that joins while auth is invalid is told (step 142, #106 C)", ()
     await arrived;
     await barrier(a);
     const beforeRefresh = [...posted];
-
     authReleases[0]?.();
     await updating;
     const c = await connecting;
@@ -1683,6 +1683,7 @@ describe("a tab that joins while auth is invalid is told (step 142, #106 C)", ()
     await barrier(a);
     const beforeRefresh = [...posted];
     authReleases[0]?.();
+
     await updating;
     const c = await connecting;
     open.push(c);
