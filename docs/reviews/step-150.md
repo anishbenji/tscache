@@ -390,7 +390,7 @@ Node from the newest `~/.nvm` install; every run below through `~/code/tscache-r
 - Persistence tests at bound 3, `bunx vitest run packages/tscache/test/persist* packages/tscache/test/deploy-skew-rpc.test.ts`: 27 files, 458 of 458 (exit 0, 4 s). The last run, after the second bound-5 fix, was a light run outside the lock (same command, 458 of 458); `bun run ci` repeats it.
 - Event orders at bound 5, `TSCACHE_EVENT_ORDERS=5` on the four order files: first run 12 of 14 (695 s; the (o3) failure, fix (1)); second run, the two supersede files only, 6 of 8 (505 s; fix (2)); final run 14 of 14, exit 0, 565 s.
 - `bun run build` and `bun run size` (light, outside the lock): see Sizes above; no budget change.
-- `bun run ci`: see the last bullet of this section.
+- `bun run ci` on `b9a83f9b` (320 s): exit 1 at its size stage only, on `worker` (21.38 kB against 21.31 kB, inherited from the merge base; `main` raised that budget in step 160). Every earlier stage passed, Vitest 196 files and 3,959 of 3,959 tests and Playwright 229 passed among them. The two stages after size, `bun scripts/bench.ts smoke` and `bun scripts/bench.ts e2e --smoke`, then ran alone through `heavy-run.sh`: exit 0. A merge of `main` clears the size stage.
 
 ### Decision concerns, part 2
 
