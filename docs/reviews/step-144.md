@@ -527,6 +527,7 @@ Every sentence changed in this round, under user decision 176 A (2026-11-28). It
 - `bunx biome format` on the eight touched files and `git diff --check`: clean. The pre-commit hooks (gitleaks, Biome, commitlint) passed.
 - `bun run docs:check`: passed; 249 anchors in 42 pages resolve, 12 diagrams in 105 pages parse.
 - `bun run docs:build`: passed; the generated `CacheConfig` page carries the new TSDoc.
+- `bun run ci` on `6624283f` (the triage commit), through the heavy-job lock: exit 0. Vitest 180 files, 3,539 tests passed; Playwright 202 passed; the bench smoke checks all passed.
 
 ## History
 
