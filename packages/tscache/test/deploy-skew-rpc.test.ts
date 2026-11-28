@@ -1136,7 +1136,7 @@ describe("36: the refusal's code across the port (N141)", () => {
 /** Answers the server's hello with a raw init, including fields outside its type. */
 async function rawInit(
   server: RpcServer,
-  fields: { protocol?: number; script?: unknown },
+  fields: { protocol?: number; script?: unknown; fetcher?: unknown },
 ): Promise<InitResult> {
   const { port1, port2 } = new MessageChannel();
   const answered = deferred<InitResult>();
@@ -1243,6 +1243,22 @@ describe("37: the constructor URL across the port", () => {
     ).toMatchObject({ t: "init-err" });
     expect(await rawInit(server, {})).toEqual({ t: "init-ok" });
     expect(firsts).toEqual([[undefined, undefined]]);
+  });
+
+  // Implementer test (pre-review 1 of step 158): the URL is kept from any
+  // init that passed the protocol check, so one refused for its fetcher
+  // counts. Every tab of one worker sends the same string, so the announced
+  // URL is the same either way (D3 (a)).
+  it("37f: keeps the constructor URL of an init refused for its fetcher", async () => {
+    const { server, firsts } = reportingServer();
+    const broken = `data:text/javascript,${encodeURIComponent(
+      "throw new Error('broken fetcher');",
+    )}`;
+    expect(
+      await rawInit(server, { fetcher: { module: broken }, script: firstUrl }),
+    ).toMatchObject({ t: "init-err" });
+    expect(await rawInit(server, {})).toEqual({ t: "init-ok" });
+    expect(firsts).toEqual([[undefined, firstUrl]]);
   });
 
   it.each(["closed", "detached"] as const)(

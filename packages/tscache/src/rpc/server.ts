@@ -178,7 +178,10 @@ export class RpcServer {
   #onFirstFetcher: ServerOptions["onFirstFetcher"];
   /** The first fetcher module the orchestrator installed, once it has. */
   #module: string | undefined;
-  /** The first constructor URL an accepted init brought (step 158). */
+  /**
+   * The first constructor URL of any init that passed the protocol check,
+   * one refused for its fetcher included (step 158).
+   */
   #script: string | undefined;
   /** Set once this worker is superseded (N132): sent to later connections. */
   #superseded: ClientEvents["superseded"] | undefined;

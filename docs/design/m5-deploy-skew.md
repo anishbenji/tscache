@@ -470,7 +470,7 @@ The browser tests the fold-in adds:
 
 Step 158 adds, for the constructor URL (user decision #172 A; Codex wrote them first, the implementer built against them):
 
-37. **The constructor URL across the port.** `PortClient.connect` sends `init.script` only when given; the server reports the first string `script` of an accepted init to `onFirstInit`, once, treats any other value as absent, ignores a refused init's, and keeps the one of a connection closed or detached during its fetcher import.
+37. **The constructor URL across the port.** `PortClient.connect` sends `init.script` only when given; the server reports the first string `script` of any init that passed the protocol check to `onFirstInit`, once, treats any other value as absent, ignores the one of an init refused for its protocol, keeps the one of an init refused for its fetcher, and keeps the one of a connection closed or detached during its fetcher import.
 38. **The entry announces it.** Two SharedWorker entries served from one URL and reached by two constructor URLs announce the two URLs and the earlier is superseded; two served from different URLs and reached by one constructor URL are one generation.
 39. **The resolution base stays the served URL.** `Generations.announce(fetcher, script)` announces `script` as its `url` and resolves the fetcher, also one loaded later, against the URL it was constructed with; without `script` both are the served URL.
 40. **The page resolves it.** The shared hosting sends the worker URL resolved against the document's base URL, a `URL` object's fragment included, and no `script` without a base or from the dedicated hosting; two constructor URLs that one fake server map serves from one URL are two workers, and the earlier is superseded.
