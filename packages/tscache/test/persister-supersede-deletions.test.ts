@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { Engine } from "../src/engine/engine";
 import { pageOf } from "../src/engine/merge";
 import { durably, Persister } from "../src/persist/persister";
@@ -842,4 +842,189 @@ it("a running deletion's miss does not release a newer removal still waiting on 
   await tick();
   expect(second.done).toBe(true);
   expect(h.store.records(id).pages.map(({ page }) => page)).toEqual([0]);
+});
+
+it("a second supersede leaves a pending deletion's durable() calls waiting", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  h.persister.supersede();
+  const gate = h.store.gate("write");
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick();
+  expect(writes(h.store)).toStrictEqual([deletion(page1, false)]);
+
+  h.persister.supersede();
+  const later = tracked(h.persister.durable(id));
+  await tick();
+  expect(answer.done).toBe(false);
+  expect(later.done).toBe(false);
+  gate.release();
+  await tick();
+  expect(answer.done).toBe(true);
+  expect(later.done).toBe(true);
+  expect(h.stopped).toEqual(stopped);
+});
+
+it("a removal the onStopped callback makes during supersede waits for its deletion", async () => {
+  let answer: ReturnType<typeof tracked> | undefined;
+  const h: ReturnType<typeof harness> = harness({
+    ...options,
+    // The removal and its durable() call, both inside the stop's report.
+    onStopped: () => {
+      h.engine.invalidate(id, span(5));
+      answer = tracked(h.persister.durable(id));
+    },
+  });
+  h.store.seed(id, fixture({}, [0, 4, 5, 7, 8]));
+  h.engine.cache(config());
+  await h.persister.open(id);
+  const gate = h.store.gate("write");
+  h.persister.supersede();
+  await tick();
+  expect(writes(h.store)).toStrictEqual([deletion(page1, false)]);
+  expect(answer?.done).toBe(false);
+  gate.release();
+  await tick();
+  expect(answer?.done).toBe(true);
+  expect(h.store.records(id).pages.map(({ page }) => page)).toEqual([0, 2]);
+});
+
+it("a carried removal's deletion runs under the removal's own deadline, not an earlier flush's", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  const running = h.store.gate("write");
+  // A quiet flush, due at debounceMs, starts and holds: its deadline is debounceMs + timeoutMs.
+  h.engine.put(id, batch([8]));
+  await tick(debounceMs);
+  expect(writes(h.store)).toHaveLength(1);
+  await tick(debounceMs);
+  // The removal comes later, so its own deadline, 2 * debounceMs + timeoutMs, is the later one.
+  const carried = h.store.gate("write");
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  h.persister.supersede();
+  await tick();
+  expect(writes(h.store)[1]).toMatchObject({
+    settled: false,
+    plan: { deletePages: [span(1, 2)], strict: true },
+  });
+  await tick(timeoutMs - 1);
+  // One deletion attempt, not abandoned at the flush's deadline and tried again.
+  expect(writes(h.store)).toHaveLength(2);
+  expect(answer.done).toBe(false);
+  await tick(1);
+  expect(answer.done).toBe(true);
+  expect(writes(h.store)).toHaveLength(2);
+  running.release();
+  carried.release();
+  await tick();
+});
+
+it("supersede leaves a removal a pending clearAll owns waiting while another cache's cleanup runs", async () => {
+  const other = "other";
+  const h = harness(options);
+  h.store.seed(id, fixture({}, [0, 4]));
+  h.store.seed(other, fixture({ id: other }, [0, 4]));
+  h.engine.cache(config());
+  h.engine.cache(config({ id: other }));
+  h.store.fail("read", 2);
+  await h.persister.open(id);
+  await h.persister.open(other);
+  expect(h.stopped.map(({ reason }) => reason)).toEqual(["error", "error"]);
+
+  // The other cache's deferred cleanup starts and holds.
+  const cleanup = h.store.gate("write");
+  h.engine.clear(other);
+  await tick();
+  expect(writes(h.store)).toMatchObject([{ cacheId: other, settled: false }]);
+
+  // The engine's clear queues this cache's deferred cleanup, which the clear takes over.
+  const clear = h.store.gate("clearAll");
+  const clearing = tracked(clearAll(h));
+  h.persister.supersede();
+  const answer = tracked(h.persister.durable(id));
+  await tick();
+  expect(answer.done).toBe(false);
+  cleanup.release();
+  await tick();
+  expect(answer.done).toBe(false);
+  clear.release();
+  await tick();
+  expect(clearing.done).toBe(true);
+  expect(answer.done).toBe(true);
+});
+
+it("a deletion that misses its deadline while clearAll holds it leaves its pages to the clear", async () => {
+  const records = fixture({}, [0, 4, 5, 7, 8]);
+  const h = seeded(records);
+  await h.persister.open(id);
+  h.persister.supersede();
+  const held = h.store.gate("write");
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick(5);
+  expect(writes(h.store)).toStrictEqual([deletion(page1, false)]);
+  const clear = h.store.gate("clearAll");
+  const clearing = tracked(clearAll(h));
+  await tick(timeoutMs - 5);
+  expect(answer.done).toBe(true);
+  expect(clearing.done).toBe(false);
+
+  held.reject(new Error("late deletion failure"));
+  clear.release();
+  await tick();
+  expect(clearing.done).toBe(true);
+  expect(h.store.records(id)).toEqual({ cache: undefined, pages: [] });
+  // The clear deleted page 1: nothing re-requests it, and a later deletion carries only its own page.
+  h.engine.put(id, batch([8]));
+  const later = removing(h, () => h.engine.invalidate(id, span(8)));
+  await tick();
+  expect(later.done).toBe(true);
+  expect(writes(h.store).map(({ plan }) => plan.deletePages)).toEqual([
+    page1,
+    [span(2)],
+  ]);
+});
+
+it("a missed deletion's retry keeps the time it was scheduled for", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  h.persister.supersede();
+  h.store.fail("write", Infinity);
+  const first = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick(20);
+  const second = removing(h, () => h.engine.invalidate(id, span(8)));
+  await tick();
+  // The attempt at 20 failed: its retry is due at 20 + debounceMs, after the first deadline.
+  const attempts = writes(h.store).length;
+  await tick(5);
+  expect(first.done).toBe(true);
+  expect(second.done).toBe(false);
+  expect(writes(h.store)).toHaveLength(attempts);
+  await tick(debounceMs - 6);
+  expect(writes(h.store)).toHaveLength(attempts);
+  await tick(1);
+  expect(writes(h.store)).toHaveLength(attempts + 1);
+  expect(second.done).toBe(false);
+});
+
+it("after an absorbed removal answers at its deadline, the writer sleeps until the clear's", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  h.persister.supersede();
+  const held = h.store.gate("write");
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick(5);
+  const clear = h.store.gate("clearAll");
+  const clearing = tracked(clearAll(h));
+  await tick(timeoutMs - 5);
+  expect(answer.done).toBe(true);
+  expect(clearing.done).toBe(false);
+
+  // The clear's deadline is 5 ms later: no timer is set before it.
+  const timers = vi.spyOn(globalThis, "setTimeout");
+  await tick(4);
+  expect(timers).not.toHaveBeenCalled();
+  held.release();
+  clear.release();
+  await tick();
+  expect(clearing.done).toBe(true);
 });
