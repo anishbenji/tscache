@@ -630,3 +630,10 @@ Head `11276908`, `.reviews/step-144/round-6.md`: two P2, both in documents, and 
 ## History
 
 - **2026-11-27, fold.** The director folded the unpushed branch with `bin/fold-unpushed.sh` (USER 2026-11-27). The budget raise (was `d98fffdf`, now `ee74e3e4`) moved to right after the plan commit, reworded to say the 6,026 B is measured at the end of the step, so every commit passes `bun run size`; this settles the nit "Five commits are red on the size budget" above. The old head `49b5bcae` is the backup. The final tree is identical, and the branch keeps 12 commits. Commit hashes earlier in this file name the commits before the fold.
+
+## Security lane (Claude), not the gate
+
+- run 1, head `6ffa19a0`: P0 0, P1 0, P2 3 (triage in "Security lane 1" above).
+- run 2, head `bc3e33e6`: P0 0, P1 0, P2 0, P3 2 (above, "Security lane, run 2").
+- run 3, head `11276908`: P0 0, P1 0, P2 0.
+- run 4, head `832853bd`: P0 0, P1 0, P2 0. The round 6 commits change wording only; no code line changed.
