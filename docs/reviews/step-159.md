@@ -1,12 +1,14 @@
 # Step 159 — one checklist line for statements of what can remain on disk
 
-Branch: `chore/159-checklist-durability-statements` · Reviewer: pre-review 1 (Claude Fable 5.2), not the gate · Rounds: 0 · Status: open · Verdict after triage: pending
+Branch: `chore/159-checklist-durability-statements` · Reviewer: pre-review 1 (Claude Fable 5.2), not the gate; Codex · Rounds: 1 · Status: open · Verdict after triage: pending
 
 ## Scope
 
-User decision 176 (2026-11-28, checklist line: yes) approved the rule as it was put to the user: outside A§4.10.1, a passage never says "stay", "until" or "only" about records after a failed or timed-out removal. It authorizes one item in `docs/review-checklist.md` §12 Persistence, placed before its last item (the testing one); nothing else in the checklist changed. The user approved the rule, not a sentence: the item's wording is the director's draft after pre-review 1 (below), for the user's read at merge. It adds one form the question did not name, a promised deletion ("deletes", or "runs" where the call only tries or queues; PR1-5), which is the user's to accept at merge.
+User decision 176 (2026-11-28, checklist line: yes) approved the rule as it was put to the user: outside A§4.10.1, a passage never says "stay", "until" or "only" about records after a failed or timed-out removal. It authorizes one item in `docs/review-checklist.md` §12 Persistence, placed before its last item (the testing one); nothing else in the checklist changed.
 
-The item is written for A§4.10.1 as step 144 leaves it. It names that section's bullet, "What can outlive a removal", which exists on `main` and on step 144's branch, so the order in which the two steps merge does not matter.
+After Codex round 1 the director replaced the item's detailed vocabulary rule with a short pointer (full decision authority, 2026-11-28; Codex round 1, below). The item now says that what stored records become after a removal, a `clearAll` or a logout that answers without a committed deletion is stated normatively in one place, A§4.10.1 (What can outlive a removal), and that other passages restate it. A passage that claims more than A§4.10.1 allows is reported once, as a finding against A§4.10.1's statement that lists the restatements it affects, rather than one finding per restatement. The item states no rule of its own about what a passage may say. The user approved the rule, not a sentence: the wording is the director's, for the user's read at merge. Its examples of a claim beyond A§4.10.1 name a promised deletion beside records that stay, a form the question did not name (PR1-5), which is the user's to accept at merge. The line exists only in the checklist; this file does not quote it.
+
+The item names A§4.10.1's bullet "What can outlive a removal", which exists on `main` and on step 144's branch with different text; step 144 corrects the text on `main` (R1-4). The order in which the two steps merge decides which text reviewers are pointed to. The pointer reads correctly against either text because it names no guarantee: it sends the reviewer to whatever A§4.10.1 states on the branch under review.
 
 The other §12 items are one line each, so the new item is one line too.
 
@@ -16,13 +18,13 @@ Step 144 drew a documentation finding in five Codex rounds running. Most were pa
 
 ## Verification
 
-On the head after pre-review 1's fixes, with `origin/main` (`b4ca1ac6`) merged in, after `bun run build` (the site's type check reads the package's types from `dist/`):
+On the head after Codex round 1's fixes, with `origin/main` (`b4ca1ac6`) merged in, against the `dist/` built for pre-review 1's verification (the site's type check reads the package's types from `dist/`; no source changed since):
 
 - `bun run docs:check` passes (249 anchors in 42 pages resolve; 12 mermaid diagrams parse).
 - `bunx biome check docs/review-checklist.md docs/reviews/step-159.md`: no findings.
 - `git diff --check`: clean.
 
-The full `bun run ci` was not run: the change is one Markdown line in the checklist and this review file, with no code, test or configuration change. GitHub runs `ci` on the pull request.
+The full `bun run ci` was not run on this head: the change is one Markdown line in the checklist and this review file, with no code, test or configuration change, and `ci` fails on `main` until step 160 lands (R1-1). It is run, and recorded here, once `main` with step 160 is merged in. GitHub runs `ci` on the pull request.
 
 ## Pre-review 1 (Claude Fable 5.2), not the gate
 
@@ -41,13 +43,21 @@ On head `8e4626b5`. One P1, five P2 and four nits; verdict: merge after fixes. E
 | PR1-9  | nit | The "until"/"only" clause does not parse for "only"; "a removal, a `clearAll` or a logout" names one call three ways; the date differs from the other items' citations                                                             | accepted | The clause now reads: not that nothing deletes them "until" some event or that "only" one event does. The call is "a call that removed coverage (a `clearAll`, so a logout, included)". The date is dropped, as in the other items.                                                                                                                                                                                                                        | `964f97d9` |
 | PR1-10 | nit | Two inexact sentences in Why ("each was a passage outside A§4.10.1"; "the rule that ended the series"), a header without a verdict field and with a stale "Reviewer: none yet", and a full quote of the item that must be mirrored | accepted | Why now says most were passages outside A§4.10.1 and one was its own closed list, and calls it the rule proposed to end the series. The header names this pre-review and carries the verdict field. Scope no longer quotes the item; the checklist is its one copy.                                                                                                                                                                                        | `964f97d9` |
 
-## Codex
+## Codex round 1 — reviewer verdict: merge after fixes
 
-Not run yet.
+On head `dbc9aebc`. One P1 and four P2. The director decided (full decision authority, 2026-11-28; recorded outside the repository in the director's resolved decisions, "step 159 round 1: redesign"): the detailed vocabulary rule drew findings in pre-review 1 and again in this round, the same failure mode as step 144's durability text, so the item is replaced with a short pointer that states no rule of its own (Scope). The alternatives were to patch each P2, a longer and more exact rule that would become a second statement of the durability semantics, or to drop the step and lose the "report once" instruction the user approved. R1-2 to R1-5 concern wording the pointer removes, so they were not checked one by one; R1-1 is confirmed by step 160's commit `58e96340`, which records the same failure on `main`.
+
+| #    | Sev | Finding                                                                                                                                                                                                 | Decision | Resolution                                                                                                                                                                                                                                                                               | Commit     |
+| ---- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| R1-1 | P1  | `bun run ci` fails the worker size gate (21.42 kB Brotli against a 21.31 kB budget), the same failure as on `main` at `b4ca1ac6`, the base of this diff                                                 | accepted | Not this step's change: the worker budget fails on `main`, and step 160 fixes it there. `main` with step 160 is merged into this branch before the pull request opens, and the `bun run ci` result on that head is recorded here then.                                                   | —          |
+| R1-2 | P2  | The exception for a rejected deletion lets "the records stay" through when a SharedWorker that received a logout's broadcast still commits its own disk clear after the in-process clear rejected       | moot     | The wording it concerns is gone: the item no longer lists when records stay. Whether a passage's claim holds is judged against A§4.10.1, the director's redesign above.                                                                                                                  | `c38ad130` |
+| R1-3 | P2  | "And then points to A§4.10.1" still reads as a link requirement, flagging approved linkless text (step 144's quota explanation) and the approved warning that a later worker can load surviving records | moot     | The wording it concerns is gone: the item sets no requirement on what a passage says or links to, the director's redesign above.                                                                                                                                                         | `c38ad130` |
+| R1-4 | P2  | The claim that the merge order of steps 144 and 159 does not matter is wrong: on `main` A§4.10.1 states a different guarantee from the one step 144 introduces                                          | moot     | The wording the item named is gone, the director's redesign above. The review file no longer claims the merge order is irrelevant: Scope says which text reviewers are pointed to depends on it, and that the pointer reads correctly against either text because it names no guarantee. | `c38ad130` |
+| R1-5 | P2  | "A call that removed coverage" misses an `invalidate()` on a cache whose load restored no in-memory coverage, which still records a removal and starts a cleanup                                        | moot     | The wording it concerns is gone: the item names removals, `clearAll` and logouts, and A§4.10.1 decides what each leaves, the director's redesign above.                                                                                                                                  | `c38ad130` |
 
 ## Never paths touched
 
-`docs/review-checklist.md`, under user decision 176, one added item (reworded after pre-review 1 under the director's decision of 2026-11-28).
+`docs/review-checklist.md`, under user decision 176, one added item (reworded after pre-review 1, and replaced with a short pointer after Codex round 1, under the director's decisions of 2026-11-28).
 
 ## Contract-test changes
 
