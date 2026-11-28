@@ -55,12 +55,13 @@ interface ErrorSource {
  * listeners go and this side's port closes, so a late hello completes
  * nothing (the SharedWorker itself is untouched). `onHello` runs when hello
  * arrives, with `hello.lock` and a `fail` that aborts the handshake the same
- * way, for a failure only the hosting can see.
+ * way, for a failure only the hosting can see. `init` is what the init
+ * carries: the fetcher config and, from a SharedWorker, its constructor URL.
  */
 async function handshake(
   port: MessagePortLike,
   source: ErrorSource,
-  fetcher: FetcherConfig | undefined,
+  init: { fetcher?: FetcherConfig; script?: string },
   timeoutMs: number,
   what: string,
   onHello?: (
@@ -83,15 +84,10 @@ async function handshake(
     timeoutMs,
   );
   try {
-    return await PortClient.connect(
-      port,
-      fetcher === undefined ? {} : { fetcher },
-      controller.signal,
-      (lock) => {
-        clearTimeout(timer);
-        onHello?.(lock, (error) => controller.abort(error));
-      },
-    );
+    return await PortClient.connect(port, init, controller.signal, (lock) => {
+      clearTimeout(timer);
+      onHello?.(lock, (error) => controller.abort(error));
+    });
   } finally {
     clearTimeout(timer);
     source.removeEventListener("error", onError);
@@ -107,6 +103,34 @@ function describe(event: unknown): string {
 
 function globals(): WorkerGlobals {
   return globalThis as unknown as WorkerGlobals;
+}
+
+/** The fetcher config as an init's field, absent when there is none. */
+function withFetcher(fetcher: FetcherConfig | undefined): {
+  fetcher?: FetcherConfig;
+} {
+  return fetcher === undefined ? {} : { fetcher };
+}
+
+/**
+ * The URL the browser finds a SharedWorker by (step 158): `url` parsed as
+ * the constructor parses it, against the document's base URL (a `<base
+ * href>` included), else against `location.href`. Undefined when a relative
+ * URL has no base or the URL does not parse: the worker then announces the
+ * URL it was served from.
+ */
+function constructorUrl(url: string | URL): string | undefined {
+  const page = globalThis as {
+    document?: { baseURI?: unknown };
+    location?: { href?: unknown };
+  };
+  const base = page.document?.baseURI ?? page.location?.href;
+  try {
+    return new URL(String(url), typeof base === "string" ? base : undefined)
+      .href;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -151,6 +175,7 @@ export async function openShared(
   timeoutMs: number,
 ): Promise<Hosting> {
   const worker = createSharedWorker(url, generationKey(fetcher));
+  const script = constructorUrl(url);
   // The worker can die with the tab hosting it and nothing else would tell
   // this one (N32): queue on its lifetime lock, granted only once it is gone.
   // The watch starts at hello, because the time to init-ok (the fetcher
@@ -164,7 +189,7 @@ export async function openShared(
     client = await handshake(
       worker.port,
       worker,
-      fetcher,
+      { ...withFetcher(fetcher), ...(script === undefined ? {} : { script }) },
       timeoutMs,
       "SharedWorker",
       (lock, fail) => {
@@ -213,7 +238,13 @@ export async function openDedicated(
   }
   let client: PortClient;
   try {
-    client = await handshake(worker, worker, fetcher, timeoutMs, "Worker");
+    client = await handshake(
+      worker,
+      worker,
+      withFetcher(fetcher),
+      timeoutMs,
+      "Worker",
+    );
   } catch (error) {
     worker.terminate();
     throw error;

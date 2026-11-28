@@ -567,3 +567,83 @@ describe("16: clearAll on the channel (N135)", () => {
     expect(clearPoster()).toBeUndefined();
   });
 });
+
+describe("39: fetchers resolve against the served URL", () => {
+  const served = "https://app.example/assets/worker.js";
+  const script = "https://app.example/v1/worker.js";
+
+  // Accept the optional constructor URL while exercising the current method on main.
+  const announce: (
+    this: Generations,
+    fetcher: string | undefined,
+    script?: string,
+  ) => void = Generations.prototype.announce;
+
+  it("39a: announces the constructor URL and resolves the fetcher against the served URL", () => {
+    const bus = fakeChannels();
+    const a = joined(bus, worker({ url: served }));
+    announce.call(a.generations, "./fetcher.js", script);
+    expect(bus.posts).toMatchObject([
+      {
+        t: "announce",
+        url: script,
+        fetcher: "https://app.example/assets/fetcher.js",
+      },
+    ]);
+  });
+
+  it("39b: answers a peer with the constructor URL and the late fetcher resolved against the served URL", () => {
+    const bus = fakeChannels();
+    const a = joined(bus, worker({ id: "a", url: served }));
+    announce.call(a.generations, undefined, script);
+    a.generations.fetcherLoaded("./late.js");
+    bus.open().postMessage({ ...worker({ id: "b" }), t: "announce", v: 1 });
+
+    expect(bus.posts.map(({ t }) => t)).toEqual([
+      "announce",
+      "announce",
+      "present",
+    ]);
+    expect(bus.posts[2]).toMatchObject({
+      t: "present",
+      url: script,
+      fetcher: "https://app.example/assets/late.js",
+    });
+  });
+
+  it("39c: uses the served URL for both when no constructor URL is given", () => {
+    const bus = fakeChannels();
+    joined(bus, worker({ url: served })).generations.announce("./fetcher.js");
+    expect(bus.posts).toMatchObject([
+      {
+        t: "announce",
+        url: served,
+        fetcher: "https://app.example/assets/fetcher.js",
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      label:
+        "supersedes across different constructor URLs of the same served script",
+      otherServed: served,
+      otherScript: "https://app.example/v2/worker.js",
+      superseded: ["0.3.0"],
+    },
+    {
+      label:
+        "keeps both workers of one constructor URL with different served scripts",
+      otherServed: "https://app.example/assets/worker-b.js",
+      otherScript: script,
+      superseded: [],
+    },
+  ])("39d: $label", ({ otherServed, otherScript, superseded }) => {
+    const bus = fakeChannels();
+    const a = joined(bus, worker({ id: "a", url: served, startedAt: 1 }));
+    const b = joined(bus, worker({ id: "b", url: otherServed, startedAt: 2 }));
+    announce.call(a.generations, undefined, script);
+    announce.call(b.generations, undefined, otherScript);
+    expect([a.superseded, b.superseded]).toEqual([superseded, []]);
+  });
+});

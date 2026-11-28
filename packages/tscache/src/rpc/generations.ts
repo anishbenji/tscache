@@ -18,9 +18,15 @@ export interface Announcement {
   id: string;
   /** Its `LIB_VERSION`. */
   lib: string;
-  /** Its script URL (`self.location.href`), so its build. */
+  /**
+   * Its script URL as its pages name it: the constructor URL from
+   * `init.script`, else `self.location.href` (step 158); so its build.
+   */
   url: string;
-  /** The fetcher module it loaded, resolved against `url`; absent when none. */
+  /**
+   * The fetcher module it loaded, resolved against the URL its script was
+   * served from; absent when none.
+   */
   fetcher?: string;
   /** The SharedWorker's name: its generation key (N125). */
   name?: string;
@@ -113,13 +119,19 @@ function compareLib(a: string, b: string): number {
   return comparePrereleases(x.pre, y.pre);
 }
 
-/** A fetcher string as a URL against its worker's script, when it is one. */
-function resolved(worker: Announcement): string | undefined {
-  if (worker.fetcher === undefined) return undefined;
+/**
+ * A fetcher string as a URL against `base`, the served script's URL, when
+ * it is one.
+ */
+function resolved(
+  fetcher: string | undefined,
+  base: string,
+): string | undefined {
+  if (fetcher === undefined) return undefined;
   try {
-    return new URL(worker.fetcher, worker.url).href;
+    return new URL(fetcher, base).href;
   } catch {
-    return worker.fetcher;
+    return fetcher;
   }
 }
 
@@ -131,8 +143,8 @@ function resolved(worker: Announcement): string | undefined {
  */
 export function sameGeneration(a: Announcement, b: Announcement): boolean {
   if (a.url !== b.url || a.lib !== b.lib) return false;
-  const fa = resolved(a);
-  const fb = resolved(b);
+  const fa = resolved(a.fetcher, a.url);
+  const fb = resolved(b.fetcher, b.url);
   return fa === undefined || fb === undefined || fa === fb;
 }
 
@@ -213,6 +225,8 @@ export interface GenerationHooks {
 export class Generations {
   readonly #channel: WorkersChannel;
   readonly #hooks: GenerationHooks;
+  /** The URL the script was served from: the base for its fetcher string. */
+  readonly #base: string;
   #self: Announcement;
   #announced = false;
   #superseded = false;
@@ -224,6 +238,7 @@ export class Generations {
     hooks: GenerationHooks,
   ) {
     this.#channel = channel;
+    this.#base = self.url;
     this.#self = self;
     this.#hooks = hooks;
     channel.addEventListener("message", (event) => this.#receive(event.data));
@@ -231,17 +246,18 @@ export class Generations {
 
   /**
    * The worker's first connection has completed `init`, so it knows its
-   * fetcher: posts the one `announce`. From now on it answers the
-   * `announce` of other workers and compares itself with them.
+   * fetcher and, from a page of 0.3.0 or later, its constructor URL
+   * (`script`), which becomes its `url`: posts the one `announce`. From now
+   * on it answers the `announce` of other workers and compares itself with
+   * them.
    */
-  announce(fetcher: string | undefined): void {
+  announce(fetcher: string | undefined, script?: string): void {
     if (this.#announced) return;
     this.#announced = true;
-    if (fetcher !== undefined) {
-      const fetcherUrl = resolved({ ...this.#self, fetcher });
-      if (fetcherUrl !== undefined) {
-        this.#self = { ...this.#self, fetcher: fetcherUrl };
-      }
+    if (typeof script === "string") this.#self = { ...this.#self, url: script };
+    const fetcherUrl = resolved(fetcher, this.#base);
+    if (fetcherUrl !== undefined) {
+      this.#self = { ...this.#self, fetcher: fetcherUrl };
     }
     this.#post({ ...this.#self, t: "announce", v: 1 });
   }
@@ -255,7 +271,7 @@ export class Generations {
    */
   fetcherLoaded(fetcher: string): void {
     if (this.#self.fetcher !== undefined) return;
-    const fetcherUrl = resolved({ ...this.#self, fetcher });
+    const fetcherUrl = resolved(fetcher, this.#base);
     if (fetcherUrl !== undefined) {
       this.#self = { ...this.#self, fetcher: fetcherUrl };
     }

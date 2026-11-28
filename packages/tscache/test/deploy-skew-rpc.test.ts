@@ -11,6 +11,9 @@ import { PortClient } from "../src/rpc/port-client";
 import {
   type Evt,
   fromWireError,
+  type Hello,
+  type Init,
+  type InitResult,
   LIB_VERSION,
   type MessagePortLike,
   PROTOCOL_VERSION,
@@ -127,7 +130,7 @@ function gatedModule(tag: string) {
  * port at the server or closes it from the tab's side, resolving once the
  * server has forgotten it.
  */
-function joining(server: RpcServer, module: string) {
+function joining(server: RpcServer, module: string, script?: string) {
   const channel = new MessageChannel();
   const port = channel.port1;
   const arrived = deferred<void>();
@@ -147,6 +150,7 @@ function joining(server: RpcServer, module: string) {
   server.attach(wrapped);
   const connecting = PortClient.connect(channel.port2 as MessagePortLike, {
     fetcher: { module },
+    ...(script === undefined ? {} : { script }),
   }).catch((error: unknown) => error);
   return {
     arrived: arrived.promise,
@@ -179,7 +183,11 @@ async function make(
  * SharedWorkers as a browser finds them, by URL and name: one server per
  * pair, each on the bus, started in the order they were created.
  */
-function installWorkers(bus: Bus, store = new MemoryStore()) {
+function installWorkers(
+  bus: Bus,
+  store = new MemoryStore(),
+  servedUrls?: ReadonlyMap<string, string>,
+) {
   const servers = new Map<string, RpcServer>();
   const created: { url: string; options: unknown }[] = [];
   vi.stubGlobal("Worker", undefined);
@@ -195,7 +203,7 @@ function installWorkers(bus: Bus, store = new MemoryStore()) {
           ({ server } = shared(
             bus,
             {
-              url: String(url),
+              url: servedUrls?.get(String(url)) ?? String(url),
               startedAt: servers.size + 1,
               ...(options?.name === undefined ? {} : { name: options.name }),
             },
@@ -214,14 +222,23 @@ function installWorkers(bus: Bus, store = new MemoryStore()) {
   return { servers, created, store };
 }
 
+/** Records the init at the worker's end of the channel. */
+function recordInits(port: MessagePort, inits: Init[]): void {
+  port.addEventListener("message", (event) => {
+    const data = (event as MessageEvent).data as Init;
+    if (data.t === "init") inits.push(data);
+  });
+}
+
 /** One server behind every SharedWorker, whatever its name. */
-function installOneWorker(server: RpcServer): void {
+function installOneWorker(server: RpcServer, inits: Init[] = []): void {
   vi.stubGlobal(
     "SharedWorker",
     class {
       port: unknown;
       constructor() {
         const channel = new MessageChannel();
+        recordInits(channel.port1, inits);
         server.attach(channel.port1 as MessagePortLike);
         this.port = channel.port2;
       }
@@ -229,6 +246,34 @@ function installOneWorker(server: RpcServer): void {
       removeEventListener() {}
     },
   );
+}
+
+function installDedicatedWorker(inits: Init[] = []): unknown[] {
+  const options: unknown[] = [];
+  vi.stubGlobal("SharedWorker", undefined);
+  vi.stubGlobal("Worker", function FakeWorker(_url: unknown, given: unknown) {
+    options.push(given);
+    const channel = new MessageChannel();
+    recordInits(channel.port1, inits);
+    new RpcServer(new Engine(), LIB_VERSION).attach(
+      channel.port1 as MessagePortLike,
+    );
+    const port = channel.port2;
+    return {
+      postMessage: (m: unknown, t?: Transferable[]) =>
+        port.postMessage(m, t ?? []),
+      addEventListener: (type: string, fn: EventListener) => {
+        if (type !== "error") port.addEventListener(type, fn);
+      },
+      removeEventListener: (type: string, fn: EventListener) => {
+        if (type !== "error") port.removeEventListener(type, fn);
+      },
+      start: () => port.start(),
+      close: () => port.close(),
+      terminate: () => port.close(),
+    };
+  });
+  return options;
 }
 
 const supersededEvt = (lib: string): Evt => ({
@@ -273,29 +318,7 @@ describe("13: the SharedWorker's name (N125, N126)", () => {
   });
 
   it("the dedicated worker is created without a name", async () => {
-    const options: unknown[] = [];
-    vi.stubGlobal("SharedWorker", undefined);
-    vi.stubGlobal("Worker", function FakeWorker(_url: unknown, given: unknown) {
-      options.push(given);
-      const channel = new MessageChannel();
-      new RpcServer(new Engine(), LIB_VERSION).attach(
-        channel.port1 as MessagePortLike,
-      );
-      const port = channel.port2;
-      return {
-        postMessage: (m: unknown, t?: Transferable[]) =>
-          port.postMessage(m, t ?? []),
-        addEventListener: (type: string, fn: EventListener) => {
-          if (type !== "error") port.addEventListener(type, fn);
-        },
-        removeEventListener: (type: string, fn: EventListener) => {
-          if (type !== "error") port.removeEventListener(type, fn);
-        },
-        start: () => port.start(),
-        close: () => port.close(),
-        terminate: () => port.close(),
-      };
-    });
+    const options = installDedicatedWorker();
     const client = await make({ workerUrl, fetcher: { module: moduleA } });
     expect(client.mode).toBe("dedicated");
     expect(options).toEqual([{ type: "module" }]);
@@ -1107,5 +1130,201 @@ describe("36: the refusal's code across the port (N141)", () => {
     expect(error.message).toBe("m");
     expect((error as ConfigError).code).toBe(code);
     expect(Object.hasOwn(error, "code")).toBe(code !== undefined);
+  });
+});
+
+/** Answers the server's hello with a raw init, including fields outside its type. */
+async function rawInit(
+  server: RpcServer,
+  fields: { protocol?: number; script?: unknown },
+): Promise<InitResult> {
+  const { port1, port2 } = new MessageChannel();
+  const answered = deferred<InitResult>();
+  port2.addEventListener("message", (event) => {
+    const data = (event as MessageEvent).data as Hello | InitResult;
+    if (data.t === "hello") {
+      port2.postMessage({ t: "init", protocol: PROTOCOL_VERSION, ...fields });
+    } else {
+      answered.resolve(data);
+    }
+  });
+  port2.start();
+  server.attach(port1 as MessagePortLike);
+  open.push({ dispose: () => port2.close() });
+  return answered.promise;
+}
+
+describe("37: the constructor URL across the port", () => {
+  const firstUrl = "https://app.example/w1.js";
+  const secondUrl = "https://app.example/w2.js";
+
+  function reportingServer() {
+    const firsts: [string | undefined, string | undefined][] = [];
+    const server = new RpcServer(
+      new Engine(),
+      LIB_VERSION,
+      undefined,
+      undefined,
+      {
+        onFirstInit: (fetcher, script?: string) =>
+          firsts.push([fetcher, script]),
+      },
+    );
+    return { server, firsts };
+  }
+
+  it.each([
+    ["with a constructor URL", { script: "https://app.example/worker-v1.js" }],
+    ["without a constructor URL", {}],
+  ] as const)("37a: sends init %s", async (_label, init) => {
+    const { port1, port2 } = new MessageChannel();
+    const received = deferred<Init>();
+    port1.addEventListener(
+      "message",
+      (event) => {
+        received.resolve((event as MessageEvent).data as Init);
+        port1.postMessage({ t: "init-ok" });
+      },
+      { once: true },
+    );
+    port1.start();
+    open.push({ dispose: () => port1.close() });
+    const options: Pick<Init, "fetcher"> & { script?: string } = init;
+    const connecting = PortClient.connect(port2 as MessagePortLike, options);
+    port1.postMessage({
+      t: "hello",
+      protocol: PROTOCOL_VERSION,
+      lib: LIB_VERSION,
+      clientId: "c1",
+    } satisfies Hello);
+    open.push(await connecting);
+
+    const message = await received.promise;
+    expect(message).toStrictEqual({
+      t: "init",
+      protocol: PROTOCOL_VERSION,
+      ...init,
+    });
+    if (!("script" in init)) expect("script" in message).toBe(false);
+  });
+
+  it("37b: reports the first constructor URL once", async () => {
+    const { server, firsts } = reportingServer();
+    expect(await rawInit(server, { script: firstUrl })).toEqual({
+      t: "init-ok",
+    });
+    expect(await rawInit(server, { script: secondUrl })).toEqual({
+      t: "init-ok",
+    });
+    expect(firsts).toEqual([[undefined, firstUrl]]);
+  });
+
+  it.each([
+    { label: "a number", script: 42 },
+    { label: "null", script: null },
+    { label: "an object", script: {} },
+    { label: "an explicit undefined", script: undefined },
+  ])("37c: treats $label as absent", async ({ script }) => {
+    const { server, firsts } = reportingServer();
+    expect(await rawInit(server, { script })).toEqual({ t: "init-ok" });
+    expect(await rawInit(server, { script: secondUrl })).toEqual({
+      t: "init-ok",
+    });
+    expect(firsts).toEqual([[undefined, undefined]]);
+  });
+
+  it("37d: ignores the constructor URL of a refused init", async () => {
+    const { server, firsts } = reportingServer();
+    expect(
+      await rawInit(server, {
+        protocol: PROTOCOL_VERSION + 1,
+        script: "https://app.example/bad.js",
+      }),
+    ).toMatchObject({ t: "init-err" });
+    expect(await rawInit(server, {})).toEqual({ t: "init-ok" });
+    expect(firsts).toEqual([[undefined, undefined]]);
+  });
+
+  it.each(["closed", "detached"] as const)(
+    "37e: keeps the constructor URL of a port %s during its fetcher import",
+    async (end) => {
+      const { server, firsts } = reportingServer();
+      const gated = gatedModule(`constructor-url-${end}`);
+      const joiner = joining(server, gated.module, firstUrl);
+      try {
+        await joiner.arrived;
+        await joiner.end(end);
+      } finally {
+        gated.release();
+      }
+      await gated.loaded;
+      expect(await joiner.connecting).toBeInstanceOf(Error);
+      const bare = await connect(server);
+      await barrier(bare.client);
+      expect(firsts).toEqual([[gated.module, firstUrl]]);
+    },
+  );
+});
+
+describe("40: the page resolves the constructor URL", () => {
+  it.each([
+    [
+      "40a: resolves a relative URL against the document base",
+      "../dist/worker.js",
+      "https://app.example/dist/worker.js",
+    ],
+    [
+      "40b: keeps the fragment of a URL object",
+      new URL("https://app.example/w.js?build=b#x"),
+      "https://app.example/w.js?build=b#x",
+    ],
+  ] as const)("%s", async (_title, url, script) => {
+    vi.stubGlobal("document", { baseURI: "https://app.example/app/page" });
+    const inits: Init[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits);
+    expect((await make({ workerUrl: url })).mode).toBe("shared");
+    expect(inits).toEqual([{ t: "init", protocol: PROTOCOL_VERSION, script }]);
+  });
+
+  it("40c: omits script when a relative URL has no base", async () => {
+    vi.stubGlobal("document", undefined);
+    vi.stubGlobal("location", undefined);
+    const inits: Init[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits);
+    expect((await make({ workerUrl: "../dist/worker.js" })).mode).toBe(
+      "shared",
+    );
+    expect(inits).toHaveLength(1);
+    expect(inits[0]).not.toHaveProperty("script");
+  });
+
+  it("40d: omits script in the dedicated worker handshake", async () => {
+    const inits: Init[] = [];
+    installDedicatedWorker(inits);
+    expect((await make({ workerUrl })).mode).toBe("dedicated");
+    expect(inits).toHaveLength(1);
+    expect(inits[0]).not.toHaveProperty("script");
+  });
+
+  it("40e: supersedes the earlier worker when two constructor URLs redirect to one script", async () => {
+    const firstUrl = "https://app.example/worker-v1.js";
+    const secondUrl = "https://app.example/worker-v2.js";
+    const servedUrl = "https://app.example/worker.js";
+    const { servers } = installWorkers(
+      fakeChannels(),
+      new MemoryStore(),
+      new Map([
+        [firstUrl, servedUrl],
+        [secondUrl, servedUrl],
+      ]),
+    );
+    const fetcher = { module: moduleA };
+    const first = await make({ workerUrl: firstUrl, fetcher });
+    const second = await make({ workerUrl: secondUrl, fetcher });
+    await first.cache(plain);
+    await second.cache(plain);
+    expect(servers.size).toBe(2);
+    expect(first.superseded).toEqual({ lib: LIB_VERSION });
+    expect(second.superseded).toBeUndefined();
   });
 });
