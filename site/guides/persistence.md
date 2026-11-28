@@ -117,12 +117,18 @@ the user:
 ## Sensitive data and logout
 
 Stored records are readable by every script of the origin and outlive the session. Keep per-user or
-sensitive caches in memory; that is why `persist` is per cache. At logout, one `clearAll()` empties
-every cache and the database:
+sensitive caches in memory; that is why `persist` is per cache. A logout replaces the context with
+`updateAuth`, since the context in place is what the next fetch sends, and then calls `clearAll()`,
+which empties every cache and the database. In this order no fetch issued after the clear carries the
+earlier session's credential, and the clear drops the responses of fetches issued before it
+([Credentials and refresh](/guides/auth)):
 
 <<< @/snippets/persistence.ts#logout{ts}
 
-From 0.3.0 it reaches every SharedWorker of 0.3.0 or later in the origin, an older deploy's that other
+`updateAuth` reaches the calling client's worker, or in-process its engine, and no other: a tab served
+by another worker, or by an engine of its own, replaces its own context at its logout.
+
+From 0.3.0 `clearAll` reaches every SharedWorker of 0.3.0 or later in the origin, an older deploy's that other
 tabs still use included: each clears its memory and the disk too, so none of them writes the data back,
 apart from the chain of late workers below. The promise resolves when the calling worker's own clear
 is done and does not wait for the others. A worker of tscache 0.1.0 or 0.2.0 is not reached and writes

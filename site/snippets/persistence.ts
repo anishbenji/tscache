@@ -38,7 +38,10 @@ export async function keepStorage(): Promise<boolean> {
 
 // #region logout
 export async function logout(client: TscacheClient): Promise<void> {
-  // Empties every cache and, from a client of any hosting, the database
+  // First the signed-out context (here none; pass yours if the fetcher
+  // needs one): the context in place is what the next fetch sends.
+  await client.updateAuth(undefined);
+  // Then empty every cache and, from a client of any hosting, the database
   // too: resolves once the records are gone, or the clear gave up.
   await client.clearAll();
 }
