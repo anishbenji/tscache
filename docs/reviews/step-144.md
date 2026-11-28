@@ -692,3 +692,4 @@ Items 1-5 are normative (`docs/architecture.md`); items 6-10 are not.
 - run 2, head `bc3e33e6`: P0 0, P1 0, P2 0, P3 2 (above, "Security lane, run 2").
 - run 3, head `11276908`: P0 0, P1 0, P2 0.
 - run 4, head `832853bd`: P0 0, P1 0, P2 0. The round 6 commits change wording only; no code line changed.
+- run 5, head `45289ba2`: P0 0, P1 0, P2 0. The narrowed oracle and the two R7-1 tests match the code; no `src/` line changed but two TSDoc comments.
