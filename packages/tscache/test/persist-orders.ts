@@ -1345,8 +1345,8 @@ const env = (globalThis as { process?: { env: Record<string, string> } })
  * has more since round 5's third loader outcome. About 486 s for the two
  * files side by side, measured in `bun run ci` on the development machine
  * (step 143, 2026-11-26; 364 s and 512 s in step 132's rounds 5 and 6).
- * `bun run ci` also runs the two files at bound 5, in the background beside
- * its later steps (scripts/ci.sh; user decision 135, step 143).
+ * `bun run ci` also runs the two files at bound 5, after its main Vitest
+ * run (scripts/ci.sh; user decisions 135 and 173, step 143).
  */
 const BOUND = Number(env?.TSCACHE_EVENT_ORDERS ?? 3);
 

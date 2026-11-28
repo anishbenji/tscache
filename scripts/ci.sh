@@ -70,10 +70,8 @@ bun run fallow:health
 env -u TSCACHE_EVENT_ORDERS bunx vitest run --passWithNoTests
 # The persistence event-order tests once more at bound 5: every order of up
 # to 5 events (packages/tscache/test/persist-orders.ts; user decision 135).
-# The run above keeps bound 3. This one takes minutes, so it runs in the
-# background beside the steps below, after the main run so it does not
-# slow it; its output is printed and its status checked at the end, and the
-# trap stops it when a step fails first.
+# The run above keeps bound 3. This one takes minutes (user decision 173 A:
+# in the foreground, as a plain step).
 orders_files=(
   packages/tscache/test/persister-event-orders.test.ts
   packages/tscache/test/persist-hosted-event-orders.test.ts
@@ -86,57 +84,11 @@ for f in "${orders_files[@]}"; do
     exit 1
   }
 done
-orders_log=$(mktemp)
-# Node runs Vitest's CLI (the package's `bin`) itself, not through `bunx`,
-# so the background job is Vitest's main process on every OS and the trap's
-# signals reach it: on Linux, `bunx` starts Node as a child and the signals
-# would reach only `bun` (step 143 R3-1).
-TSCACHE_EVENT_ORDERS=5 node node_modules/vitest/vitest.mjs run --passWithNoTests=false \
-  "${orders_files[@]}" >"$orders_log" 2>&1 &
-orders_pid=$!
-orders_started=$SECONDS
-# Whether the run is still going: `jobs -pr` lists its pid. Bash reaps a
-# finished job at once, and its pid may then belong to another process. A
-# non-empty list is not enough: when a signal stops the script during a
-# later step, the trap runs while that step is still alive, and `jobs` lists
-# the step too.
-orders_running() {
-  case $'\n'"$(jobs -pr)"$'\n' in
-    *$'\n'"$orders_pid"$'\n'*) return 0 ;;
-  esac
-  return 1
-}
-# On an early exit (a later step failed, or a signal): stop the run if it is
-# still going, print what it wrote so a failure of its own is not lost, and
-# remove the log.
-stop_orders() {
-  if orders_running; then
-    # By jobspec, not pid: the run can end and be reaped between the check
-    # and the kill, and bash then skips a reaped job instead of signalling a
-    # pid that may have been reused. Not `%1`: job numbers shift. The spec
-    # matches by prefix, so no other command here may start with
-    # `TSCACHE_EVENT_ORDERS=5`: an ambiguous spec signals nothing.
-    kill %TSCACHE_EVENT_ORDERS=5 2>/dev/null || true
-    # Vitest stops on SIGTERM from its event loop, which a main thread
-    # blocked in synchronous code never reaches: after 5 s, SIGKILL, as
-    # scripts/review-watch.sh does. Vitest's watchdog then kills its workers.
-    local grace=0
-    while orders_running && [ "$grace" -lt 5 ]; do
-      sleep 1
-      grace=$((grace + 1))
-    done
-    if orders_running; then
-      kill -KILL %TSCACHE_EVENT_ORDERS=5 2>/dev/null || true
-      wait "$orders_pid" 2>/dev/null || true
-    fi
-    echo "Event-order run at bound 5 stopped early; its output so far:"
-  else
-    echo "Event-order run at bound 5 had finished; its output:"
-  fi
-  cat "$orders_log" 2>/dev/null || true
-  rm -f "$orders_log"
-}
-trap stop_orders EXIT
+# The verbose reporter prints each test as it ends: the default one prints
+# nothing until the run ends, minutes later, and a review round kills
+# `bun run ci` after 600 s without output (scripts/review-watch.sh).
+TSCACHE_EVENT_ORDERS=5 bunx vitest run --passWithNoTests=false --reporter=verbose \
+  "${orders_files[@]}"
 # What npm would publish: exactly the manifest, README, license and the
 # built code with its declarations, every entry among it; no test, fixture
 # or source map (scripts/check-pack.ts).
@@ -158,34 +110,3 @@ bunx playwright test --pass-with-no-tests
 bun scripts/size.ts
 bun scripts/bench.ts smoke
 bun scripts/bench.ts e2e --smoke
-# The bound 5 event-order run started after Vitest: wait for it, show its
-# output, and fail with its status. Its output goes to a temporary file, so
-# a line every 30 s keeps this log growing while it runs: a review round
-# kills `bun run ci` after 600 s without output (scripts/review-watch.sh).
-# Those lines also keep that watchdog from stopping a hung run, so the run
-# has its own deadline from its start: 1200 s is 2.3 times the slowest
-# healthy local run (512 s), and on GitHub it fires at about 22 minutes,
-# before the job's 25-minute limit. The EXIT trap then stops the run and
-# prints its output. A run that has finished is judged by its own status,
-# however long it took; the deadline stops only a run still going.
-orders_deadline=1200
-echo "Waiting for the event-order run at bound 5"
-waited=0
-while orders_running; do
-  if [ $((SECONDS - orders_started)) -ge "$orders_deadline" ]; then
-    echo "Event-order run at bound 5 still running ${orders_deadline} s after its start; stopping it" >&2
-    exit 124
-  fi
-  sleep 5
-  waited=$((waited + 5))
-  if [ $((waited % 30)) -eq 0 ]; then
-    echo "Event-order run at bound 5 still running after ${waited} s of waiting"
-  fi
-done
-orders_status=0
-wait "$orders_pid" || orders_status=$?
-trap - EXIT
-cat "$orders_log"
-rm -f "$orders_log"
-# Exit only on failure, so a step added below still runs.
-[ "$orders_status" -eq 0 ] || exit "$orders_status"
