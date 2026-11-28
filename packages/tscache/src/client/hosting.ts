@@ -114,18 +114,32 @@ function withFetcher(fetcher: FetcherConfig | undefined): {
 
 /**
  * The URL the browser finds a SharedWorker by (step 158): `url` parsed as
- * the constructor parses it, against the document's base URL (a `<base
- * href>` included), else against `location.href`. Undefined when a relative
- * URL has no base or the URL does not parse: the worker then announces the
- * URL it was served from.
+ * the constructor parses it. In a document that is an anchor element's
+ * `href`, which applies the document's base URL (a `<base href>` included)
+ * and encodes the query in the document's encoding, as the constructor does
+ * (security lane 1 of step 158); without a document, `new URL` against
+ * `location.href`. Undefined when the URL does not parse, a relative one
+ * without a base included: the worker then announces the URL it was served
+ * from.
  */
 function constructorUrl(url: string | URL): string | undefined {
   const page = globalThis as {
-    document?: { baseURI?: unknown };
+    document?: { baseURI?: unknown; createElement?: unknown };
     location?: { href?: unknown };
   };
-  const base = page.document?.baseURI ?? page.location?.href;
+  const document = page.document;
   try {
+    if (typeof document?.createElement === "function") {
+      const anchor = (
+        document.createElement as (tag: "a") => { href: string }
+      ).call(document, "a");
+      anchor.href = String(url);
+      // An anchor whose URL does not parse returns the string unchanged.
+      const href = anchor.href;
+      new URL(href);
+      return href;
+    }
+    const base = document?.baseURI ?? page.location?.href;
     return new URL(String(url), typeof base === "string" ? base : undefined)
       .href;
   } catch {

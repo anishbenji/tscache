@@ -1298,6 +1298,72 @@ describe("40: the page resolves the constructor URL", () => {
     expect(inits[0]).not.toHaveProperty("script");
   });
 
+  // Implementer tests (security lane 1, S1.1): the constructor parses the
+  // URL against the document's base URL and encodes its query in the
+  // document's encoding, as an anchor's href does, while `new URL` always
+  // encodes it as UTF-8. Without a document, `new URL` is the fallback.
+  it("40f: without a document, resolves a relative URL against location.href", async () => {
+    vi.stubGlobal("document", undefined);
+    vi.stubGlobal("location", { href: "https://app.example/app/page" });
+    const inits: Init[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits);
+    expect((await make({ workerUrl: "../dist/w.js?q=é" })).mode).toBe("shared");
+    expect(inits).toEqual([
+      {
+        t: "init",
+        protocol: PROTOCOL_VERSION,
+        script: "https://app.example/dist/w.js?q=%C3%A9",
+      },
+    ]);
+  });
+
+  it("40g: with a document, takes the URL an anchor element resolves", async () => {
+    const assigned: string[] = [];
+    vi.stubGlobal("document", {
+      baseURI: "https://app.example/app/page",
+      createElement(tag: string) {
+        expect(tag).toBe("a");
+        let href = "";
+        return {
+          get href() {
+            return href;
+          },
+          set href(value: string) {
+            assigned.push(value);
+            // A windows-1252 document: é is one byte, %E9.
+            href = "https://app.example/dist/w.js?q=%E9";
+          },
+        };
+      },
+    });
+    const inits: Init[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits);
+    const url = new URL("https://app.example/dist/w.js?q=é");
+    expect((await make({ workerUrl: url })).mode).toBe("shared");
+    expect(assigned).toEqual([String(url)]);
+    expect(inits).toEqual([
+      {
+        t: "init",
+        protocol: PROTOCOL_VERSION,
+        script: "https://app.example/dist/w.js?q=%E9",
+      },
+    ]);
+  });
+
+  it("40h: omits script when the anchor cannot resolve the URL", async () => {
+    // An anchor whose URL does not parse returns its attribute unchanged.
+    vi.stubGlobal("document", {
+      createElement: () => ({ href: "../dist/worker.js" }),
+    });
+    const inits: Init[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits);
+    expect((await make({ workerUrl: "../dist/worker.js" })).mode).toBe(
+      "shared",
+    );
+    expect(inits).toHaveLength(1);
+    expect(inits[0]).not.toHaveProperty("script");
+  });
+
   it("40d: omits script in the dedicated worker handshake", async () => {
     const inits: Init[] = [];
     installDedicatedWorker(inits);
