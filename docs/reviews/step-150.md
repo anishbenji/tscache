@@ -1,6 +1,8 @@
 # Step 150 — a superseded worker still deletes its per-cache removals
 
-Branch: `fix/150-superseded-removals` · Reviewer: none yet · Rounds: 0 · Status: part 2 implemented (layout check, each removal's own deadline, `ifExists`, the security-1 and pre-review-1 fixes; Part 2, below); awaiting round 1 · Verdict after triage: —
+Branch: `fix/150-superseded-removals` · Reviewer: none yet · Rounds: 0 · Status: part 2 implemented (layout check, each removal's own deadline, `ifExists`, the security-1 and pre-review-1 fixes; Part 2, below); awaiting round 1 (pre-review 2 and security lane 2 triaged, below) · Verdict after triage: —
+
+Spec amendments: the N57 amendment of 2026-11-28 and the 2026-11-28 addition to the N58 amendment (Part 2, Spec text, items 1 and 2) were taken by the director, full decision authority, 2026-11-28; for the user's approval at merge.
 
 ## Scope
 
@@ -403,3 +405,27 @@ Node from the newest `~/.nvm` install; every run below through `~/code/tscache-r
 ### Decision concerns, part 2
 
 None for the user. For the director: the two contract-test changes above (the exact layout in six plan assertions; the `absent`-opening case in (o2)/(o3)) and the two pins Codex should add for the bound-5 fixes.
+
+## Security lane (Claude), not the gate
+
+Run 2, head 742bea72: P0 0, P1 0, P2 0, two nits (`~/code/tscache-reports/reviews/step-150/security-2.md`). Run 1's S1.1 is confirmed fixed.
+
+| ID   | Sev | Finding                                                                                                                                                                                                | Verdict | Fix                                                                                                                                                                                        |
+| ---- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| S2.1 | nit | Each `clearAll` during one barrier pushes duplicate held entries for removals not yet durable (`persister.ts:394`, `:658-663`), so repeated calls within one barrier grow the held set                 | valid   | Accepted as a limit, not fixed: the held set is reset when the clear settles, so it cannot grow past one barrier, and only same-origin code calling `clearAll` repeatedly can cause it     |
+| S2.2 | nit | The `persistStopped` TSDoc, `site/guides/workers.md` and `docs/releases/0.3.0.md` say a superseded worker's removals "still delete"; not after a chunk failure, a missed deadline or a layout mismatch | valid   | Fixed in 27b0ab38: each says the removals "try to delete" and points to the persistence guide's Failures section, as `site/guides/persistence.md` already does; TSDoc only, no type change |
+
+## Pre-review 2 (Opus), not the gate
+
+Head 742bea72, 3 P1, 2 P2, 1 nit (`~/code/tscache-reports/reviews/step-150/pre-review-2.md`). Method: 43 single-line mutants of `persister.ts`, `hosted.ts` and `idb-store.ts` against the persistence, supersede and deploy-skew tests; 14 survived, three reproduced. The director's choice, "step 150 security lane 2 and pre-review 2" (option B, full decision authority, 2026-11-28): Codex pins the reproduced survivors, then a scoped mutation run of `persister.ts` before round 1.
+
+| ID    | Sev | Finding                                                                                                                                                                                            | Verdict | Fix                                                                                                                                                  |
+| ----- | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR2-1 | P1  | `persister.ts:440`: after a load failure with a `clearAll` pending, an invalidate made with `supersede()` in the same step must wait for the clear; a mutant answering at once survives at bound 3 | valid   | Pinned by Codex in a342e7db ("after a load failure, an invalidate at supersede still waits for the pending clearAll"); fails with the mutant         |
+| PR2-2 | P1  | `persister.ts:1269`: a superseded clear held past its deadline answers; the next invalidate must delete every page, and a mutant deleting only its own page survives                               | valid   | Pinned by Codex in a342e7db ("a held clear answers at its deadline and the next deletion still covers every page", after C6a); fails with the mutant |
+| PR2-3 | P1  | `persister.ts:483`: a running clear's flush abandoned at `supersede()` must be carried as a deletion of every page; a mutant ignoring the abandoned attempt survives                               | valid   | Pinned by Codex in a342e7db ("supersede carries every page from an abandoned clear flush", a clear variant of C7); fails with the mutant             |
+| PR2-4 | P2  | `e2e/deploy-skew.spec.ts:107`: no Chromium test of a superseded deletion (the layout read inside the write, `putCache` undefined)                                                                  | valid   | Fixed by Codex in a342e7db: test 20 has tab A invalidate its page and polls until only tab B's pages remain                                          |
+| PR2-5 | P2  | `types.ts:514`: the `persistStopped` TSDoc says the removals "still delete" (security S2.2)                                                                                                        | valid   | Fixed in 27b0ab38 with S2.2                                                                                                                          |
+| PR2-6 | nit | `persist-memory-store.ts:36`, `persist-store-conformance.test.ts:143`: scaffolding types and comments, false since part 2                                                                          | valid   | Fixed by Codex in a342e7db: both use `WritePlan`                                                                                                     |
+| note  | —   | A survivor in `idb-store.ts` (pages with no cache record delete everything) is unreachable by a normal write                                                                                       | valid   | Left: a flush always writes or deletes the record with its pages                                                                                     |
+| DC    | —   | Point Codex at the full grant for the N57 and N58 amendments                                                                                                                                       | valid   | The header above names it                                                                                                                            |
