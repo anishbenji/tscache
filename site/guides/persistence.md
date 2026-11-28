@@ -74,15 +74,13 @@ failed, with the error). A write that fails for a reason other than quota is ret
 retry fits inside about five seconds of the write being due, and the cache goes on persisting when a
 retry succeeds. A write that is refused for quota, or that still fails after those five seconds, stops
 the cache, and the worker tries once to delete its records, since the disk may still hold what memory
-removed; that attempt can fail too, and the records then stay. A load whose read fails or does not
-finish in time deletes nothing: the records stay, and the next session loads them. A database that cannot be opened, or a persistence module that does
-not load, stops every persisted cache of the worker the same way. Such a cache keeps its records until
-its first later removal (`invalidate`, `clear`, a watermark moved back, a version change, `clearAll`),
-whose call waits at most about five seconds while the worker tries to delete them. A removal still
-waiting for the database when it fails to open, or when it does not open in time, tries to delete them
-too, and its call waits up to about five more seconds. When such a call resolves, the records may still
-be on disk: a deletion still under way may remove them later, or may not, and otherwise this worker
-leaves them until a `clearAll` empties the database, so the next session can load them
+removed. A load whose read fails or does not finish in time deletes nothing, and a database that cannot
+be opened, or a persistence module that does not load, stops every persisted cache of the worker the
+same way: its records stay on disk for the next session, unless a removal (`invalidate`, `clear`, a
+watermark moved back, a version change, `clearAll`) comes first, one already waiting at the stop
+included. The worker then tries to delete them, and the removal's call waits for that, at most about
+five seconds more. When a call resolves after its cache stopped, records may still be on disk, and the
+next session can load them
 ([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive),
 What can outlive a removal). After
 the browser closes the database connection, a later load or write stops its cache with `'error'`, and
@@ -120,8 +118,7 @@ until it ends. When the logout comes while the worker's persistence module is st
 worker's first use of persistence or soon after a first `cache()`, the call waits for that loading
 first, so it can take up to ten seconds. When the module failed to load, `clearAll` still tries once to
 empty the database, and its call waits at most five seconds for it. When a `clearAll` answers without
-having emptied the database, a clear still under way may empty it later, or may not, and otherwise the
-records stay until a later `clearAll`
+having emptied the database, records may still be on disk, and a later worker can load them
 ([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive),
 What can outlive a removal).
 

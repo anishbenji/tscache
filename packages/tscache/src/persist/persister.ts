@@ -1131,7 +1131,7 @@ export class Persister {
           strict: true,
         });
       } catch {
-        // Its failure is ignored: the records stay (§4.10.1).
+        // Its failure is ignored: records can remain (§4.10.1).
       }
     }
     if (this.#current !== job) return;

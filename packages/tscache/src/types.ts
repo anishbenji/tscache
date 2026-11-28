@@ -133,8 +133,9 @@ export interface CacheConfig {
    * IndexedDB (N52). In the dedicated-worker and in-process hostings, in Node
    * and for an `Engine` used directly it is accepted and ignored, without an
    * event (N45); `client.mode` tells which case applies. Stored records are
-   * readable by every script of the origin and outlive the session until
-   * `clearAll` (from a client of any hosting, N66), so keep per-user or
+   * readable by every script of the origin and outlive the session until a
+   * `clearAll` empties the database (from a client of any hosting, N66), so
+   * keep per-user or
    * sensitive caches in memory.
    */
   persist?: boolean;

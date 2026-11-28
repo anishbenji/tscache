@@ -116,7 +116,7 @@ sequenceDiagram
    into a `persistStopped` event for every ready port, with the cache id, the reason and the error. On
    the page, `client.on('persistStopped')` and the handle's `on` (filtered to its cache) receive it.
 3. **A cleanup follows.** A cleanup job tries to delete the cache's records; its failure is ignored, and
-   the records then stay.
+   records can then remain on disk.
 4. **Other failures retry first.** Any other rejected write puts its dirty state back and is retried
    after `debounceMs`, under the deadline it had (`timeoutMs` from when the flush was due). When the
    deadline passes, the cache stops with `'error'`, or `'unavailable'` when no attempt had failed yet.

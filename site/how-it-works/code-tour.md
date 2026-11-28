@@ -318,8 +318,7 @@ What to notice:
   after the latest change and no later than `maxDelayMs` (5000) after the first, and is planned from
   memory alone (`Persister.#plan`) without reading the disk.
 - `durably` holds an op's answer until a removal it, or another op meanwhile, recorded is on disk or
-  the cache's persistence has stopped, so an `invalidate` or a `clear` is not answered while the disk
-  still holds what it removed.
+  the cache's persistence has stopped; after a stop the disk may still hold what it removed.
 - A `QuotaExceededError` stops the cache's persistence at once rather than retrying
   (`Persister.#rejected`); the stop reaches every tab as `persistStopped`.
 - `openIdbStore` opens one database per origin, `tscache` at version 1, with a `caches` and a `pages`
