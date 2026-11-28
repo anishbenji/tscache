@@ -625,6 +625,7 @@ Head `11276908`, `.reviews/step-144/round-6.md`: two P2, both in documents, and 
 - `bunx biome check` on the five touched files and `git diff --check`: clean. The pre-commit hooks (gitleaks, Biome, commitlint) passed.
 - `bun run docs:check`: passed; 249 anchors in 42 pages resolve, 12 diagrams in 106 pages parse.
 - `bun run docs:build`: passed.
+- `bun run ci` on `01d996fd` (the triage commit), through the heavy-job lock: exit 0. Vitest 193 files, 3,931 tests passed; Playwright 229 passed; every size entry within its budget; the bench smoke checks all passed.
 
 ## History
 
