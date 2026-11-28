@@ -1,6 +1,6 @@
 # Step 144 — a removal waits for the cleanup its cache's stop queues (user decision 131 A), and step 132's three residuals
 
-Branch: `fix/144-removal-waits-cleanup` · Reviewer: Codex (gate), once the code lands · Rounds: 5 · Status: implemented (Codex's contract tests C1-C5 pass at bound 3); both stops resolved (the oracle correction `8b7a8e3e` under user decision 161 A, the budget raise `d98fffdf` under director decision 162 A; see "Resolution of the two stops") · Verdict after triage: —
+Branch: `fix/144-removal-waits-cleanup` · Reviewer: Codex (gate), once the code lands · Rounds: 6 · Status: implemented (Codex's contract tests C1-C5 pass at bound 3); both stops resolved (the oracle correction `8b7a8e3e` under user decision 161 A, the budget raise `d98fffdf` under director decision 162 A; see "Resolution of the two stops") · Verdict after triage: —
 
 ## Scope
 
@@ -581,6 +581,19 @@ Items 1–5 and 7 are normative: they are in `docs/architecture.md` or its copy 
     - Step 135: "… recorded is on disk or the cache's persistence has stopped, so an `invalidate` or a `clear` is not answered while the disk still holds what it removed; a superseded worker is the exception ([Failures](/guides/persistence#failures))."
     - After: "… recorded is on disk or the cache's persistence has stopped; after a stop, a superseded one included, the disk may still hold what it removed ([Failures](/guides/persistence#failures))."
 
+11. **Normative.** Round 6, R6-1; replaces the After of item 1. §4.10.1, When calls wait for the disk.
+    - Before: "The one stop that runs no deletion for a removal is `'superseded'` (§4.10.6, Durability of removals); `clearAll()` is not part of that exception (§4.10.6, Superseding)."
+    - After: "A stop can leave a removal with no deletion run for it, a `'superseded'` stop among them (§4.10.6, Durability of removals); a `clearAll()` still runs its own (§4.10.6, Superseding)."
+12. Round 6, R6-2; replaces the After of item 10. `site/how-it-works/code-tour.md`, the `durably` bullet.
+    - Before: "`durably` holds an op's answer until a removal it, or another op meanwhile, recorded is on disk or the cache's persistence has stopped; after a stop, a superseded one included, the disk may still hold what it removed ([Failures](/guides/persistence#failures))."
+    - After: "`durably` holds an op's answer until a removal it, or another op meanwhile, recorded is on disk, or the cache's persistence has stopped and the cleanup run for it (or a `clearAll` standing in) has settled or reached its deadline; after a stop, a superseded one included, the disk may still hold what it removed ([Failures](/guides/persistence#failures))."
+13. Round 6, the same omission as R6-2, _predates the branch_. `site/how-it-works/persistence.md`, How it writes, step 3.
+    - Before: "when the op recorded a removal, its answer, success or failure, waits until that removal is durable or the cache's persistence has stopped."
+    - After: "when the op recorded a removal, its answer, success or failure, waits until that removal is durable, or the cache's persistence has stopped and the cleanup run for it (or a `clearAll` standing in) has settled or reached its deadline."
+14. Round 6, the same omission as R6-2, _predates the branch_. The TSDoc of `durably` in `packages/tscache/src/persist/persister.ts` and of `PersistHost.durably` in `packages/tscache/src/rpc/server.ts` (neither is in the published API reference).
+    - Before: "… it answers, success or failure, only once that removal is durable or the cache's persistence stopped (N58)."
+    - After: "… it answers, success or failure, only once that removal is durable, or the cache's persistence stopped and the cleanup run for it (or a `clearAll` standing in) settled or reached its deadline (N58)."
+
 Not changed, and outside the conflicts: step 135's §4.10.9 row "A superseded worker (N129)" says "its records stay", and §4.10.6 Superseding says a delete already issued may still commit. Under this step's round-5 rule the row would say "can remain". No hunk touched it, so it is left for the director (it is named in the implementer's report).
 
 ### Size
@@ -596,6 +609,22 @@ Not changed, and outside the conflicts: step 135's §4.10.9 row "A superseded wo
 | `worker (lazy)`        |  6,022 |    5,949 |  6,046 |             6,448 |           6,448 |         6,448 |
 
 Every entry takes the larger of the two sides' budgets (director decision 162 A: whichever of steps 135 and 144 merges second keeps the larger rule-derived budget), and each passes except `worker`. `worker` is over on `main` itself: 21,936 B against 21,824 B, measured locally on `b4ca1ac6` with `bun scripts/size.ts` from the archive copy ("1 entry is over budget"). The four steps merged on 2026-11-28 add up, as in step 135's R3-2. This step adds 51 B (the drain's buffered reports and `failureOf`). The merge raises `worker` by the repository's rule, `budgetFor(21,987)` = 22,656 B (`scripts/size-budget.ts`: measured plus max(512 B, 3 %), rounded up to 16 B). That is the merged tree's measured need, the larger of the two. `bun run size` then passes.
+
+## Codex round 6
+
+Head `11276908`, `.reviews/step-144/round-6.md`: two P2, both in documents, and both sentences came in with the merge of main after step 135. Verdict: merge after fixes. The director validated both against the text under full decision authority (2026-11-28) and decided the wording; the implementer re-checked each line against the code it describes. No code and no test changes; two TSDoc comments change.
+
+| Finding                                                             | Verdict                                                                                                                                                                                                                                                                                                                                                                                                                                      | Fix                                                                                                                                                                                                                                                                                                                                                                                           | Commit     |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| **R6-1 [P2] The merge reintroduces R4-4's deletion guarantee**      | Valid, P2, docs only. A flush that times out while the store is still opening stops the cache with no removal pending, so no cleanup is queued, and a later `clear()` answers with no deletion run (round 4, R4-4; #157 B, step 153). The merged sentence "The one stop that runs no deletion for a removal is `'superseded'`" claimed an exclusivity that never held; it came from step 135's side of the merge (item 1 of the merge list). | §4.10.1 says a stop can leave a removal with no deletion run for it, a `'superseded'` stop among them, and that a `clearAll()` still runs its own (merge list, item 11). A search of `docs/`, `site/` and the TSDoc for "one stop", "only stop" and "the stop ends" found no other sentence with the claim; §4.10.6's parenthesis on `'superseded'` names one case and claims no exclusivity. | `818ad806` |
+| **R6-2 [P2] The code tour omits the wait after a persistence stop** | Valid, P2, docs only; the code is right. After a stop, `durable(id)` resolves only once the cache's cleanup, or the clear standing in for it, has settled or reached its deadline (§4.10.6, Durability of removals), so `durably` still holds the answer then. The bullet ended the wait at the stop.                                                                                                                                        | The bullet names the wait for the cleanup run for the removal, or a `clearAll` standing in, until it settles or reaches its deadline (merge list, item 12). The same omission, predating the branch, was fixed in `site/how-it-works/persistence.md` step 3 and in the TSDoc of `durably` in `persister.ts` and `server.ts` (items 13 and 14).                                                | `818ad806` |
+
+### Checks after these fixes (head `818ad806`)
+
+- `bunx tsc --noEmit -p packages/tscache`: passed.
+- `bunx biome check` on the five touched files and `git diff --check`: clean. The pre-commit hooks (gitleaks, Biome, commitlint) passed.
+- `bun run docs:check`: passed; 249 anchors in 42 pages resolve, 12 diagrams in 106 pages parse.
+- `bun run docs:build`: passed.
 
 ## History
 
