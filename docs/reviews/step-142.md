@@ -362,3 +362,9 @@ Not changed: the §8 row for N142 (a one-line summary that stays true), §2.5's 
 ### Observation for the director (not a deviation)
 
 As the decision's Con says, the next fetch after a `clearAll` carries the context still in place, so when no tab brings new material its refusal names that context to every tab connected then, a later session's tab that joined with no context included (C pins the new episode; part 2 changes nothing else). A fetch already in flight under that context when `clearAll` ran has the same effect when it is refused afterwards, since the auth generation does not change. P4 says both.
+
+### Results (part 2)
+
+- `bunx vitest run packages/tscache/test/orchestrator.test.ts packages/tscache/test/deploy-skew-rpc.test.ts`: 2 files, 109 tests passed (A, A2, B, C and E failed before the change; D passed).
+- `bunx tsc --noEmit -p packages/tscache` and `bun run knip`: clean. `bun run docs:check`: clean.
+- `~/code/tscache-reports/bin/heavy-run.sh "142 part2 ci" bun run ci` on `ba7d7dd5`: exit 1, at the size gate only. Every stage before it passed (Vitest 193 files, 3927 tests; Playwright 231 passed; tsc, build, Biome, Knip, Fallow and its health floor, the pack, integration and docs checks). `scripts/size.ts` failed on `worker` alone: 21.52 kB brotli against its 21.31 kB budget (part 1 measured 21.47 kB; this part adds about 0.05 kB). `budgets.json` is unchanged; step 160 raises the budget. The bench smoke stages after the size gate did not run.
