@@ -1,6 +1,6 @@
 # Step 160 — raise the worker size budget after merging steps 135 and 148
 
-Branch: `fix/160-worker-size-budget` · Reviewer: the director · Pre-review: 1 (Fable 5.2), not the gate · Rounds: 0 · Status: urgent fix, main red
+Branch: `fix/160-worker-size-budget` · Reviewer: the director · Pre-review: 1 (Fable 5.2), not the gate · Rounds: 1 · Status: settled (round 1 clean)
 
 ## Scope
 
@@ -37,6 +37,13 @@ Run on head `fa644ef0`. Two documentation findings, both validated and accepted 
 | ----- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PR1-1 | P2  | The "Exact budgets" row of `docs/benchmarking.md` (line 28) still gives step 135's sizes from before its merge with step 148, `worker` 20.68 kB among them | accepted | Confirmed at line 28; the row gives the `b4ca1ac6` sizes from Measurements and keeps step 135's merged sizes as history, as `34f484af` did. Fixed in the commit after `fa644ef0` |
 | PR1-2 | nit | This file left the `bun run ci` result to the director's report instead of recording it                                                                    | accepted | Verification records the command, head, exit code and counts. Fixed in the commit after `fa644ef0`                                                                               |
+
+## Codex round 1
+
+Run on head `c304f35a` (`~/code/tscache-reports/bin/review-chain.sh`). No findings; verdict "merge". The reviewer
+confirmed that both pre-review fixes landed, that `git diff --check` passes, that `bun scripts/size.ts` passes all
+nine rows (`worker` 21,936 bytes against 22,608), that 22,608 follows the budget rule and that only the `worker`
+limit changed.
 
 ## Contract-test changes
 
