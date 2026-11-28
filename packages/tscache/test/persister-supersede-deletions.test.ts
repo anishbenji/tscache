@@ -1028,3 +1028,64 @@ it("after an absorbed removal answers at its deadline, the writer sleeps until t
   await tick();
   expect(clearing.done).toBe(true);
 });
+
+it("after supersede, durable() answers a stopped cache whose dropped cleanup waited behind another job", async () => {
+  const other = "other";
+  const h = harness(options);
+  h.store.seed(id, fixture({}, [0, 4]));
+  h.store.seed(other, fixture({ id: other }, [0, 4]));
+  h.engine.cache(config());
+  h.engine.cache(config({ id: other }));
+  h.store.fail("read");
+  await h.persister.open(id);
+  await h.persister.open(other);
+  expect(h.stopped).toEqual([expect.objectContaining({ reason: "error" })]);
+
+  const flush = h.store.gate("write");
+  h.engine.invalidate(other, span(0));
+  await tick();
+  expect(writes(h.store)).toMatchObject([{ cacheId: other, settled: false }]);
+  // The first removal after the load's stop queues its cleanup, behind the running flush.
+  h.engine.clear(id);
+  await tick();
+  expect(writes(h.store)).toHaveLength(1);
+
+  h.persister.supersede();
+  const answer = tracked(h.persister.durable(id));
+  await tick();
+  expect(answer.done).toBe(true);
+  flush.release();
+  await tick();
+  expect(writes(h.store).filter(({ cacheId }) => cacheId === id)).toEqual([]);
+});
+
+it("a removal queued behind a deletion that lands keeps its own deadline under a later clearAll", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  h.persister.supersede();
+  const first = h.store.gate("write");
+  removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick(5);
+  const second = h.store.gate("write");
+  const answer = removing(h, () => h.engine.invalidate(id, span(8)));
+  await tick(1);
+  first.release();
+  await tick();
+  expect(writes(h.store)).toMatchObject([
+    { settled: true, plan: { deletePages: page1 } },
+    { settled: false, plan: { deletePages: [span(2)] } },
+  ]);
+
+  // The clear's deadline is 1 ms after the second removal's.
+  const clear = h.store.gate("clearAll");
+  const clearing = tracked(clearAll(h));
+  await tick(timeoutMs - 2);
+  expect(answer.done).toBe(false);
+  await tick(1);
+  expect(answer.done).toBe(true);
+  expect(clearing.done).toBe(false);
+  second.release();
+  clear.release();
+  await tick();
+  expect(clearing.done).toBe(true);
+});
