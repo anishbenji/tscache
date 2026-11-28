@@ -97,8 +97,8 @@ describe("the SharedWorker entry among the workers of its origin", () => {
 
 describe("38: the entry announces the constructor URL", () => {
   async function connectWorkers(
-    first: { href: string; script: string },
-    second: { href: string; script: string },
+    first: { href: string; script?: string },
+    second: { href: string; script?: string },
   ) {
     const bus = fakeChannels();
     bus.install();
@@ -169,6 +169,22 @@ describe("38: the entry announces the constructor URL", () => {
     );
     const announces = posts.filter(({ t }) => t === "announce");
     expect(announces.map(({ url }) => url)).toEqual([script, script]);
+    expect([heardA, heardB]).toEqual([[], []]);
+  });
+
+  it("38c: a worker without a constructor URL and one with it at one served URL are one generation", async () => {
+    const href = "https://app.example/assets/worker.js";
+    const script = "https://app.example/worker.js";
+    const { posts, heardA, heardB } = await connectWorkers(
+      { href },
+      { href, script },
+    );
+    const announces = posts.filter(({ t }) => t === "announce");
+    expect(announces).toMatchObject([
+      { url: href },
+      { url: script, served: href },
+    ]);
+    expect(announces[0]).not.toHaveProperty("served");
     expect([heardA, heardB]).toEqual([[], []]);
   });
 });

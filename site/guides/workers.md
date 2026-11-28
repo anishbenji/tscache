@@ -184,6 +184,9 @@ before any redirect, and tscache compares the same URL: the page sends it when i
 `/worker-v1.js` and `/worker-v2.js`, both redirected to `/worker.js`, are two generations and the
 older one is superseded. Two URLs for one build (an alias that redirects to the same file) are two
 generations too, so the tabs on the older one are prompted after a reload; give each build one URL.
+A tab of tscache 0.2.0 or earlier sends no URL, so its worker is compared with the others by the URL
+its script was served from: reached through one redirected URL with the same fetcher, it is of one
+generation with the current deploy's worker, and neither is superseded.
 
 Cache configs and `memoryBudget` are not in the key. A cache opened with another structure is still
 refused with `ConfigError`, and another budget is ignored until the worker restarts

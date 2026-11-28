@@ -156,13 +156,14 @@ type Announce = {
   id: string; // this worker's lifetime lock name (N32), or a random id
   lib: string; // LIB_VERSION
   url: string; // the worker script as its pages name it: the constructor URL they sent at init (#172 A), else self.location.href; so its build
-  fetcher?: string; // the module it loaded, resolved against self.location.href, the URL the script was served from; absent when none
+  served?: string; // self.location.href, the URL the script was served from; present only when `url` is a constructor URL (step 158)
+  fetcher?: string; // the module it loaded, resolved against self.location.href; absent when none
   startedAt: number; // performance.timeOrigin of the worker
 };
 type ClearAll = { t: "clearAll"; v: 1; id: string; clear: string }; // F11 (a) omits `clear`
 ```
 
-Amended by step 158 (user decision #172 A, 2026-11-27): `url` is the constructor URL the page sends at `init`, and `fetcher` is resolved against the served URL; architecture §4.7 has the rule.
+Amended by step 158 (user decision #172 A, 2026-11-27): `url` is the constructor URL the page sends at `init`, with the served URL beside it as `served`, and `fetcher` is resolved against the served URL. Two announcements compare their `url`s when both carry `served`, and otherwise their served URLs (`served`, or `url` without it), so a worker that received no constructor URL, such as one a page of 0.2.0 started, is compared as before; architecture §4.7 has the rule.
 
 - A worker that receives an `announce` from another `id` answers with one `present`, so a newcomer learns of the workers already running.
 - **Same generation.** Two workers are of one generation when their `url` and `lib` are equal and their `fetcher`s are equal or one of them is absent. Neither acts on a worker of its own generation. That covers a closing worker and its successor (same URL and name, §4.10.7), and the two cases within one deploy where pages pass different keys (§4.9, F16): a page with no fetcher beside pages with one, and two strings that resolve to one module. In both of those, a development build of each worker prints one warning naming the two keys, since a reload cannot join them.

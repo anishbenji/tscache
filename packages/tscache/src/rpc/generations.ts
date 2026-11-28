@@ -24,6 +24,13 @@ export interface Announcement {
    */
   url: string;
   /**
+   * The URL its script was served from (`self.location.href`), present only
+   * when `url` is a constructor URL (step 158). An announcement without it,
+   * from a worker that received no `init.script` or from a build before
+   * step 158, has its served URL as its `url`.
+   */
+  served?: string;
+  /**
    * The fetcher module it loaded, resolved against the URL its script was
    * served from; absent when none.
    */
@@ -120,8 +127,10 @@ function compareLib(a: string, b: string): number {
 }
 
 /**
- * A fetcher string as a URL against `base`, the served script's URL, when
- * it is one.
+ * A fetcher string as a URL against `base` when it parses as one, else the
+ * string itself. `base` is the URL the worker's script was served from:
+ * `self.location.href` when the worker announces, and an announcement's
+ * `served ?? url` when two are compared.
  */
 function resolved(
   fetcher: string | undefined,
@@ -135,16 +144,28 @@ function resolved(
   }
 }
 
+/** The URL an announcement's script was served from. */
+function servedUrl(worker: Announcement): string {
+  return worker.served ?? worker.url;
+}
+
 /**
  * Whether two workers are of one generation (N140): the same script and
  * library, and the same fetcher module or one of them without a fetcher.
  * Such workers never supersede each other, whatever their ranks: a reload
- * could not join them.
+ * could not join them. The script is the constructor URL when both
+ * announcements carry one, else the served URL (step 158): a worker that
+ * received no `init.script`, such as one a page of 0.2.0 started, knows
+ * only the URL its script was served from.
  */
 export function sameGeneration(a: Announcement, b: Announcement): boolean {
-  if (a.url !== b.url || a.lib !== b.lib) return false;
-  const fa = resolved(a.fetcher, a.url);
-  const fb = resolved(b.fetcher, b.url);
+  const byConstructor = a.served !== undefined && b.served !== undefined;
+  const script = byConstructor
+    ? a.url === b.url
+    : servedUrl(a) === servedUrl(b);
+  if (!script || a.lib !== b.lib) return false;
+  const fa = resolved(a.fetcher, servedUrl(a));
+  const fb = resolved(b.fetcher, servedUrl(b));
   return fa === undefined || fb === undefined || fa === fb;
 }
 
@@ -168,22 +189,25 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * The announcement of an `announce` or `present`, or undefined if malformed:
  * a required field missing or of the wrong type, or an optional key present
  * without a string, `undefined` included, which structured clone keeps (read
- * as absent, a bad `fetcher` would make the sender another generation).
+ * as absent, a bad `fetcher` would make the sender another generation, and a
+ * bad `served` would compare it on another URL).
  */
 function announcementOf(m: Record<string, unknown>): Announcement | undefined {
-  const { id, lib, url, fetcher, name, startedAt } = m;
+  const { id, lib, url, served, fetcher, name, startedAt } = m;
   if (
     typeof id !== "string" ||
     typeof lib !== "string" ||
     typeof url !== "string" ||
     typeof startedAt !== "number" ||
     !Number.isFinite(startedAt) ||
+    ("served" in m && typeof served !== "string") ||
     ("fetcher" in m && typeof fetcher !== "string") ||
     ("name" in m && typeof name !== "string")
   ) {
     return undefined;
   }
   const worker: Announcement = { id, lib, url, startedAt };
+  if (typeof served === "string") worker.served = served;
   if (typeof fetcher === "string") worker.fetcher = fetcher;
   if (typeof name === "string") worker.name = name;
   return worker;
@@ -234,7 +258,7 @@ export class Generations {
 
   constructor(
     channel: WorkersChannel,
-    self: Omit<Announcement, "fetcher">,
+    self: Omit<Announcement, "fetcher" | "served">,
     hooks: GenerationHooks,
   ) {
     this.#channel = channel;
@@ -247,14 +271,16 @@ export class Generations {
   /**
    * The worker's first connection has completed `init`, so it knows its
    * fetcher and, from a page of 0.3.0 or later, its constructor URL
-   * (`script`), which becomes its `url`: posts the one `announce`. From now
-   * on it answers the `announce` of other workers and compares itself with
-   * them.
+   * (`script`), which becomes its `url`, with the served URL beside it as
+   * `served`: posts the one `announce`. From now on it answers the
+   * `announce` of other workers and compares itself with them.
    */
   announce(fetcher: string | undefined, script?: string): void {
     if (this.#announced) return;
     this.#announced = true;
-    if (typeof script === "string") this.#self = { ...this.#self, url: script };
+    if (typeof script === "string") {
+      this.#self = { ...this.#self, url: script, served: this.#base };
+    }
     const fetcherUrl = resolved(fetcher, this.#base);
     if (fetcherUrl !== undefined) {
       this.#self = { ...this.#self, fetcher: fetcherUrl };
