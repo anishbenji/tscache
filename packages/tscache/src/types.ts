@@ -511,8 +511,10 @@ export interface ClientEvents {
    *
    * `'superseded'` (N131) is not a failure: a worker of a newer generation
    * of the application runs in the origin and owns the stored records now.
-   * The stop deletes nothing; the cache's later removals still delete the
-   * stored pages they withdraw, and a reload joins that worker.
+   * The stop deletes nothing; the cache's later removals still try to
+   * delete the stored pages they withdraw (what can remain is in the
+   * persistence guide, "Failures", site/guides/persistence.md), and a
+   * reload joins that worker.
    */
   persistStopped: {
     cacheId: string;
