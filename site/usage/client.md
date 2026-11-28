@@ -57,6 +57,9 @@ came back `'auth-pending'` are not retried for you: read again.
 Empties every cache, keeping their configs ([Invalidation and clearing](/concepts/invalidation)). Where
 the browser has IndexedDB it also empties the [persisted](/guides/persistence) records, from a client of
 any hosting, and resolves once they are gone or the clear gave up; it never rejects for a disk failure.
+While credentials are invalid it also ends that auth episode, and the context in place stays, so a
+logout replaces the context with `updateAuth` first
+([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 
 From 0.3.0 it also reaches every other SharedWorker of the origin of 0.3.0 or later, such as an older
 deploy's that tabs left open still use: each clears its caches and the disk too, so none of their tabs

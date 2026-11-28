@@ -102,7 +102,9 @@ export interface TscacheClient {
    * and the promise does not wait for them. Their tabs hear `cacheCleared`,
    * possibly more than once. The logout's limits, one chain of late workers
    * until step 152 among them, are in the persistence guide, "Sensitive data
-   * and logout" (site/guides/persistence.md).
+   * and logout" (site/guides/persistence.md). While credentials are invalid
+   * it also ends that auth episode, and the context in place stays, so a
+   * logout replaces the context with `updateAuth` first (the same section).
    */
   clearAll(): Promise<void>;
   /** Delivers new auth material to the fetcher (step ⑪). */

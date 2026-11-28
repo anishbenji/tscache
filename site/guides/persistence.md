@@ -121,9 +121,15 @@ sensitive caches in memory; that is why `persist` is per cache. A logout replace
 `updateAuth`, since the context in place is what the next fetch sends, and then calls `clearAll()`,
 which empties every cache and the database. In this order no fetch issued after the clear carries the
 earlier session's credential, and the clear drops the responses of fetches issued before it
-([Credentials and refresh](/guides/auth)):
+([Credentials and refresh](/guides/auth)), until a tab connects with the earlier context: a tab that
+read the stored token before the logout brings it back when it connects afterwards. So remove the
+stored credential before `updateAuth`, and log out in every tab:
 
 <<< @/snippets/persistence.ts#logout{ts}
+
+A fetcher `updateAuth` hook that rejects leaves the earlier context in place and must not hold up the
+clear, hence the `finally`; a hook that never settles holds up the logout too, since the switch waits
+for it, so bound the hook's own work, with a timeout on any request it makes.
 
 `updateAuth` reaches the calling client's worker, or in-process its engine, and no other: a tab served
 by another worker, or by an engine of its own, replaces its own context at its logout.
