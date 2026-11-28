@@ -89,10 +89,13 @@ exists, so listen on the client:
 A fourth reason, `'superseded'`, is not a failure: a newer deploy's worker is running in the origin and
 owns the records now ([Stale scripts after a deploy](/guides/workers#older-tabs-are-told-superseded)).
 The older worker stops writing, for every persisted cache at once, and deletes nothing of its own
-accord; a cache it opens later loads nothing. Its `invalidate`, `clear` and other removals still delete
-the stored pages they withdraw, and resolve once that deletion is on disk, so a later load does not
-serve them; the newer worker may fetch a little more again, since a removal deletes whole stored pages.
-If the older worker could not load its persistence code at all, its removals delete nothing.
+accord; a cache it opens later loads nothing. Its `invalidate`, `clear` and other removals still try to
+delete the stored pages they withdraw, and resolve once that deletion is on disk or after about five
+seconds; the newer worker may fetch a little more again, since a removal deletes whole stored pages.
+The withdrawn range can remain, or come back: while the newer worker's own memory holds that range, its
+next write of those pages puts them back, and a later load serves them until the newer worker removes
+them too. Make a removal that must leave the disk in a current tab, or use `clearAll()`. If the older
+worker could not load its persistence code at all, its removals delete nothing.
 `clearAll()` still empties the disk and resolves once that clear has settled. A deletion still waiting when the worker is superseded, for a cache that stopped earlier for
 one of the reasons above, does not run, and those records stay too. The older worker's tabs keep
 working from memory until they are reloaded.
