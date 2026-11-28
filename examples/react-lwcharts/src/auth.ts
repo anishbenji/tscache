@@ -5,7 +5,7 @@
 // as 'auth-pending' misses, and the next get after updateAuth is complete.
 
 import type { GetResult, TscacheClient } from "@anishbenji/tscache";
-import { useCallback, useEffect, useReducer } from "react";
+import { useCallback, useReducer, useRef } from "react";
 import { refreshOnAuthInvalid } from "./auth-refresh";
 import { log, message } from "./log";
 import {
@@ -82,15 +82,25 @@ function installRefresh(
 export interface Auth {
   status: AuthStatus;
   heard: number;
+  /**
+   * Installs the refresh snippet and the status listener on a client that
+   * just connected, before React renders it: a tab that connects while
+   * credentials are invalid hears authInvalid once, right after
+   * createClient resolves, so a listener added later in an effect would
+   * miss it. Returns the uninstall function. Stable across renders.
+   */
+  attach: (client: TscacheClient) => () => void;
   /** Records a get's answer: complete, or with auth-pending misses. */
   answered: (result: GetResult) => void;
   signInAgain: () => Promise<void>;
 }
 
-export function useAuth(client: TscacheClient | undefined): Auth {
+export function useAuth(): Auth {
   const [state, dispatch] = useReducer(reduce, { status: "ok", heard: 0 });
-  useEffect(() => {
-    if (client === undefined) return;
+  // The attached client, for signInAgain.
+  const attached = useRef<TscacheClient>(undefined);
+  const attach = useCallback((client: TscacheClient) => {
+    attached.current = client;
     const uninstall = installRefresh(client, dispatch);
     const unlisten = client.on("authInvalid", ({ context }) => {
       log(`authInvalid: the backend refused ${short(accessOf(context))}`);
@@ -99,12 +109,14 @@ export function useAuth(client: TscacheClient | undefined): Auth {
     return () => {
       uninstall();
       unlisten();
+      if (attached.current === client) attached.current = undefined;
     };
-  }, [client]);
+  }, []);
   const answered = useCallback((result: GetResult) => {
     dispatch({ type: "answered", complete: isComplete(result) });
   }, []);
   const signInAgain = useCallback(async () => {
+    const client = attached.current;
     if (client === undefined) return;
     try {
       const { access } = await signIn();
@@ -114,6 +126,6 @@ export function useAuth(client: TscacheClient | undefined): Auth {
     } catch (error) {
       log(`sign-in failed: ${message(error)}`);
     }
-  }, [client]);
-  return { ...state, answered, signInAgain };
+  }, []);
+  return { ...state, attach, answered, signInAgain };
 }
