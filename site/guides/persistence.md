@@ -74,19 +74,16 @@ database cannot be opened, or a write or the load did not finish in time) or `'e
 failed, with the error). A write that fails for a reason other than quota is retried while a
 retry fits inside about five seconds of the write being due, and the cache goes on persisting when a
 retry succeeds. A write that is refused for quota, or that still fails after those five seconds, stops
-the cache, and the worker tries once to delete its records, since the disk may still hold what memory
-removed. A load whose read fails or does not finish in time deletes nothing, and a database that cannot
-be opened, or a persistence module that does not load, stops every persisted cache of the worker the
-same way: its records stay on disk for the next session, unless a removal (`invalidate`, `clear`, a
-watermark moved back, a version change, `clearAll`) comes first, one already waiting at the stop
-included. The worker then tries to delete them, and the removal's call waits for that, at most about
-five seconds more. When a call resolves after its cache stopped, records may still be on disk, and the
-next session can load them
-([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive),
-What can outlive a removal). After
-the browser closes the database connection, a later load or write stops its cache with `'error'`, and
-the records stay, since the deletion fails too. A stop while `cache()` loads is emitted before the handle
-exists, so listen on the client:
+the cache. A load whose read fails or does not finish in time stops the cache too, and a database that
+cannot be opened, or a persistence module that does not load, stops every persisted cache of the worker.
+After the browser closes the database connection, a later load or write stops its cache with `'error'`.
+A call that removes coverage (`invalidate`, `clear`, a watermark moved back, a version change,
+`clearAll`) waits until the removal is durable or the cache's persistence has stopped, at most about ten
+seconds, or fifteen when it also waits for the persistence module to load. What the disk holds when
+such a call resolves after a stop, and what a later session can load, is set out in
+[architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive),
+What can outlive a removal. A stop while `cache()` loads is emitted before the handle exists, so listen
+on the client:
 
 <<< @/snippets/persistence.ts#stopped{ts}
 
@@ -98,7 +95,7 @@ once and do not currently reach the disk; their deletion is restored before 0.3.
 then a later load, the newer worker's or a later session's, can serve those records as current, until
 a newer dataset version, a watermark moved back, a rewrite of that range or `clearAll()` clears them.
 `clearAll()` still empties the disk and resolves once that clear has settled. A deletion still waiting when the worker is superseded, for a cache that stopped earlier for
-one of the reasons above, does not run, and those records stay too. The older worker's tabs keep
+one of the reasons above, does not run, and those records can remain too. The older worker's tabs keep
 working from memory until they are reloaded.
 
 ## Versions across sessions
@@ -107,7 +104,7 @@ A stored range is served in every later session without asking the backend, so a
 does not announce lasts across reloads too. Set `version` when the dataset has one: records of another
 version are never loaded. Without one, `invalidate` or `clear` on your own clock removes stored ranges as
 well ([Expiry and other patterns](/guides/patterns)), except in a tab whose worker is superseded
-([Failures](#failures)): there, until 0.3.0 is released, the records stay and a later load can serve
+([Failures](#failures)): there, until 0.3.0 is released, the records can remain and a later load can serve
 them, and `clearAll()` removes them.
 
 ## Keeping the storage

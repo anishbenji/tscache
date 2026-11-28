@@ -114,10 +114,9 @@ export interface Persistence {
   open(cacheId: string): Promise<void>;
   /**
    * Runs an op that names a cache. When it recorded a removal, or another
-   * op did meanwhile, it answers, success or failure, only once that
-   * removal is durable, or the cache's persistence stopped and the cleanup
-   * run for it (or a `clearAll` standing in) settled or reached its deadline
-   * (N58).
+   * op did meanwhile, it answers, success or failure, once that removal is
+   * durable or the cache's persistence has stopped, within the bound of
+   * §4.10.1, which says what the answer guarantees after a stop (N58).
    */
   durably(cacheId: string, op: () => unknown): unknown;
   /**
