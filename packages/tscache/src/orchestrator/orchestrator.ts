@@ -260,6 +260,31 @@ function enlist(list: readonly Inflight[], added: readonly Inflight[]) {
  * Runs an engine call on behalf of a request (§4.7): the RPC server names
  * the request that caused the change events the call reports (N75).
  */
+/**
+ * A fetcher module's identity (architecture §4.7, step 147): the URL
+ * `resolve` gives for `module`, or `module` itself when the call throws.
+ * The default is this file's `import.meta.resolve`, the same base as the
+ * `import()` in `Orchestrator`: a bundler never splits one module across
+ * chunks. Where a bundler hides the call (webpack without module output;
+ * Rspack, which makes it throw; Vite's `'iife'` worker format), the string
+ * is kept and the worker resolves it against its own URL.
+ *
+ * @public exported for the fallback's contract test (step 147), which looks
+ * it up at run time
+ */
+export function importedUrl(
+  module: string,
+  resolve: (specifier: string) => string = (specifier) =>
+    import.meta.resolve(specifier),
+): string {
+  try {
+    return resolve(module);
+  } catch {
+    // Hidden by the bundler: the worker resolves the string against its URL.
+    return module;
+  }
+}
+
 export type Caused = <T>(requestId: string | undefined, call: () => T) => T;
 
 export class Orchestrator {
@@ -280,7 +305,7 @@ export class Orchestrator {
   #fetcher: Fetcher | undefined;
   /** Reserved on the first load so a concurrent, different module conflicts. */
   #module: string | undefined;
-  #loading: Promise<void> | undefined;
+  #loading: Promise<string> | undefined;
   #context: unknown;
 
   /** `caused` wraps the put that applies a fetch, under the issuing get's id. */
@@ -307,9 +332,11 @@ export class Orchestrator {
    * import()s the module once (N30). The module name is reserved before the
    * import starts, so a concurrent connection naming a different module is
    * refused with ConfigError, code 'fetcher-conflict' (N141), and the same
-   * module shares the one load.
+   * module shares the one load. Resolves with the module's identity
+   * (architecture §4.7): the URL `import.meta.resolve` gives beside the
+   * import, or the string where a bundler hides it.
    */
-  async load(config: FetcherConfig): Promise<void> {
+  async load(config: FetcherConfig): Promise<string> {
     if (this.#module !== undefined && this.#module !== config.module) {
       throw new ConfigError(
         `this worker already runs fetcher ${this.#module}; cannot also load ${config.module}`,
@@ -327,10 +354,9 @@ export class Orchestrator {
         this.#loading = undefined;
         throw error;
       });
-      await this.#loading;
-      return;
+      return await this.#loading;
     }
-    await this.#loading;
+    const url = await this.#loading;
     // A joining tab with other material takes the updateAuth path once the
     // module is there, so its hook hears it and the generation advances.
     // Every value that is not the identical one counts as other material on
@@ -343,9 +369,12 @@ export class Orchestrator {
     ) {
       await this.#update(config.context, true);
     }
+    return url;
   }
 
-  async #import(module: string): Promise<void> {
+  /** Loads the module and resolves with its identity (`importedUrl`). */
+  async #import(module: string): Promise<string> {
+    const url = importedUrl(module);
     let loaded: { default?: unknown };
     try {
       // The specifier is known only at run time. Without these hints an
@@ -370,6 +399,7 @@ export class Orchestrator {
       );
     }
     this.#fetcher = fetcher as Fetcher;
+    return url;
   }
 
   /**

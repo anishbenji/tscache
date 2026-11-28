@@ -366,3 +366,77 @@ test("34: views in both generations follow a logout: two cleared events each, an
     expect(shown.misses).toEqual([]);
   }
 });
+
+const wrapperWorkerUrl = "/wrap/deep/worker.js";
+const relativeFetcher = "../fetcher-b.js";
+
+test("37a: a wrapper worker's relative fetcher of another module is a deploy", async ({
+  context,
+  backend,
+}) => {
+  const a = await open(context);
+  expect(
+    (
+      await connect(a, {
+        ...backend.clientOptions(undefined, relativeFetcher),
+        workerUrl: wrapperWorkerUrl,
+      })
+    ).mode,
+  ).toBe("shared");
+
+  const b = await open(context);
+  expect(
+    (
+      await connect(b, {
+        ...backend.clientOptions(undefined, "/wrap/fetcher-b.js"),
+        workerUrl: wrapperWorkerUrl,
+      })
+    ).mode,
+  ).toBe("shared");
+
+  await expect.poll(() => supersededOf(a)).toEqual({ lib: library });
+  await roundTrip(b, cacheConfig());
+  expect(await supersededOf(b)).toBeUndefined();
+});
+
+test("37b: a wrapper worker's relative fetcher of the same module is one generation", async ({
+  context,
+  backend,
+}) => {
+  const a = await open(context);
+  expect(
+    (
+      await connect(a, {
+        ...backend.clientOptions(undefined, relativeFetcher),
+        workerUrl: wrapperWorkerUrl,
+      })
+    ).mode,
+  ).toBe("shared");
+
+  const b = await open(context);
+  expect(
+    (
+      await connect(b, {
+        ...backend.clientOptions(undefined, "/fetcher-b.js"),
+        workerUrl: wrapperWorkerUrl,
+      })
+    ).mode,
+  ).toBe("shared");
+
+  const c = await openNext(context);
+  expect(
+    (
+      await connect(c, {
+        ...backend.clientOptions(),
+        workerUrl: nextWorkerUrl,
+      })
+    ).mode,
+  ).toBe("shared");
+
+  // The worker sends this event only once. If B superseded A, A's only
+  // event would name B's library version, even after C announced itself.
+  for (const tab of [a, b]) {
+    await expect.poll(() => supersededOf(tab)).toBeDefined();
+    expect(await heard(tab, "superseded")).toEqual([{ lib: nextLibrary }]);
+  }
+});

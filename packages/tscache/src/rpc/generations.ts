@@ -20,7 +20,10 @@ export interface Announcement {
   lib: string;
   /** Its script URL (`self.location.href`), so its build. */
   url: string;
-  /** The fetcher module it loaded, resolved against `url`; absent when none. */
+  /**
+   * The URL of the fetcher module it imported, or, where the bundler hides
+   * `import.meta.resolve`, its string resolved against `url`; absent when none.
+   */
   fetcher?: string;
   /** The SharedWorker's name: its generation key (N125). */
   name?: string;
@@ -113,7 +116,10 @@ function compareLib(a: string, b: string): number {
   return comparePrereleases(x.pre, y.pre);
 }
 
-/** A fetcher string as a URL against its worker's script, when it is one. */
+/**
+ * A fetcher as a URL: already one when the import resolved it; otherwise the
+ * string against its worker's script, when it is one.
+ */
 function resolved(worker: Announcement): string | undefined {
   if (worker.fetcher === undefined) return undefined;
   try {
@@ -231,7 +237,7 @@ export class Generations {
 
   /**
    * The worker's first connection has completed `init`, so it knows its
-   * fetcher: posts the one `announce`. From now on it answers the
+   * fetcher (the URL it was imported from): posts the one `announce`. From now on it answers the
    * `announce` of other workers and compares itself with them.
    */
   announce(fetcher: string | undefined): void {
