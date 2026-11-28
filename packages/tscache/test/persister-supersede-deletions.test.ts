@@ -230,6 +230,28 @@ it("C6a: a held deletion answers at its deadline and the next one carries its pa
   expect(h.stopped).toEqual(stopped);
 });
 
+it("a held clear answers at its deadline and the next deletion still covers every page", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  h.persister.supersede();
+  const gate = h.store.gate("write");
+  const clearing = removing(h, () => h.engine.clear(id));
+  await tick(timeoutMs - 1);
+  expect(clearing.done).toBe(false);
+  expect(writes(h.store)).toStrictEqual([deletion(allPages, false)]);
+  await tick(1);
+  expect(clearing.done).toBe(true);
+
+  gate.reject(new Error("late clear rejection"));
+  const next = removing(h, () => h.engine.invalidate(id, span(8)));
+  await finish(next.promise);
+  expect(writes(h.store)).toStrictEqual([
+    deletion(allPages, true),
+    deletion(allPages, true),
+  ]);
+  expect(h.store.records(id).pages).toEqual([]);
+});
+
 it.each([
   { label: "C6b", name: "UnknownError" },
   { label: "C6c", name: "QuotaExceededError" },
@@ -296,6 +318,28 @@ it.each(["running", "queued"] as const)(
     expect(h.store.records(id).pages.map(({ page }) => page)).toEqual([2]);
   },
 );
+
+it("supersede carries every page from an abandoned clear flush", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  const abandoned = h.store.gate("write");
+  const answer = removing(h, () => h.engine.clear(id));
+  await tick();
+  expect(writes(h.store)).toMatchObject([
+    { settled: false, plan: { deletePages: allPages, strict: true } },
+  ]);
+
+  const carried = h.store.gate("write");
+  h.persister.supersede();
+  abandoned.reject(new Error("abandoned clear failed"));
+  await tick();
+  expect(answer.done).toBe(false);
+  expect(writes(h.store).slice(1)).toStrictEqual([deletion(allPages, false)]);
+
+  carried.release();
+  await finish(answer.promise);
+  expect(h.store.records(id).pages).toEqual([]);
+});
 
 it.each(["succeeds", "fails at its deadline"] as const)(
   "C8: a removal joins the superseded worker's clearAll that %s",
@@ -751,6 +795,28 @@ it("supersede during clearAll gives the barrier the removal without queuing a de
   expect(answer.done).toBe(true);
   expect(clearing.done).toBe(true);
   expect(writes(h.store)).toEqual([]);
+});
+
+it("after a load failure, an invalidate at supersede still waits for the pending clearAll", async () => {
+  const h = seeded();
+  h.store.fail("read");
+  await h.persister.open(id);
+  expect(h.stopped[0]?.reason).toBe("error");
+
+  const gate = h.store.gate("clearAll");
+  const clearing = tracked(clearAll(h));
+  await tick();
+  expect(h.store.log.slice(1)).toEqual([{ kind: "clearAll", settled: false }]);
+
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  h.persister.supersede();
+  await tick();
+  expect(answer.done).toBe(false);
+  gate.release();
+  await finish(clearing.promise);
+  await answer.promise;
+  expect(writes(h.store)).toEqual([]);
+  expect(h.store.records(id)).toEqual({ cache: undefined, pages: [] });
 });
 
 it("a running deletion's miss does not release a newer removal still waiting on its write", async () => {

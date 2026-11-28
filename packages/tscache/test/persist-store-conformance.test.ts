@@ -3,7 +3,7 @@ import { Engine } from "../src/engine/engine";
 import { durably, Persister } from "../src/persist/persister";
 import type { PageRecord } from "../src/persist/records";
 import type { PersistStore, WritePlan } from "../src/persist/store";
-import { type LayoutDeletionPlan, MemoryStore } from "./persist-memory-store";
+import { MemoryStore } from "./persist-memory-store";
 import {
   allPages,
   batch,
@@ -139,16 +139,6 @@ function conformance(label: string, make: () => Promise<PersistStore>): void {
     });
     it("C13: undefined putCache leaves an existing record or its absence intact", async () => {
       const s = await make();
-      // #146 B widens the plan's required putCache field to include undefined.
-      // Declare that seam here so the contract compiles before the implementation lands.
-      const store = s as {
-        write: (
-          id: string,
-          plan: Omit<WritePlan, "putCache"> & {
-            putCache: WritePlan["putCache"] | undefined;
-          },
-        ) => Promise<void>;
-      };
       try {
         const data = fixture({}, [0, 4, 8]);
         await s.write("persist", {
@@ -158,7 +148,7 @@ function conformance(label: string, make: () => Promise<PersistStore>): void {
           strict: false,
         });
         const replacement = requirePage(fixture({}, [5]), 0);
-        await store.write("persist", {
+        await s.write("persist", {
           deletePages: [{ start: 0, end: 1 }],
           putPages: [replacement],
           putCache: undefined,
@@ -169,7 +159,7 @@ function conformance(label: string, make: () => Promise<PersistStore>): void {
           pages: [replacement, requirePage(data, 2)],
         });
 
-        await store.write("missing", {
+        await s.write("missing", {
           deletePages: allPages,
           putPages: [],
           putCache: undefined,
@@ -202,7 +192,7 @@ function conformance(label: string, make: () => Promise<PersistStore>): void {
             strict: false,
           });
         const { config, format } = requireCache(original);
-        const plan: LayoutDeletionPlan = {
+        const plan: WritePlan = {
           deleteAllOnConfigMismatch: { config, format },
           deletePages: [{ start: 1, end: 1 }],
           putPages: [],

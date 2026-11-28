@@ -33,11 +33,6 @@ export interface StoreGate {
   reject: (error: unknown) => void;
 }
 
-/** S1.1 store plan seam, declared here until WritePlan carries the field. */
-export type LayoutDeletionPlan = WritePlan & {
-  deleteAllOnConfigMismatch?: Pick<CacheRecord, "format" | "config">;
-};
-
 /** Record configs contain only scalars and plain records; ignore key order. */
 function layoutKey(config: CacheRecord["config"]): string {
   return JSON.stringify(config, (_key, value: unknown) =>
@@ -171,11 +166,11 @@ export class MemoryStore implements PersistStore {
     }
   }
 
-  async write(cacheId: string, plan: LayoutDeletionPlan): Promise<void> {
+  async write(cacheId: string, plan: WritePlan): Promise<void> {
     if (this.closed)
       throw new DOMException("Store closed", "InvalidStateError");
     // Clone the entire plan before changing maps: DataCloneError is atomic.
-    let copy: LayoutDeletionPlan;
+    let copy: WritePlan;
     try {
       copy = structuredClone(plan);
     } catch (error) {
