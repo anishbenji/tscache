@@ -539,6 +539,15 @@ export class Orchestrator {
   }
 
   /**
+   * Resolves when the auth updates queued so far have been applied or
+   * skipped; never rejects. A connection that names no fetcher waits for
+   * it before it is ready, as a join through load does (step 142, N142).
+   */
+  settled(): Promise<void> {
+    return this.#authUpdate;
+  }
+
+  /**
    * The authInvalid payload while auth is invalid, undefined while it is
    * valid: what the server sends a connection that becomes ready (step 142).
    */

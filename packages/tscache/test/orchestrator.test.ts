@@ -1654,6 +1654,44 @@ describe("a tab that joins while auth is invalid is told (step 142, #106 C)", ()
     expect(log().requests.at(-1)?.context).toEqual({ token: "new" });
     expect(beforeRefresh).toEqual(["hello"]);
   });
+
+  it("C8: a tab that names no fetcher waits for a queued refresh before init-ok", async () => {
+    // Security lane 1, S1.2: without a fetcher the init loads nothing, and
+    // still waits for the auth updates queued before it (N142).
+    const { server, a } = await invalidated({ token: "old" });
+    const authReleases = captureAuthReleases();
+    const updating = a.request("updateAuth", { context: { token: "new" } });
+    await eventually(() => expect(authReleases).toHaveLength(1));
+    log().slowAuth = false;
+
+    const channel = new MessageChannel();
+    const port = channel.port1 as MessagePortLike;
+    const posted: string[] = [];
+    server.attach({
+      postMessage(message, transfer) {
+        posted.push((message as { t: string }).t);
+        port.postMessage(message, transfer);
+      },
+      addEventListener: port.addEventListener.bind(port),
+      removeEventListener: port.removeEventListener.bind(port),
+      start: () => port.start?.(),
+      close: () => port.close?.(),
+    });
+    const arrived = initOn(channel.port1);
+    const connecting = PortClient.connect(channel.port2 as MessagePortLike);
+    await arrived;
+    await barrier(a);
+    const beforeRefresh = [...posted];
+    authReleases[0]?.();
+    await updating;
+    const c = await connecting;
+    open.push(c);
+    expect(await kept(c)).toEqual([]);
+    log().mode = "ok";
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toEqual({ token: "new" });
+    expect(beforeRefresh).toEqual(["hello"]);
+  });
 });
 
 describe("sameMaterial (step 133)", () => {

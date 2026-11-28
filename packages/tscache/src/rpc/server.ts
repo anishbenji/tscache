@@ -415,6 +415,10 @@ export class RpcServer {
       }
       // Installed, whether or not this connection is still there.
       this.#installed(fetcher.module);
+    } else {
+      // No fetcher named: the auth updates queued before this init still
+      // decide what it is told after init-ok (N142, security lane 1).
+      await this.#orchestrator.settled();
     }
     if (!this.#connections.has(connection)) return;
     connection.ready = true;
