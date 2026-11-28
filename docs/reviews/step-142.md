@@ -180,6 +180,8 @@ Not flipping (checked): ":341 broadcasts authInvalid once …" (its second tab j
 
 None for the user: #106 C settles the behaviour, and D1–D5 are the director's under full decision authority. The PR touches `docs/architecture.md` and `types.ts` (Never from 0.1.0), so it needs the user's merge.
 
+- **DC2.1** (security lane 2): decided by the director under full decision authority, option A (`~/code/tscache-reports/decisions-resolved.md`, "step 142 security lane 2, S2.1 and DC2.1"). The library change is deferred to a later step; N142 lists it as a rejected alternative (P19).
+
 ## Verification
 
 - `bunx vitest run test/orchestrator.test.ts test/deploy-skew-late-event.test.ts` (from `packages/tscache`): 79 passed.
@@ -357,6 +359,24 @@ P14. **TSDoc.**
 - `auth.ts`, `#refused`. Appended: "A clearAll while invalid forgets it (endEpisode)."
 - New: `AuthState.endEpisode()`, "A clearAll (logout) ends the auth episode (step 142, S1.1): while invalid, auth becomes valid again and the refusal is forgotten, so a tab that joins afterwards is sent neither it nor its context, and may bring the refused material again. The context in place is kept: the next fetch carries it, and a refusal of it starts a new episode. While valid, nothing changes."; `Orchestrator.endAuthEpisode()`, "A clearAll ran (step 142, S1.1): ends the auth episode, if one is open (AuthState.endEpisode)."; `RpcServer.#clearMemory`, "A clearAll's memory clear, of this worker or relayed (N135): it ends the auth episode first (step 142, S1.1), so a listener error the clear rethrows (N22) cannot skip that, then empties every cache under `requestId`."
 
+Security lane 2 (S2.1, option A; documentation and the snippet only, no library change) adds P15–P20, in `310c236c`. Line numbers are `6c66292a`'s.
+
+P15. **`site/snippets/persistence.ts:41-43`, the `logout` snippet.** Before: the function calls `await client.clearAll();` alone, under the comment "Empties every cache and, from a client of any hosting, the database too: resolves once the records are gone, or the clear gave up." After: it first calls `await client.updateAuth(undefined);`, under "First the signed-out context (here none; pass yours if the fetcher needs one): the context in place is what the next fetch sends.", then `await client.clearAll();`, under the same comment starting "Then empty every cache …".
+
+P16. **`site/guides/persistence.md:120-121`, Sensitive data and logout.**
+
+- Before: "At logout, one `clearAll()` empties every cache and the database:". After: "A logout replaces the context with `updateAuth`, since the context in place is what the next fetch sends, and then calls `clearAll()`, which empties every cache and the database. In this order no fetch issued after the clear carries the earlier session's credential, and the clear drops the responses of fetches issued before it ([Credentials and refresh](/guides/auth)):".
+- Before: none. After, a new paragraph after the snippet: "`updateAuth` reaches the calling client's worker, or in-process its engine, and no other: a tab served by another worker, or by an engine of its own, replaces its own context at its logout."
+- Before (`:125`): "From 0.3.0 it reaches …". After: "From 0.3.0 `clearAll` reaches …" (the new paragraph comes between it and the snippet).
+
+P17. **`site/guides/auth.md:22-24`, step 4.** Before: "A `clearAll` (logout) while credentials are invalid makes them valid again and forgets the refusal, so a tab opened after it is not sent the earlier session's refused context; the next fetch carries the context still in place." After: "A `clearAll` while credentials are invalid makes them valid again and forgets the refusal, so a tab opened after it is not sent the earlier session's refused context; the next fetch carries the context still in place. If that fetch is refused, its `authInvalid` names that context to the tabs connected then. A logout therefore replaces the context with `updateAuth` before it clears with `clearAll`, since the context in place is what the next fetch sends: no fetch issued after the switch carries the earlier session's context, and a refusal that arrives after it, of a fetch issued before it, is ignored, as below ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout))."
+
+P18. **`docs/releases/0.3.0.md:139-141`, Compatibility.** Before: "A `clearAll` (logout) while credentials are invalid makes them valid again and forgets the refusal, so a tab opened after it is not sent the earlier session's refused context." After: "A `clearAll` while credentials are invalid makes them valid again and forgets the refusal, so a tab opened after it is not sent the earlier session's refused context. The next fetch carries the context still in place, so a logout replaces it with `updateAuth` before its `clearAll` ([Sensitive data and logout](…/guides/persistence#sensitive-data-and-logout))."
+
+P19. **`docs/decisions/N142-auth-on-join.md:13`, rejected alternatives.** Before: none. After, appended: "Also rejected (security lane 2, DC2.1): `clearAll` also replaces the context and advances the auth generation. It changes a public call for every app that clears without logging out, and the valid-auth case it would close predates this step; a later step weighs it (director's decision, 2026-11-28). A logout instead replaces the context with `updateAuth` before its `clearAll`, as the guides show."
+
+P20. **`docs/INDEX.md`.** Before: 246.9 KB (`docs/decisions/`). After: 247.3 KB.
+
 Not changed: the §8 row for N142 (a one-line summary that stays true), §2.5's "opening a tab never restores auth" (still true), and `site/concepts/events.md` (the payload is unchanged).
 
 ### Observation for the director (not a deviation)
@@ -368,3 +388,18 @@ As the decision's Con says, the next fetch after a `clearAll` carries the contex
 - `bunx vitest run packages/tscache/test/orchestrator.test.ts packages/tscache/test/deploy-skew-rpc.test.ts`: 2 files, 109 tests passed (A, A2, B, C and E failed before the change; D passed).
 - `bunx tsc --noEmit -p packages/tscache` and `bun run knip`: clean. `bun run docs:check`: clean.
 - `~/code/tscache-reports/bin/heavy-run.sh "142 part2 ci" bun run ci` on `ba7d7dd5`: exit 1, at the size gate only. Every stage before it passed (Vitest 193 files, 3927 tests; Playwright 231 passed; tsc, build, Biome, Knip, Fallow and its health floor, the pack, integration and docs checks). `scripts/size.ts` failed on `worker` alone: 21.52 kB brotli against its 21.31 kB budget (part 1 measured 21.47 kB; this part adds about 0.05 kB). `budgets.json` is unchanged; step 160 raises the budget. The bench smoke stages after the size gate did not run.
+
+## Security lane (Claude), not the gate
+
+- run 2, head 6c66292a: P0 0, P1 0, P2 1
+- S2.1 P2: fixed in 310c236c
+- DC2.1: decided by the director, option A; the library change is deferred to a later step (Decision concerns)
+
+Verification of the S2.1 fix (light work only; documentation and a snippet):
+
+- `bun run docs:check`: clean (249 anchors in 42 pages resolve; 12 diagrams parse).
+- `bun run build`, then `bun run docs:run`: exit 0, `persistence.ts` among the snippets passing.
+- `bun run check:integrations`: clean.
+- `bunx biome check` on the changed files and `git diff --check`: clean.
+- `bunx tsc --noEmit -p packages/tscache`: clean.
+- `bun run ci` was not run: nothing under `packages/` changed.
