@@ -37,7 +37,9 @@ sequenceDiagram
    fetch started under the current auth generation, auth becomes invalid; a refusal of a fetch started
    before the last `updateAuth` is ignored, since it says nothing about the newer credentials.
 2. **The broadcast.** On the flip to invalid, and only then, the server sends `authInvalid` to every
-   ready port, with the error and the context the refused fetch carried. In the shared hosting that is
+   ready port, with the error and the context the refused fetch carried. A tab that connects while auth
+   is invalid is sent the same event once, right after its `init-ok`, so every tab hears each flip once,
+   whenever it joined. In the shared hosting that is
    every connected tab; a dedicated worker or an in-process engine has one client, so only that tab
    hears it.
 3. **Reads do not wait.** Reads still waiting on fetches are released at the flip: their outstanding

@@ -20,7 +20,7 @@ import type {
   Miss,
   Range,
 } from "../types";
-import { AuthState } from "./auth";
+import { type AuthRefusal, AuthState } from "./auth";
 
 /** How a fetch ended, as every get awaiting it sees it (§4.9). */
 type Outcome =
@@ -337,11 +337,16 @@ export class Orchestrator {
     // purpose: the generation must advance for any credential that may be
     // new, so a late 401 under the old one is ignored (step 11, R4-2). The
     // join's update then skips material already refused (#update, step 133).
+    // A join never restores auth (#106 C, step 142); a join that takes no
+    // update waits for the updates queued before it, so the server decides
+    // what the tab is told after them.
     if (
       config.context !== undefined &&
       !Object.is(config.context, this.#context)
     ) {
       await this.#update(config.context, true);
+    } else {
+      await this.#authUpdate;
     }
   }
 
@@ -393,7 +398,9 @@ export class Orchestrator {
    * that landed first stays in place (step 133). The rule is checked when
    * the update's turn comes, so the hook never hears material refused by
    * then, and again after the hook, since a refusal may land while it runs.
-   * A client's updateAuth is always applied.
+   * A client's updateAuth is always applied. Only a client's update
+   * restores auth; a join's switches the context and the generation and
+   * leaves the state as it was.
    */
   #update(context: unknown, joining: boolean): Promise<void> {
     // Pure pull-model worker: nothing to deliver to, nothing to remember
@@ -417,7 +424,7 @@ export class Orchestrator {
       if (refused()) return;
       this.#context = context;
       this.#authGeneration++;
-      this.#auth.restore();
+      if (!joining) this.#auth.restore();
     };
     const next = this.#authUpdate.then(apply, apply);
     this.#authUpdate = next.catch(() => {});
@@ -529,6 +536,14 @@ export class Orchestrator {
   /** Gets currently subscribed to auth invalidation (diagnostics and tests). */
   get authWaiters(): number {
     return this.#auth.waiterCount;
+  }
+
+  /**
+   * The authInvalid payload while auth is invalid, undefined while it is
+   * valid: what the server sends a connection that becomes ready (step 142).
+   */
+  get authRefusal(): AuthRefusal | undefined {
+    return this.#auth.refusal;
   }
 
   /**

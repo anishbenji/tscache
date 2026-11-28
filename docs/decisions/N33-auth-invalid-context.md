@@ -5,3 +5,5 @@ Row N33 of the decision table in `docs/architecture.md` §8, whose introduction 
 ## Resolution
 
 **The refused fetch's `context`.** Port order says which event came first, not which credential was refused, so the refresh snippet had to guess (step ⑫ R1-1, R2-1, A1-1). With the context in the payload, the snippet refreshes exactly when the shared access token is the refused one and adopts the current tokens otherwise. It needs no seed token and never rotates more than once. The context reaches every tab of the origin, which supplied it. The change is additive, so `PROTOCOL_VERSION` stays 1. Not taken: an auth generation number (the snippet would have to map generations to tokens). User-confirmed 2026-10-11
+
+_Note (2026-11-28, step 142):_ since step 142 (N142) the same payload is also sent once to a tab that joins while auth is invalid; its `context` is still the refused fetch's.

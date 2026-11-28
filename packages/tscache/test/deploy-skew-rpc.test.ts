@@ -15,6 +15,7 @@ import {
   type MessagePortLike,
   PROTOCOL_VERSION,
   type WireError,
+  WORKER_FEATURES,
 } from "../src/rpc/protocol";
 import { RpcServer } from "../src/rpc/server";
 import type { CacheConfig, MemoryStats } from "../src/types";
@@ -345,6 +346,62 @@ describe("15: the superseded event (N129, N132)", () => {
     await connect(c.server, moduleA);
     await barrier(a1.client);
     expect(a1.events).toEqual(expected);
+  });
+
+  it("C6: a late join hears superseded before its authInvalid replay (step 142)", async () => {
+    const module = `data:text/javascript,${encodeURIComponent(`
+      export default {
+        async fetch() {
+          const error = new Error("401");
+          error.code = "tscache:auth-invalid";
+          throw error;
+        },
+      };
+    `)}`;
+    const server = new RpcServer(
+      new Engine(),
+      LIB_VERSION,
+      undefined,
+      undefined,
+      {
+        features: WORKER_FEATURES,
+      },
+    );
+    const join = async (context: string) => {
+      const channel = new MessageChannel();
+      server.attach(channel.port1 as MessagePortLike);
+      const client = await PortClient.connect(
+        channel.port2 as MessagePortLike,
+        {
+          fetcher: { module, context },
+        },
+      );
+      open.push(client);
+      return client;
+    };
+    const a = await join("old");
+    await a.request("cache", plain);
+    expect(
+      await a.request("get", {
+        cacheId: plain.id,
+        range: { start: 0, end: 0 },
+      }),
+    ).toMatchObject({
+      misses: [{ range: { start: 0, end: 0 }, reason: "auth-pending" }],
+    });
+    server.supersede({ lib: "9.9.9" });
+
+    const c = await join("old");
+    await barrier(c);
+    expect(c.takeKept(() => {})).toEqual([
+      supersededEvt("9.9.9"),
+      {
+        t: "evt",
+        scope: "client",
+        event: "authInvalid",
+        payload: { error: { name: "Error", message: "401" }, context: "old" },
+      },
+    ]);
   });
 
   it("sets client.superseded before its listeners run, once, and prints one note in development", async () => {

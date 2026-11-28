@@ -19,6 +19,7 @@ import {
 } from "../engine/engine";
 import { ProtocolMismatchError, show, TscacheError } from "../errors";
 import { toMs } from "../grid";
+import { authInvalidEvt } from "../orchestrator/auth";
 import { Orchestrator } from "../orchestrator/orchestrator";
 import type {
   CacheConfig,
@@ -439,7 +440,10 @@ export class RpcServer {
 
   /**
    * What follows an init-ok (step 135): a connection that joins a
-   * superseded worker is told right away, and the server's first init is
+   * superseded worker is told right away, and one that joins while auth is
+   * invalid is sent the last refusal's authInvalid after it (step 142). Both
+   * run in the step that makes the connection ready, so it hears each flip
+   * once: from the broadcast or from this replay. The server's first init is
    * reported to its entry, with the fetcher module installed by then, if
    * any. A module installed later is reported by `#installed`.
    */
@@ -447,6 +451,8 @@ export class RpcServer {
     if (this.#superseded !== undefined) {
       this.#send(connection, this.#supersededEvt(this.#superseded));
     }
+    const refusal = this.#orchestrator.authRefusal;
+    if (refusal !== undefined) this.#send(connection, authInvalidEvt(refusal));
     const onFirstInit = this.#onFirstInit;
     if (onFirstInit === undefined) return;
     this.#onFirstInit = undefined;

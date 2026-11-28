@@ -27,7 +27,7 @@ import { deferred } from "./persist-memory-store";
 const workerUrl = "/dist/worker.js";
 const plain: CacheConfig = { id: "plain", interval: 1, fields: { v: "f64" } };
 const payload = { lib: "9.9.9" };
-const open: TscacheClient[] = [];
+const open: { dispose(): unknown }[] = [];
 
 afterEach(async () => {
   vi.useRealTimers();
@@ -520,6 +520,30 @@ const listingServer = (engine = new Engine()) =>
     features: WORKER_FEATURES,
   });
 
+/** Refuses the other tab's fetch before the joining tab begins (step 142). */
+async function refuseBeforeJoin(server: RpcServer): Promise<void> {
+  const channel = new MessageChannel();
+  server.attach(channel.port1 as MessagePortLike);
+  const other = await PortClient.connect(channel.port2 as MessagePortLike, {
+    fetcher: { module: refusingModule, context: "old" },
+  });
+  open.push(other);
+  await other.request("cache", plain);
+  expect(
+    await other.request("get", {
+      cacheId: plain.id,
+      range: { start: 0, end: 3 },
+    }),
+  ).toMatchObject({
+    misses: [{ range: { start: 0, end: 3 }, reason: "auth-pending" }],
+  });
+}
+
+const startupRefusal = {
+  error: { name: "Error", message: "401" },
+  context: "old",
+};
+
 /** Every event name of `startupEvents`, heard in order, with its payload. */
 function listenAll(client: TscacheClient) {
   const heard: [string, unknown][] = [];
@@ -619,6 +643,39 @@ describe("gate round 6: every event before the client takes over (R6-1, R6-2)", 
       expect(heard).toHaveLength(1);
     });
 
+    it(`C7a: ${variant}, a refusal before the join reaches the startup listener once`, async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const server = listingServer();
+      await refuseBeforeJoin(server);
+      const { first } = installSharedWorker(server, { hold });
+      const creating = createClient({
+        workerUrl,
+        fetcher: { module: refusingModule, context: "old" },
+        ...(budget === undefined ? {} : { memoryBudget: budget }),
+      });
+      const tapped = await first;
+      await tapped.arrived;
+      tapped.release();
+      const client = await creating;
+      open.push(client);
+      const heard: ClientEvents["authInvalid"][] = [];
+      client.on("authInvalid", (event) => heard.push(event));
+
+      // The port delivers startup events before answering cache, even while
+      // the startup timer is held.
+      const handle = await client.cache(plain);
+      expect(heard).toEqual([startupRefusal]);
+      expect(tapped.sent.slice(0, 4)).toEqual([
+        "hello",
+        "init-ok",
+        "evt:authInvalid",
+        `res:${hold}`,
+      ]);
+      const read = await handle.get({ start: 0, end: 3 });
+      expect(read.misses.map(({ reason }) => reason)).toEqual(["auth-pending"]);
+      expect(heard).toHaveLength(1);
+    });
+
     it(`${variant}, kept events are never delivered once the client has ended`, async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const server = listingServer();
@@ -640,6 +697,33 @@ describe("gate round 6: every event before the client takes over (R6-1, R6-2)", 
       expect(heard).toEqual([]);
     });
   }
+
+  it("C7b: without a startup round trip, the joining tab hears the refusal live once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const server = new RpcServer(new Engine(), LIB_VERSION);
+    await refuseBeforeJoin(server);
+    const { first } = installSharedWorker(server);
+    const client = await createClient({
+      workerUrl,
+      fetcher: { module: refusingModule, context: "old" },
+    });
+    open.push(client);
+    const heard: ClientEvents["authInvalid"][] = [];
+    client.on("authInvalid", (event) => heard.push(event));
+    const tapped = await first;
+
+    const handle = await client.cache(plain);
+    expect(heard).toEqual([startupRefusal]);
+    expect(tapped.sent.slice(0, 4)).toEqual([
+      "hello",
+      "init-ok",
+      "evt:authInvalid",
+      "res:cache",
+    ]);
+    const read = await handle.get({ start: 0, end: 3 });
+    expect(read.misses.map(({ reason }) => reason)).toEqual(["auth-pending"]);
+    expect(heard).toHaveLength(1);
+  });
 
   it("a budgetless join is acknowledged by unsubscribe and never calls engine.memoryStats", async () => {
     const engine = new Engine();
