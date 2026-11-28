@@ -504,14 +504,15 @@ export interface ClientEvents {
   };
   /**
    * Persistence of this cache stopped (N47): the cache goes on in memory,
-   * and nothing more is written for it while its worker lives. A failure
+   * and no data is written for it again while its worker lives. A failure
    * never rejects a call; this event reports it. A stop while `cache()`
    * loads is emitted before the handle exists, so subscribe with
    * `client.on` to hear it.
    *
    * `'superseded'` (N131) is not a failure: a worker of a newer generation
    * of the application runs in the origin and owns the stored records now.
-   * Nothing was deleted, and a reload joins that worker.
+   * The stop deletes nothing; the cache's later removals still delete the
+   * stored pages they withdraw, and a reload joins that worker.
    */
   persistStopped: {
     cacheId: string;

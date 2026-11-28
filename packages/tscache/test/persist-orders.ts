@@ -723,59 +723,49 @@ function checkSupersede(
         w.end?.ok === true &&
         w.end.seq < (answer?.seq ?? Infinity),
     );
+    // Step 150 correction (decisions-resolved.md, "step 150 pre-review 1",
+    // ifExists): an opening with `ifExists` after the removal that found no
+    // database leaves nothing on disk to delete, so the removal is durable.
+    const nothingStored = run.ops.some(
+      (o) =>
+        o.kind === "opener" &&
+        o.ifExists &&
+        o.outcome === "absent" &&
+        o.start.seq > made.seq &&
+        o.end !== undefined &&
+        o.end.seq < (answer?.seq ?? Infinity),
+    );
+    const durable = deleted || nothingStored;
     const rule = carried ? "step 150 (o3)" : "step 150 (o2)";
     const detail = `removal ${removal.cacheId} at ${made.step}`;
+    // decisions-resolved.md, "step 150 pre-review 1, revisiting (o2)/(o3)":
+    // revised choice B gives each removal its own deadline, including when
+    // a clearAll takes over its deletion.
+    const deadline = made.time + TIMEOUT_MS;
     if (clear !== undefined) {
       if (
         answer !== undefined &&
-        !deleted &&
+        !durable &&
+        answer.time < deadline &&
         answer.step < (clear.end?.step ?? Infinity)
       )
         run.fail(
           `${rule}: removal answered before its clearAll settled`,
           detail,
         );
+      const latest = Math.min(deadline, clear.end?.time ?? Infinity);
       if (
+        (answer?.time ?? (final ? Infinity : now.time)) > latest ||
         (clear.end !== undefined &&
           answer === undefined &&
-          (final || now.step > clear.end.step)) ||
-        (answer !== undefined &&
-          clear.end !== undefined &&
-          answer.time > clear.end.time)
+          (final || now.step > clear.end.step))
       )
-        run.fail(`${rule}: removal waited past its clearAll`, detail);
+        run.fail(
+          `${rule}: removal waited past its clearAll or deadline`,
+          detail,
+        );
       continue;
     }
-    // Step 150 correction (decisions-resolved.md, "step 150 bound-5 (o2)/(o3)",
-    // option A): a removal joins the cache's one queued or retrying deletion
-    // job, which keeps its deadline (§4.10.6 The writer, N61: one job per
-    // cache, a retry coalesced into it keeping the failed job's deadline). So
-    // the deadline runs from the earliest removal that job holds: one of this
-    // cache made no later and still waiting when this one was made, unless a
-    // deletion already started then settled it (a separate, in-flight job).
-    // The store log cannot show whether that removal's attempt was running
-    // at this one (then this one has a job and deadline of its own), so this
-    // earliest deadline bounds the job's from below: it applies to an answer
-    // before the deadline, and the removal's own deadline to waiting past it.
-    const held = removals.filter(
-      (r) =>
-        r.cacheId === removal.cacheId &&
-        r.removed !== undefined &&
-        r.removed.seq <= made.seq &&
-        (r.end?.seq ?? Infinity) > made.seq &&
-        !writes.some(
-          (w) =>
-            coversRemoval(w, r) &&
-            w.start.seq > (r.removed?.seq ?? Infinity) &&
-            w.start.seq < made.seq &&
-            w.end?.ok === true &&
-            w.end.seq <= (r.end?.seq ?? Infinity),
-        ),
-    );
-    const deadline = made.time + TIMEOUT_MS;
-    const jobDeadline =
-      Math.min(made.time, ...held.map((r) => r.removed?.time ?? Infinity)) +
-      TIMEOUT_MS;
     // Step 150 correction (reviews/step-150/test-claims-check.md, claim 3): a
     // clearAll called after the removal also takes its deletion over
     // (§4.10.1, §4.10.6 (j)), when it settled no later than the answer.
@@ -789,12 +779,7 @@ function checkSupersede(
           c.end !== undefined &&
           c.end.step <= answer.step,
       );
-    if (
-      answer !== undefined &&
-      !deleted &&
-      !tookOver &&
-      answer.time < jobDeadline
-    )
+    if (answer !== undefined && !durable && !tookOver && answer.time < deadline)
       run.fail(
         `${rule}: removal answered without a successful deletion before its deadline`,
         detail,
@@ -1675,7 +1660,11 @@ export function orderTests(
       // and 68). 30 s is twice that worst case; it still catches a hang.
       // The 30 s comes from vitest.config.ts (orderTimeout); the mutation
       // run's configuration replaces it with its own 60 s. Only bound 3
-      // gets it; a lower bound keeps the configured default.
+      // gets it; a lower bound keeps the configured default. The two
+      // supersede files (step 150, docs/reviews/step-150.md, Timeouts): slowest
+      // 1.5 s alone and 3.6 s in a full suite at load 4 at bound 3, and 334 s
+      // at bound 5 (hosted "starting with clearAll", four order files side by
+      // side under the heavy-job lock), under the 900 s above.
       BOUND > 3 ? 900_000 : BOUND === 3 ? orderTimeout : undefined,
     );
   });

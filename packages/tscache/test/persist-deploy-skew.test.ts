@@ -12,6 +12,7 @@ import {
   all,
   batch,
   config,
+  deletionLayout,
   fixture,
   recordsOf,
   tracked,
@@ -113,6 +114,8 @@ describe("per-cache deletions on a superseded hosting", () => {
             putPages: [],
             putCache: undefined,
             strict: true,
+            // Step 150 S1.1: every superseded deletion names its page layout.
+            deleteAllOnConfigMismatch: deletionLayout(),
           },
         },
       ]);

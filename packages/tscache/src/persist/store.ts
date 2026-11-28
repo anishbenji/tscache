@@ -5,7 +5,7 @@
  * adapter (`idb-store.ts`) is held to the same contract.
  */
 
-import type { CacheRecord, PageRecord } from "./records";
+import type { CacheRecord, PageRecord, RecordLayout } from "./records";
 
 /** Inclusive range of page indices; ±Infinity allowed. */
 export interface PageRange {
@@ -33,6 +33,14 @@ export interface WritePlan {
   putCache: CacheRecord | null | undefined;
   /** Strict durability: set when the plan carries a removal (N49, N58). */
   strict: boolean;
+  /**
+   * A superseded worker's deletion (§4.10.6, N57 amendment of 2026-11-28):
+   * the layout its pages are numbered by. When the cache record the write's
+   * own transaction finds has another format or structural config (N20),
+   * every page of the cache goes instead of `deletePages`; the cache record
+   * stays. Set only with `putPages` empty and `putCache` undefined.
+   */
+  deleteAllOnConfigMismatch?: RecordLayout;
 }
 
 export interface PersistStore {

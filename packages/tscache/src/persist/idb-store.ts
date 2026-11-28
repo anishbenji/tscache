@@ -93,6 +93,29 @@ function walkPages(
   };
 }
 
+/** Deep equality of stored config values; key order is irrelevant. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (
+    typeof a !== "object" ||
+    a === null ||
+    typeof b !== "object" ||
+    b === null
+  )
+    return a === b;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      (key) =>
+        Object.hasOwn(b, key) &&
+        sameValue(
+          (a as Record<string, unknown>)[key],
+          (b as Record<string, unknown>)[key],
+        ),
+    )
+  );
+}
+
 /**
  * A transaction's outcome: its own error, or the one that made us abort it.
  * A failed request is left uncanceled, so IndexedDB aborts the transaction
@@ -164,15 +187,33 @@ class IdbStore implements PersistStore {
       await outcome;
       return;
     }
-    walkPages(
-      pages,
-      cacheId,
-      merged(plan.deletePages),
-      (cursor) => {
-        if (!put.has((cursor.key as [string, number])[1])) cursor.delete();
-      },
-      () => {},
-    );
+    const remove = (ranges: readonly PageRange[]): void =>
+      walkPages(
+        pages,
+        cacheId,
+        merged(ranges),
+        (cursor) => {
+          if (!put.has((cursor.key as [string, number])[1])) cursor.delete();
+        },
+        () => {},
+      );
+    const layout = plan.deleteAllOnConfigMismatch;
+    if (layout === undefined) remove(plan.deletePages);
+    else {
+      // The layout is read in this transaction, so no newer write can come
+      // between the read and the deletion (N57 amendment of 2026-11-28).
+      const stored = caches.get(cacheId);
+      stored.onsuccess = () => {
+        const record = stored.result as CacheRecord | undefined;
+        remove(
+          record === undefined ||
+            (record.format === layout.format &&
+              sameValue(record.config, layout.config))
+            ? plan.deletePages
+            : EVERY_PAGE,
+        );
+      };
+    }
     await outcome;
   }
 

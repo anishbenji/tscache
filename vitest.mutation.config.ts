@@ -25,7 +25,10 @@ export default defineConfig({
     // call sites (step 154: the event-order harness's bound-3 tests in
     // packages/tscache/test/persister-event-orders.test.ts and
     // packages/tscache/test/persist-hosted-event-orders.test.ts, set in
-    // packages/tscache/test/persist-orders.ts, and the O(log n) test in
+    // packages/tscache/test/persist-orders.ts, which also serves
+    // packages/tscache/test/persister-supersede-orders.test.ts and
+    // packages/tscache/test/persist-hosted-supersede-orders.test.ts since
+    // step 150, and the O(log n) test in
     // packages/tscache/test/cache-reader-ranges.test.ts) read
     // tscacheTestTimeout with `inject`, provided as 30 s by the root
     // configuration, which this file replaces with the same 60 s. The

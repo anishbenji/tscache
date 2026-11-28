@@ -21,7 +21,7 @@ import { restore } from "../engine/restore";
 import type { SlotRange } from "../grid";
 import type { ClientEvents } from "../types";
 import { type Failure, failureOf } from "./failure";
-import { cacheRecordOf, pageRecordsOf } from "./records";
+import { cacheRecordOf, layoutOf, pageRecordsOf } from "./records";
 import type { PageRange, PersistStore, StoredCache, WritePlan } from "./store";
 
 export interface PersisterOptions {
@@ -85,6 +85,12 @@ interface Tracked {
   /** `remove` and `clear` changes recorded, and how many of them are durable (N58). */
   removals: number;
   durable: number;
+  /**
+   * Each removal not yet known durable: its number and its own deadline,
+   * `timeoutMs` after it was made. Read only after `supersede()`, where each
+   * removal answers by its own deadline (step 150, revised B).
+   */
+  deadlines: { n: number; at: number }[];
   /** durable() calls, each waiting for the count it saw. */
   waiters: { count: number; resolve: () => void }[];
   /** At most one queued and one running flush job (§4.10.6, Scheduling). */
@@ -135,8 +141,6 @@ interface Job {
   final: boolean;
   /** What the running flush attempt took from its cache. */
   taken: Taken | undefined;
-  /** A deletion: the removals it carries from before the current step. */
-  before: number;
 }
 
 /** Adds `range` to merged, ascending page ranges; adjacent ranges join. */
@@ -318,8 +322,8 @@ export class Persister {
   /**
    * Resolves once every removal recorded for the cache so far is durable, or
    * once its persistence has stopped and its cleanup has settled (N58);
-   * after `supersede()`, a stopped cache's removals wait for their deletion
-   * (§4.10.6, Superseding).
+   * after `supersede()`, a stopped cache's removals wait for their deletion,
+   * each up to its own deadline (§4.10.6, Superseding).
    */
   durable(cacheId: string): Promise<void> {
     const cache = this.#tracked.get(cacheId);
@@ -381,12 +385,13 @@ export class Persister {
     }
   }
 
-  /** A superseded cache's queued deletion: removals from before this step keep their deadline. */
+  /**
+   * The clear takes a superseded cache's deletion over: each removal not yet
+   * durable answers when the clear settles or at its own deadline (revised
+   * B). One made in this step has a deadline no earlier than the clear's.
+   */
   #absorbDeletion(cache: Tracked): void {
-    const queued = cache.queued;
-    if (queued === undefined) return;
-    const removals = this.#notYet.has(queued) ? queued.before : cache.removals;
-    this.#holdBy(cache, removals, this.#deadlineOf(queued));
+    this.#holdBy(cache, cache.removals);
   }
 
   /**
@@ -449,13 +454,20 @@ export class Persister {
     const waiters = cache.waiters.splice(0);
     this.#stop(cache, "superseded", undefined, false);
     cache.waiters.unshift(...waiters);
-    // The clear pending now deletes them and settles their waiters.
-    if (this.#barrier !== undefined) return;
+    // The clear pending now deletes them and settles their waiters, or
+    // each one's own deadline does (revised B).
+    if (this.#barrier !== undefined) {
+      this.#holdBy(cache, cache.removals);
+      this.#arm();
+      return;
+    }
     for (const range of pages) cache.pages = addRange(cache.pages, range);
     cache.rewrite ||= rewrite;
     // Its removals count as made now: a clearAll in this step owns them.
-    const job = this.#requestDeletion(cache, cache.durable);
-    job.deadline = Math.min(job.deadline, deadline);
+    // Each keeps its own deadline (revised B); the jobs' is the fallback.
+    const job = this.#requestDeletion(cache);
+    const own = cache.deadlines.find((d) => d.n > cache.durable);
+    job.deadline = Math.min(job.deadline, own?.at ?? deadline);
   }
 
   /** The dirty pages with those the running attempt took, and the earliest deadline. */
@@ -522,6 +534,7 @@ export class Persister {
       first: undefined,
       last: undefined,
       removals: 0,
+      deadlines: [],
       durable: 0,
       waiters: [],
       queued: undefined,
@@ -546,7 +559,7 @@ export class Persister {
     if (REWRITES.has(kind)) cache.rewrite = true;
     if (kind === "watermark") cache.meta = true;
     if (REMOVALS.has(kind)) {
-      cache.removals++;
+      this.#count(cache);
       this.#request(cache, this.#now());
     } else {
       this.#quiet(cache);
@@ -606,32 +619,47 @@ export class Persister {
    * records and makes it durable.
    */
   #supersededRemoval(cache: Tracked, change: CacheChange): void {
-    cache.removals++;
+    this.#count(cache);
     if (this.#barrier !== undefined) return;
     if ("slots" in change) this.#mark(cache, change.slots);
     else cache.rewrite = true;
-    this.#requestDeletion(cache, cache.removals - 1);
+    this.#requestDeletion(cache);
   }
 
-  /**
-   * A superseded cache's deletion, due now; it starts after this step.
-   * `before`: the removals it carries that were made before this step.
-   */
-  #requestDeletion(cache: Tracked, before: number): Job {
+  /** A superseded cache's deletion, due now; it starts after this step. */
+  #requestDeletion(cache: Tracked): Job {
     this.#request(cache, this.#now());
     const job = cache.queued as Job;
     if (!this.#notYet.has(job)) {
-      job.before = before;
       this.#notYet.add(job);
       queueMicrotask(() => this.#notYet.delete(job));
     }
     return job;
   }
 
-  /** The pending clear answers these removals, or their deadline does. */
-  #holdBy(cache: Tracked, removals: number, deadline: number): void {
-    if (removals > cache.durable) {
-      this.#absorbed.push({ cache, removals, deadline });
+  /** Counts a removal of a running or superseded cache, with its own deadline. */
+  #count(cache: Tracked): void {
+    cache.removals++;
+    cache.deadlines.push({
+      n: cache.removals,
+      at: this.#now() + this.#timeoutMs,
+    });
+  }
+
+  /** The first removal not yet durable whose own deadline is after `now`. */
+  #waiting(cache: Tracked, now: number): { n: number; at: number } | undefined {
+    return cache.deadlines.find((d) => d.n > cache.durable && d.at > now);
+  }
+
+  /**
+   * The pending clear answers the cache's removals up to `removals`, or
+   * each one's own deadline does (revised B).
+   */
+  #holdBy(cache: Tracked, removals: number): void {
+    for (const { n, at } of cache.deadlines) {
+      if (n > cache.durable && n <= removals) {
+        this.#absorbed.push({ cache, removals: n, deadline: at });
+      }
     }
   }
 
@@ -734,7 +762,6 @@ export class Persister {
       error: undefined,
       final: false,
       taken: undefined,
-      before: 0,
     };
   }
 
@@ -850,6 +877,9 @@ export class Persister {
   ): void {
     if (cache.status === "stopped") return;
     cache.status = "stopped";
+    // A stopped cache's removals wait for its cleanup instead, unless the
+    // worker is superseded.
+    if (!this.#superseded) cache.deadlines = [];
     clearTimeout(cache.loadTimer);
     cache.loadTimer = undefined;
     this.#drop(cache);
@@ -1067,6 +1097,7 @@ export class Persister {
 
   /** Resolves the cache's durable() calls its durable count now covers. */
   #release(cache: Tracked): void {
+    cache.deadlines = cache.deadlines.filter((d) => d.n > cache.durable);
     cache.waiters = cache.waiters.filter((waiter) => {
       if (waiter.count > cache.durable) return true;
       waiter.resolve();
@@ -1212,24 +1243,40 @@ export class Persister {
     if (cache.running === job) cache.running = undefined;
     this.#settle(job);
     if (job.kind === "cleanup") this.#cleaned(cache);
-    else if (cache.status === "stopped") this.#missed(cache, taken, job.final);
+    else if (cache.status === "stopped") this.#missed(cache, job, taken);
     // The attempt running at a clearAll() ends without a stop.
     else if (!job.final) this.#stop(cache, reason, job.error);
   }
 
   /**
-   * A superseded cache's deletion missed its deadline (D4): its calls
-   * answer, and the pages it took stay marked for the next removal's
-   * deletion, unless a clearAll holds them (`final`). Nothing stops: the
-   * cache has stopped already.
+   * A superseded cache's deletion missed its deadline (D4, revised B): the
+   * removals whose own deadline has passed answer, and the pages it took
+   * stay marked. The removals still inside their own deadline are requested
+   * again as a deletion, under the earliest of those deadlines; when a
+   * clearAll holds the attempt (`final`), the clear settles them instead,
+   * or their deadlines do. Nothing stops: the cache has stopped already.
    */
-  #missed(cache: Tracked, taken: Taken | undefined, final: boolean): void {
-    cache.durable = Math.max(cache.durable, taken?.removals ?? cache.removals);
-    if (!final) {
-      for (const range of taken?.pages ?? []) {
-        cache.pages = addRange(cache.pages, range);
-      }
-      cache.rewrite ||= taken?.rewrite === true;
+  #missed(cache: Tracked, job: Job, taken: Taken | undefined): void {
+    const now = this.#now();
+    if (job.final) {
+      this.#holdBy(cache, taken?.removals ?? cache.removals);
+      this.#overdue(now);
+      return;
+    }
+    for (const range of taken?.pages ?? []) {
+      cache.pages = addRange(cache.pages, range);
+    }
+    cache.rewrite ||= taken?.rewrite === true;
+    const next = this.#waiting(cache, now);
+    cache.durable = Math.max(
+      cache.durable,
+      next === undefined ? cache.removals : next.n - 1,
+    );
+    if (next !== undefined) {
+      // The retry the job had scheduled keeps its time.
+      this.#request(cache, Math.max(now, job.due));
+      const retry = cache.queued as Job;
+      retry.deadline = Math.min(retry.deadline, next.at);
     }
     this.#release(cache);
   }
@@ -1264,22 +1311,29 @@ export class Persister {
       this.#rejected(job, cache, taken, error);
       return;
     }
-    const store = await this.#ensureStore();
-    if (this.#current !== job) return;
-    if (store === undefined) {
-      // Only a superseded cache's deletion is still current (its stop came
-      // first); it is retried, so it does not hold the writer (N61).
-      this.#rejected(job, cache, taken, undefined);
-      return;
-    }
+    let store: PersistStore | undefined;
     try {
-      await store.write(cache.id, plan);
+      // A superseded deletion opens only a database that exists: without
+      // one there is nothing to delete (§4.10.6). A failed opening is
+      // retried, so it does not hold the writer (N61).
+      store = this.#superseded
+        ? await this.#storeFor(true)
+        : await this.#ensureStore();
     } catch (error) {
       if (this.#current === job) this.#rejected(job, cache, taken, error);
       return;
     }
-    // Abandoned at its deadline: the result is ignored.
     if (this.#current !== job) return;
+    if (store !== undefined) {
+      try {
+        await store.write(cache.id, plan);
+      } catch (error) {
+        if (this.#current === job) this.#rejected(job, cache, taken, error);
+        return;
+      }
+      // Abandoned at its deadline: the result is ignored.
+      if (this.#current !== job) return;
+    }
     cache.durable = Math.max(cache.durable, taken.removals);
     this.#release(cache);
     this.#finish(job);
@@ -1301,16 +1355,22 @@ export class Persister {
     return taken;
   }
 
-  /** The plan from memory alone: a flush never reads the disk (§4.10.6). */
+  /**
+   * The plan from memory alone: a flush never reads the disk (§4.10.6). A
+   * superseded deletion's layout check reads the cache record inside the
+   * store's own transaction, and chooses only what it deletes (N57).
+   */
   #plan(cache: Tracked, taken: Taken): WritePlan {
     const within = taken.rewrite ? undefined : taken.pages;
     if (this.#superseded) {
       // A deletion only: no data, and the cache record stays (step 150).
+      // The store deletes every page when the record names another layout.
       return {
         deletePages: within ?? [{ ...EVERY_PAGE }],
         putPages: [],
         putCache: undefined,
         strict: true,
+        deleteAllOnConfigMismatch: layoutOf(cache.state),
       };
     }
     return {
@@ -1330,9 +1390,7 @@ export class Persister {
     if (job.final) {
       // The clear holds this state now; no retry, no stop. A superseded
       // cache's removals still answer by their deadline.
-      if (cache.status === "stopped") {
-        this.#holdBy(cache, taken.removals, job.deadline);
-      }
+      if (cache.status === "stopped") this.#holdBy(cache, taken.removals);
       this.#finish(job);
       return;
     }
@@ -1463,8 +1521,10 @@ export class Persister {
 /**
  * Runs an op that names a cache (§4.10.8): when the op, or another
  * meanwhile, recorded a removal, it answers, success or failure, only once
- * that removal is durable or the cache's persistence stopped (N58). The
- * hosting calls it for every op of the RPC server that names a cache.
+ * `durable()` resolves for it: the removal is durable, or the cache's
+ * persistence stopped and its cleanup settled, or, after `supersede()`, its
+ * deletion landed or its own deadline passed (N58). The hosting calls it
+ * for every op of the RPC server that names a cache.
  */
 export function durably(
   persister: Persister,

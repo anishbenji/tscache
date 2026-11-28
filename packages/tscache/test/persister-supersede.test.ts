@@ -17,6 +17,7 @@ import {
   allPages,
   batch,
   config,
+  deletionLayout,
   fixture,
   recordsOf,
   tracked,
@@ -61,6 +62,8 @@ describe("M5 §6: Persister supersedes", () => {
           putPages: [],
           putCache: undefined,
           strict: true,
+          // Step 150 S1.1: every superseded deletion names its page layout.
+          deleteAllOnConfigMismatch: deletionLayout(),
         },
       },
     ]);
@@ -132,6 +135,8 @@ describe("M5 §6: Persister supersedes", () => {
           putPages: [],
           putCache: undefined,
           strict: true,
+          // Step 150 S1.1: every superseded deletion names its page layout.
+          deleteAllOnConfigMismatch: deletionLayout(),
         },
       },
     ]);
@@ -216,6 +221,8 @@ describe("M5 §6: Persister supersedes", () => {
               putPages: [],
               putCache: undefined,
               strict: true,
+              // Step 150 S1.1: every superseded deletion names its page layout.
+              deleteAllOnConfigMismatch: deletionLayout(),
             },
           },
         ],

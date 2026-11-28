@@ -18,7 +18,9 @@ import {
   allPages,
   batch,
   config,
+  deletionLayout,
   fixture,
+  requireCache,
   tracked,
 } from "./persist-test-helpers";
 
@@ -54,6 +56,8 @@ function deletion(deletePages: PageRange[], settled: boolean) {
       putPages: [],
       putCache: undefined,
       strict: true,
+      // Step 150 S1.1: every superseded deletion names its page layout.
+      deleteAllOnConfigMismatch: deletionLayout(),
     },
   };
 }
@@ -349,6 +353,9 @@ it("C11: durable waits for the deletion after supersede", async () => {
   h.engine.invalidate(id, span(5));
   const durable = tracked(h.persister.durable(id));
   await tick();
+  const flushed = tracked(h.persister.flush(id));
+  await tick();
+  expect(flushed.done).toBe(true);
   expect(durable.done).toBe(false);
   expect(writes(h.store)).toStrictEqual([deletion(page1, false)]);
   gate.release();
@@ -370,4 +377,363 @@ it("C12: close drains a pending deletion after supersede", async () => {
   await tick();
   expect(closing.done).toBe(true);
   expect(writes(h.store)).toStrictEqual([deletion(page1, true)]);
+});
+
+it.each([4096, 32768])(
+  "S1.1: a cap-%i superseded worker withdraws slot 32768 from a cap-4096 store",
+  async (segmentSlotCap) => {
+    const storedConfig = config({ segmentSlotCap: 4096, version: "v1" });
+    const h = harness(options);
+    const current = harness(options, h.store);
+    const target = span(32768);
+    // Seed just two covered slots, in pages 0 and 8 of the current layout.
+    current.engine.cache(storedConfig);
+    await current.persister.open(id);
+    current.engine.put(id, batch([0]));
+    current.engine.put(id, batch([target.start]));
+    await finish(current.persister.flush());
+    const records = h.store.records(id);
+    expect(records.pages.map(({ page }) => page)).toEqual([0, 8]);
+
+    h.engine.cache(config({ ...storedConfig, segmentSlotCap }));
+    h.persister.supersede();
+    await h.persister.open(id);
+    h.engine.put(id, batch([target.start]));
+    const before = h.store.log.length;
+    const answer = removing(h, () => h.engine.invalidate(id, target));
+    await tick();
+
+    expect(answer.done).toBe(true);
+    expect(h.store.log.slice(before)).toMatchObject([
+      {
+        kind: "write",
+        plan: { putPages: [], putCache: undefined, strict: true },
+      },
+    ]);
+    expect.soft(h.store.records(id)).toEqual({
+      cache: requireCache(records),
+      pages: segmentSlotCap === 4096 ? records.pages.slice(0, 1) : [],
+    });
+    const later = harness(options, h.store);
+    later.engine.cache(storedConfig);
+    await later.persister.open(id);
+    expect(later.engine.get(id, target).timestamps).toHaveLength(0);
+    expect(later.engine.coverage(id, target)).toEqual([]);
+    expect(later.engine.coverage(id, span(0))).toEqual(
+      segmentSlotCap === 4096 ? [span(0)] : [],
+    );
+  },
+);
+
+it.each(["recovers", "keeps failing"] as const)(
+  "Revised B: each coalesced removal keeps its deadline when the store %s",
+  async (outcome) => {
+    const h = seeded();
+    await h.persister.open(id);
+    h.persister.supersede();
+    h.store.fail("write", Infinity);
+    const first = removing(h, () => h.engine.invalidate(id, span(5)));
+    await tick(20);
+    const second = removing(h, () => h.engine.invalidate(id, span(8)));
+    await tick(4);
+    expect(first.done).toBe(false);
+    expect(second.done).toBe(false);
+    const attempts = writes(h.store).length;
+    await tick(1);
+    expect(first.done).toBe(true);
+    expect(second.done).toBe(false);
+    expect(h.store.records(id).pages.map(({ page }) => page)).toEqual([
+      0, 1, 2,
+    ]);
+
+    if (outcome === "recovers") {
+      h.store.recover("write");
+      const retry = h.store.gate("write");
+      await tick(19);
+      expect(second.done).toBe(false);
+      expect(writes(h.store).at(-1)).toMatchObject({
+        settled: false,
+        plan: { deletePages: [span(1, 2)], strict: true },
+      });
+      retry.release();
+      await tick();
+      expect(h.store.records(id).pages.map(({ page }) => page)).toEqual([0]);
+    } else {
+      await tick(19);
+      expect(second.done).toBe(false);
+      await tick(1);
+      expect(h.store.records(id).pages.map(({ page }) => page)).toEqual([
+        0, 1, 2,
+      ]);
+    }
+    expect(second.done).toBe(true);
+    expect(writes(h.store).length).toBeGreaterThan(attempts);
+  },
+);
+
+it("a carried deletion stays queued until a same-step clearAll can take it", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  h.persister.supersede();
+  const gate = h.store.gate("clearAll");
+  const clearing = tracked(clearAll(h));
+  await tick();
+  expect(h.store.log.slice(1)).toEqual([{ kind: "clearAll", settled: false }]);
+  expect(answer.done).toBe(false);
+  gate.release();
+  await tick();
+  expect(clearing.done).toBe(true);
+  expect(answer.done).toBe(true);
+  expect(writes(h.store)).toEqual([]);
+});
+
+it("a superseded deletion retries a rejected store opening after debounceMs", async () => {
+  const h = seeded();
+  h.persister.supersede();
+  await h.persister.open(id);
+  h.engine.put(id, batch([5]));
+  h.openStore.mockRejectedValueOnce(new Error("opening failed"));
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick(debounceMs - 1);
+  expect(h.openStore).toHaveBeenCalledTimes(1);
+  expect(answer.done).toBe(false);
+  expect(writes(h.store)).toEqual([]);
+  await tick(1);
+  expect(h.openStore).toHaveBeenCalledTimes(2);
+  expect(answer.done).toBe(true);
+  expect(h.store.records(id).pages.map(({ page }) => page)).toEqual([0, 2]);
+  expect(h.stopped).toEqual(stopped);
+});
+
+it("a superseded deletion is durable immediately when ifExists finds no store", async () => {
+  const h = harness(options);
+  h.persister.supersede();
+  h.engine.cache(config());
+  await h.persister.open(id);
+  h.engine.put(id, batch([5]));
+  h.openStore.mockResolvedValue(undefined);
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick();
+
+  expect(answer.done).toBe(true);
+  expect(h.openStore.mock.calls).toEqual([[{ ifExists: true }]]);
+  expect(h.store.log).toEqual([]);
+  expect(h.stopped).toEqual(stopped);
+});
+
+it.each(["pending", "finished"] as const)(
+  "durable after supersede releases an earlier stopped cache's removal with %s cleanup",
+  async (state) => {
+    const h = seeded();
+    await h.persister.open(id);
+    const failedWrite = h.store.gate("write");
+    const cleanup = h.store.gate("write");
+    h.store.fail("write", 1, "QuotaExceededError");
+    const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+    await tick();
+    failedWrite.release();
+    await tick();
+    expect(h.stopped).toEqual([
+      expect.objectContaining({ reason: "quota-exceeded" }),
+    ]);
+    expect(writes(h.store)[1]).toMatchObject({
+      settled: false,
+      plan: { deletePages: allPages, putCache: null },
+    });
+    expect(answer.done).toBe(false);
+    if (state === "finished") {
+      cleanup.release();
+      await tick();
+      expect(answer.done).toBe(true);
+    }
+
+    h.persister.supersede();
+    const later = tracked(h.persister.durable(id));
+    await tick();
+    expect(answer.done).toBe(true);
+    expect(later.done).toBe(true);
+    if (state === "pending") {
+      cleanup.release();
+      await tick();
+    }
+  },
+);
+
+it.each(["succeeds", "fails"] as const)(
+  "a later clearAll absorbs a queued retry and %s without another deletion",
+  async (outcome) => {
+    const records = fixture({}, [0, 4, 5, 7, 8]);
+    const h = seeded(records);
+    await h.persister.open(id);
+    h.persister.supersede();
+    h.store.fail("write");
+    const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+    await tick(5);
+    expect(writes(h.store)).toHaveLength(1);
+    expect(answer.done).toBe(false);
+
+    const gate = h.store.gate("clearAll");
+    const clearing = tracked(clearAll(h));
+    const duringClear = tracked(h.persister.durable(id));
+    await tick(debounceMs - 5);
+    expect(answer.done).toBe(false);
+    expect(duringClear.done).toBe(false);
+    expect(writes(h.store)).toHaveLength(1);
+    if (outcome === "succeeds") {
+      gate.release();
+      await tick();
+      expect(h.store.records(id)).toEqual({ cache: undefined, pages: [] });
+    } else {
+      h.store.fail("clearAll", Infinity);
+      gate.reject(new Error("disk clear failed"));
+      await tick(timeoutMs - debounceMs - 1);
+      expect(answer.done).toBe(false);
+      await tick(1);
+      expect(answer.done).toBe(true);
+      expect(duringClear.done).toBe(false);
+      expect(clearing.done).toBe(false);
+      await tick(5);
+      expect(h.store.records(id)).toEqual(records);
+    }
+    expect(clearing.done).toBe(true);
+    expect(answer.done).toBe(true);
+    expect(duringClear.done).toBe(true);
+    expect(writes(h.store)).toHaveLength(1);
+
+    if (outcome === "fails") {
+      h.engine.put(id, batch([8]));
+      const later = removing(h, () => h.engine.invalidate(id, span(8)));
+      await tick();
+      expect(later.done).toBe(true);
+      expect(h.store.records(id)).toEqual({
+        cache: records.cache,
+        pages: records.pages.slice(0, 2),
+      });
+      expect(writes(h.store).map(({ plan }) => plan.deletePages)).toEqual([
+        page1,
+        [span(2)],
+      ]);
+    }
+  },
+);
+
+it("a later clearAll that fails to open settles the absorbed retry before its deadline", async () => {
+  const records = fixture({}, [0, 4, 5, 7, 8]);
+  const h = seeded(records);
+  h.persister.supersede();
+  await h.persister.open(id);
+  h.engine.put(id, batch([5]));
+  h.openStore.mockRejectedValue(new Error("opening failed"));
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick(5);
+  expect(h.openStore).toHaveBeenCalledTimes(1);
+  expect(answer.done).toBe(false);
+
+  const clearing = tracked(clearAll(h));
+  await tick();
+  expect(h.openStore).toHaveBeenCalledTimes(2);
+  expect(clearing.done).toBe(true);
+  expect(answer.done).toBe(true);
+  expect(h.store.log).toEqual([]);
+  expect(h.store.records(id)).toEqual(records);
+
+  h.openStore.mockResolvedValue(h.store);
+  h.engine.put(id, batch([8]));
+  const later = removing(h, () => h.engine.invalidate(id, span(8)));
+  await tick();
+  expect(later.done).toBe(true);
+  expect(h.store.records(id)).toEqual({
+    cache: records.cache,
+    pages: records.pages.slice(0, 2),
+  });
+});
+
+it("a final rejected deletion keeps its deadline during a later clearAll", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  h.persister.supersede();
+  const deletion = h.store.gate("write");
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick(5);
+  expect(writes(h.store)).toHaveLength(1);
+  const clear = h.store.gate("clearAll");
+  const clearing = tracked(clearAll(h));
+  deletion.reject(new Error("deletion failed"));
+  await tick(timeoutMs - 6);
+  expect(answer.done).toBe(false);
+  await tick(1);
+  expect(answer.done).toBe(true);
+  expect(clearing.done).toBe(false);
+  clear.release();
+  await tick();
+  expect(clearing.done).toBe(true);
+  expect(writes(h.store)).toHaveLength(1);
+});
+
+it("a carried removal keeps the earliest deadline of the flushes supersede replaces", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  const running = h.store.gate("write");
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick(5);
+  expect(writes(h.store)).toHaveLength(1);
+  h.engine.put(id, batch([8]));
+  const deletion = h.store.gate("write");
+  h.persister.supersede();
+  running.reject(new Error("abandoned flush failed"));
+  await tick(timeoutMs - 6);
+  expect(writes(h.store)[1]).toMatchObject({
+    settled: false,
+    plan: { deletePages: [span(1, 2)], strict: true },
+  });
+  expect(answer.done).toBe(false);
+  await tick(1);
+  expect(answer.done).toBe(true);
+  deletion.release();
+  await tick();
+});
+
+it("supersede during clearAll gives the barrier the removal without queuing a deletion", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  const gate = h.store.gate("clearAll");
+  const clearing = tracked(clearAll(h));
+  await tick();
+  const answer = tracked(h.persister.durable(id));
+  h.engine.put(id, batch([8]));
+  h.persister.supersede();
+  await tick();
+  expect(answer.done).toBe(false);
+  expect(writes(h.store)).toEqual([]);
+  gate.release();
+  await tick();
+  expect(answer.done).toBe(true);
+  expect(clearing.done).toBe(true);
+  expect(writes(h.store)).toEqual([]);
+});
+
+it("a running deletion's miss does not release a newer removal still waiting on its write", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  h.persister.supersede();
+  const original = h.store.gate("write");
+  const first = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick(20);
+  const second = removing(h, () => h.engine.invalidate(id, span(8)));
+  const next = h.store.gate("write");
+  await tick(5);
+  expect(first.done).toBe(true);
+  expect(second.done).toBe(false);
+  original.reject(new Error("abandoned deletion failed"));
+  await tick();
+  expect(writes(h.store)).toHaveLength(2);
+  expect(writes(h.store)[1]).toMatchObject({
+    settled: false,
+    plan: { deletePages: [span(1, 2)], strict: true },
+  });
+  next.release();
+  await tick();
+  expect(second.done).toBe(true);
+  expect(h.store.records(id).pages.map(({ page }) => page)).toEqual([0]);
 });

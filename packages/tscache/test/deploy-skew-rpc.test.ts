@@ -21,7 +21,13 @@ import type { CacheConfig, MemoryStats } from "../src/types";
 import { PAGE_BYTES } from "./m3-memory-helpers";
 import { tick, writes } from "./persist-harness";
 import { deferred, MemoryStore } from "./persist-memory-store";
-import { batch, config, fixture, tracked } from "./persist-test-helpers";
+import {
+  batch,
+  config,
+  deletionLayout,
+  fixture,
+  tracked,
+} from "./persist-test-helpers";
 import { fakeChannels } from "./workers-channel";
 
 // Implementer tests for deploy skew over the RPC layer, the hostings and the
@@ -781,6 +787,8 @@ describe("superseded removals across two servers", () => {
             putPages: [],
             putCache: undefined,
             strict: true,
+            // Step 150 S1.1: every superseded deletion names its page layout.
+            deleteAllOnConfigMismatch: deletionLayout(),
           },
         },
       ]);

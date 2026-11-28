@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Engine } from "../src/engine/engine";
+import { durably, Persister } from "../src/persist/persister";
 import type { PageRecord } from "../src/persist/records";
 import type { PersistStore, WritePlan } from "../src/persist/store";
-import { MemoryStore } from "./persist-memory-store";
+import { type LayoutDeletionPlan, MemoryStore } from "./persist-memory-store";
 import {
   allPages,
+  batch,
+  config,
   fixture,
   requireCache,
   requirePage,
@@ -181,6 +185,71 @@ function conformance(label: string, make: () => Promise<PersistStore>): void {
         s.close();
       }
     });
+    it("S1.1: a layout-checked deletion uses the cache record from its own transaction", async () => {
+      const store = await make();
+      try {
+        const original = fixture({}, [0, 4, 8]);
+        const replacement = fixture(
+          { segmentSlotCap: 8, version: "v2", finalizedUntil: 32 },
+          [0, 8],
+        );
+        const other = fixture({ id: "other" });
+        const replace = (id: string, data: typeof original) =>
+          store.write(id, {
+            deletePages: allPages,
+            putPages: data.pages,
+            putCache: requireCache(data),
+            strict: false,
+          });
+        const { config, format } = requireCache(original);
+        const plan: LayoutDeletionPlan = {
+          deleteAllOnConfigMismatch: { config, format },
+          deletePages: [{ start: 1, end: 1 }],
+          putPages: [],
+          putCache: undefined,
+          strict: true,
+        };
+
+        await replace("other", other);
+        await replace("persist", original);
+        await store.write("persist", plan);
+        expect(await store.read("persist")).toEqual({
+          cache: original.cache,
+          pages: [requirePage(original, 0), requirePage(original, 2)],
+        });
+
+        // The newer write follows the deletion transaction. A separate
+        // lookup could let this replacement slip between lookup and deletion.
+        const deletion = store.write("persist", plan);
+        await Promise.all([deletion, replace("persist", replacement)]);
+        expect(await store.read("persist")).toEqual(replacement);
+
+        const transactions =
+          store instanceof MemoryStore
+            ? undefined
+            : vi.spyOn(
+                (await import("fake-indexeddb")).IDBDatabase.prototype,
+                "transaction",
+              );
+        try {
+          await store.write("persist", plan);
+          if (transactions !== undefined)
+            expect(transactions.mock.calls.map(([, mode]) => mode)).toEqual([
+              "readwrite",
+            ]);
+        } finally {
+          transactions?.mockRestore();
+        }
+        expect(await store.read("persist")).toEqual({
+          cache: replacement.cache,
+          pages: [],
+        });
+        expect(await store.read("other")).toEqual(other);
+      } finally {
+        store.close();
+      }
+    });
+
     it("DataCloneError stores none of a plan, including its preceding deletions", async () => {
       const s = await make();
       try {
@@ -322,6 +391,30 @@ describe("IndexedDB layout and lifecycle (§4.10.2–3)", () => {
     expect(second).toBeDefined();
     second?.close();
   });
+  it("a superseded per-cache deletion leaves an origin without a database empty", async () => {
+    const factory = await idbFactory();
+    const openStore = vi.fn((options?: { ifExists?: boolean }) =>
+      openIdbStore(factory, options),
+    );
+    const engine = new Engine();
+    const persister = new Persister(engine, openStore);
+    const { id } = config();
+    engine.cache(config());
+    persister.supersede();
+    await persister.open(id);
+    engine.put(id, batch([4]));
+
+    try {
+      await durably(persister, id, () =>
+        engine.invalidate(id, { start: 4, end: 4 }),
+      );
+      expect.soft(openStore.mock.calls).toEqual([[{ ifExists: true }]]);
+      expect(await factory.databases()).toEqual([]);
+    } finally {
+      await persister.close();
+    }
+  });
+
   it("a newer database rejects VersionError", async () => {
     const factory = await idbFactory();
     (await database(factory, "tscache", 2)).close();

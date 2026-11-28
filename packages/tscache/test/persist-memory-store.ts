@@ -33,6 +33,24 @@ export interface StoreGate {
   reject: (error: unknown) => void;
 }
 
+/** S1.1 store plan seam, declared here until WritePlan carries the field. */
+export type LayoutDeletionPlan = WritePlan & {
+  deleteAllOnConfigMismatch?: Pick<CacheRecord, "format" | "config">;
+};
+
+/** Record configs contain only scalars and plain records; ignore key order. */
+function layoutKey(config: CacheRecord["config"]): string {
+  return JSON.stringify(config, (_key, value: unknown) =>
+    value !== null && typeof value === "object"
+      ? Object.fromEntries(
+          Object.entries(value).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : value,
+  );
+}
+
 /** The documented seam, with deterministic transaction order and no timers. */
 export class MemoryStore implements PersistStore {
   readonly caches: Map<string, CacheRecord> = new Map();
@@ -153,11 +171,11 @@ export class MemoryStore implements PersistStore {
     }
   }
 
-  async write(cacheId: string, plan: WritePlan): Promise<void> {
+  async write(cacheId: string, plan: LayoutDeletionPlan): Promise<void> {
     if (this.closed)
       throw new DOMException("Store closed", "InvalidStateError");
     // Clone the entire plan before changing maps: DataCloneError is atomic.
-    let copy: WritePlan;
+    let copy: LayoutDeletionPlan;
     try {
       copy = structuredClone(plan);
     } catch (error) {
@@ -174,9 +192,17 @@ export class MemoryStore implements PersistStore {
     const operation = this.tail.then(async () => {
       await wait;
       if (error !== undefined) throw error;
+      const cache = this.caches.get(cacheId);
+      const expected = copy.deleteAllOnConfigMismatch;
+      const deleteAll =
+        expected !== undefined &&
+        cache !== undefined &&
+        (expected.format !== cache.format ||
+          layoutKey(expected.config) !== layoutKey(cache.config));
       const next = new Map(this.pages.get(cacheId));
       for (const page of next.keys())
         if (
+          deleteAll ||
           copy.deletePages.some(
             (r: PageRange) => r.start <= page && page <= r.end,
           )
