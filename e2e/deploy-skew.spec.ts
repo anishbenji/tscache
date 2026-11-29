@@ -422,6 +422,9 @@ test("37b: a wrapper worker's relative fetcher of the same module is one generat
       })
     ).mode,
   ).toBe("shared");
+  // B posts its init-ok and its announcement in one synchronous run, so after a round trip to B
+  // the announcement is on the channel before C starts.
+  await roundTrip(b, cacheConfig());
 
   const c = await openNext(context);
   expect(
