@@ -655,6 +655,26 @@ describe("the logout fence (§4.10.5 rule 3, step 152)", () => {
     expectRecords(h.store.records("C"), h.engine, "C");
   });
 
+  it("a later clear takes over the rewrite mark: the next flush writes only the dirty page", async () => {
+    // Codex round 2 of step 152, finding 3: the mark of an open after a clear
+    // is dirty state, which a later clearAll takes over and drops (§4.10.6, Open).
+    const h = await opened();
+    await finish(clearAll(h));
+    h.engine.cache(config({ id: "C" }));
+    await h.persister.open("C");
+    await finish(clearAll(h));
+
+    h.engine.put("C", batch([1], [42]));
+    await finish(h.persister.flush("C"));
+    expect(writes(h.store)).toHaveLength(1);
+    expect(writes(h.store)[0]?.plan.deletePages).toEqual([
+      { start: 0, end: 0 },
+    ]);
+    expect(writes(h.store)[0]?.plan.putPages.map((p) => p.page)).toEqual([0]);
+    expectRecords(h.store.records("C"), h.engine, "C");
+    expect(h.stopped).toEqual([]);
+  });
+
   it("after a clear found no database, the first flush opens the store for a rewrite", async () => {
     const engine = new Engine();
     const store = new MemoryStore();
