@@ -1,6 +1,6 @@
 # Step 152 — a logout fence for the `clearAll` relay (decision #151 D)
 
-Branch: `fix/152-logout-fence` · Reviewer: Codex (gate), once the code lands · Rounds: 2 · Status: implemented (fence 1), pre-review 1 and Codex rounds 1 and 2 fixed · Verdict after triage: —
+Branch: `fix/152-logout-fence` · Reviewer: Codex (gate), once the code lands · Rounds: 3 · Status: implemented (fence 1), pre-review 1 and Codex rounds 1 to 3 fixed · Verdict after triage: —
 
 ## Scope
 
@@ -325,6 +325,28 @@ Every changed normative sentence, before and after:
 - `docs/decisions/N54-clear-on-logout.md`, amendment of 2026-11-28 (`:15`). Before: "The barrier's rule "a cache opened meanwhile starts cold and is rewritten after it" now holds for every cache opened after the call while the clear is pending or after it succeeded; after a failed clear, or in a superseded persister, a cache opened later stops at once, as before; and the Resolution's …". After: "The barrier's rule that a cache opened meanwhile reads nothing now holds for every cache opened after the call, for the persister's life; what such an open does instead is stated once, in architecture §4.10.6 (Open); and the Resolution's …" (the rest unchanged).
 
 Not normative: `site/guides/persistence.md` (`:139-143`) drops ", and its first write replaces that cache's stored records" and links the architecture's §4.10.6 for the open rule; the `Persister.open` TSDoc (above).
+
+## Codex round 3
+
+Codex reviewed `ab0b0897` (`.reviews/step-152/round-3.md`): one P1 (test coverage) and three P2 findings (wording); verdict "merge after fixes". The director's finding check (`~/code/tscache-reports/reviews/step-152/check-3.md`) found R3-1 valid and the other three partly valid (nits); the director took option A (`~/code/tscache-reports/decisions-resolved.md`, "step 152 Codex round 3"). No change under `packages/tscache/src/`.
+
+| #    | Sev | Finding                                                                                                                           | Check                                            | Fix                                                                                                                                                                                                                                                       | Commit     |
+| ---- | --- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| R3-1 | P1  | The post-logout tests miss the rewrite an idle open schedules: each one calls `put` and forces a flush                            | valid                                            | A test in the logout-fence block: clear, seed C, open C, advance past the quiet spell with no `put` or `flush`; one write deletes every page and C's stored pages are `[]`. It passes on the branch and fails under the check's mutant B (below)          | `0b456014` |
+| R3-2 | P2  | §4.10.6, Open (`:2165`), says the flush after a second clear writes only the pages dirtied since; N18 can set a rewrite again     | partly valid (nit; third round on this sentence) | The sentence no longer says which pages that flush writes: the later clear drops the mark and the cache's next flush follows the ordinary rules (a version adoption can set a rewrite again, N18). No other copy states the outcome; they link to §4.10.6 | `2a87f9ef` |
+| R3-3 | P2  | §4.10.7 (`:2279`) says the fence costs nothing with one worker, but the idle open adds a deletion transaction                     | partly valid (nit)                               | The one-worker claim is limited to coverage, and the sentence adds that the open's read is replaced by one deletion transaction after the quiet spell (§4.10.6, Open)                                                                                     | `2a87f9ef` |
+| R3-4 | P2  | The guide (`:141`) and §4.10.7 (`:2279`) promise a backend fetch on a cold open, false for `cacheOnly` reads or without a fetcher | partly valid (nit)                               | The guide says the cache "starts empty and is fetched again on demand"; §4.10.7 says a cleared worker "fetches again what it reads of every persisted cache it first opens afterwards"                                                                    | `2a87f9ef` |
+
+Mutant B, from the check: in `Persister.open`'s `#cleared` branch, `this.#quiet(cache)` becomes `if (this.#barrier !== undefined) this.#quiet(cache)`, so an open after a settled clear sets the mark but schedules no flush. Applied in a scratch copy outside the worktree (`node_modules` linked), never in `src/`: `bunx vitest run packages/tscache/test/persist*` fails only the new test ("expected [] to have a length of 1 but got +0"; 23 files, 381 of 382 tests passed). On the branch all 382 pass.
+
+### Changed after Codex round 3 (for approval at merge)
+
+Every changed normative sentence, before and after:
+
+- `docs/architecture.md` §4.10.6, Open (`:2165`). Before: "… a later `clearAll()` takes the mark over and drops it, as it drops all dirty state, since that clear deletes every record itself, so the cache's next flush writes only the pages dirtied since; and a stop drops it (Failures, below)." After: "… a later `clearAll()` takes the mark over and drops it, as it drops all dirty state, since that clear deletes every record itself, and the cache's next flush follows the ordinary rules (a version adoption can set a rewrite again, N18); and a stop drops it (Failures, below)."
+- `docs/architecture.md` §4.10.7, What remains (`:2279`). Before: "The logout fence costs coverage only: a worker that has cleared fetches every persisted cache it opens for the first time afterwards, also one … With one worker it costs nothing, since after the logout the disk holds only what that worker writes and its memory holds; a worker started later loads as usual." After: "The logout fence costs coverage only: a worker that has cleared fetches again what it reads of every persisted cache it first opens afterwards, also one … With one worker it costs no coverage, since after the logout the disk holds only what that worker writes and its memory holds, and the open's read is replaced by one deletion transaction after the quiet spell (§4.10.6, Open); a worker started later loads as usual."
+
+Not normative: `site/guides/persistence.md` (`:141`), "starts empty and is fetched (the open rule …" becomes "starts empty and is fetched again on demand (the open rule …".
 
 ## Security lane (Claude), not the gate
 
