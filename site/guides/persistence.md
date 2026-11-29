@@ -108,7 +108,8 @@ does not announce lasts across reloads too. Set `version` when the dataset has o
 version are never loaded. Without one, `invalidate` or `clear` on your own clock removes stored ranges as
 well ([Expiry and other patterns](/guides/patterns)), except in a tab whose worker is superseded
 ([Failures](#failures)): there, until 0.3.0 is released, the records can remain and a later load can serve
-them, and `clearAll()` removes them.
+them; only `clearAll()` still reaches the disk there
+([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive)).
 
 ## Keeping the storage
 
