@@ -418,6 +418,9 @@ Correction (Codex round 1, R1-1): run 2 confirmed S1.1 on the premise that with 
 | S2.1 | nit | Each `clearAll` during one barrier pushes duplicate held entries for removals not yet durable (`persister.ts:394`, `:658-663`), so repeated calls within one barrier grow the held set                 | valid   | Accepted as a limit at run 2. Resolved in Codex round 1 (R1-3, 79f68dc7): `#holdBy` holds each removal once per barrier, and none whose deadline is not before the clear's                 |
 | S2.2 | nit | The `persistStopped` TSDoc, `site/guides/workers.md` and `docs/releases/0.3.0.md` say a superseded worker's removals "still delete"; not after a chunk failure, a missed deadline or a layout mismatch | valid   | Fixed in 27b0ab38: each says the removals "try to delete" and points to the persistence guide's Failures section, as `site/guides/persistence.md` already does; TSDoc only, no type change |
 - run 3, head 567d5f59: P0 0, P1 0, P2 0. Since run 2 only the `persistStopped` TSDoc changed in `src/`; the tests, the e2e case and the mutation pins add no exposure.
+- run 4, head af194a88: P0 0, P1 0, P2 0. The absent-record rule (93fe3e38) deletes more, never less, and reads the
+  record inside the deleting transaction; the `#holdBy` dedupe (79f68dc7) is bounded by the tracked caches and reset on
+  both ways a clear settles, so S2.1 is fixed.
 
 ## Pre-review 2 (Opus), not the gate
 
