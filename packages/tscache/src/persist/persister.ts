@@ -1145,7 +1145,11 @@ export class Persister {
    * the same deadline. A quota error stops the cache at once instead (N47).
    */
   #rejected(job: Job, cache: Tracked, taken: Taken, error: unknown): void {
-    job.error = failureOf(error);
+    const failure = failureOf(error);
+    // Reading the rejection can run its getters, and one can supersede the
+    // worker: the job is gone then, and no state comes back (N129).
+    if (this.#current !== job) return;
+    job.error = failure;
     if (job.final) {
       // The clear holds this state now; no retry, no stop.
       this.#finish(job);

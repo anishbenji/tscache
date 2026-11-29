@@ -320,6 +320,27 @@ describe("other rejections and the clearAll barrier keep their rules", () => {
     },
   );
 
+  it.each(["object", "function"])(
+    "R8-1, N129 (single writer): does not retry when a rejected %s's message getter supersedes the writer",
+    async (kind) => {
+      const h = await opened();
+      const rejection = kind === "object" ? {} : () => undefined;
+      Object.defineProperty(rejection, "message", {
+        get(): string {
+          h.persister.supersede();
+          return "write failed";
+        },
+      });
+      const write = vi.spyOn(h.store, "write").mockRejectedValueOnce(rejection);
+      h.engine.put("persist", batch([0]));
+      await tick(10_000);
+
+      expect(h.stopped).toEqual([{ cacheId: "persist", reason: "superseded" }]);
+      expect.soft(write).toHaveBeenCalledTimes(1);
+      expect(h.store.records("persist").pages).toHaveLength(0);
+    },
+  );
+
   it("a clearAll whose store call is rejected with QuotaExceededError retries; nothing stops", async () => {
     const h = await opened();
     h.engine.put("persist", batch([0]));
