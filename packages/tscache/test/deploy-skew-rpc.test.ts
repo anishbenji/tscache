@@ -1337,8 +1337,8 @@ describe("40: the page resolves the constructor URL", () => {
     const assigned: string[] = [];
     vi.stubGlobal("document", {
       baseURI: "https://app.example/app/page",
-      createElement(tag: string) {
-        expect(tag).toBe("a");
+      createElementNS(namespace: string, tag: string) {
+        expect([namespace, tag]).toEqual(["http://www.w3.org/1999/xhtml", "a"]);
         let href = "";
         return {
           get href() {
@@ -1347,16 +1347,20 @@ describe("40: the page resolves the constructor URL", () => {
           set href(value: string) {
             assigned.push(value);
             // A windows-1252 document: é is one byte, %E9.
-            href = "https://app.example/dist/w.js?q=%E9";
+            href =
+              value === "../dist/w.js?q=é"
+                ? "https://app.example/dist/w.js?q=%E9"
+                : value;
           },
         };
       },
     });
     const inits: Init[] = [];
     installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits);
-    const url = new URL("https://app.example/dist/w.js?q=é");
-    expect((await make({ workerUrl: url })).mode).toBe("shared");
-    expect(assigned).toEqual([String(url)]);
+    // The raw string, not a URL object: `new URL` would have escaped é as
+    // UTF-8 before the anchor saw it (round 1 of step 158, F2).
+    expect((await make({ workerUrl: "../dist/w.js?q=é" })).mode).toBe("shared");
+    expect(assigned).toEqual(["../dist/w.js?q=é"]);
     expect(inits).toEqual([
       {
         t: "init",
@@ -1369,7 +1373,60 @@ describe("40: the page resolves the constructor URL", () => {
   it("40h: omits script when the anchor cannot resolve the URL", async () => {
     // An anchor whose URL does not parse returns its attribute unchanged.
     vi.stubGlobal("document", {
-      createElement: () => ({ href: "../dist/worker.js" }),
+      createElementNS: () => ({ href: "../dist/worker.js" }),
+    });
+    const inits: Init[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits);
+    expect((await make({ workerUrl: "../dist/worker.js" })).mode).toBe(
+      "shared",
+    );
+    expect(inits).toHaveLength(1);
+    expect(inits[0]).not.toHaveProperty("script");
+  });
+
+  // Implementer tests (round 1 of step 158, F4): outside an HTML document,
+  // createElement("a") makes an element with no namespace, whose href is a
+  // plain property; the anchor is made in the XHTML namespace instead.
+  it("40i: resolves a relative URL in a document that is not HTML", async () => {
+    vi.stubGlobal("document", {
+      baseURI: "https://app.example/app/page",
+      // An SVG document's element: href returns what was assigned.
+      createElement: () => ({ href: "" }),
+      createElementNS(namespace: string, tag: string) {
+        expect([namespace, tag]).toEqual(["http://www.w3.org/1999/xhtml", "a"]);
+        let href = "";
+        return {
+          get href() {
+            return href;
+          },
+          set href(value: string) {
+            href = new URL(value, "https://app.example/app/page").href;
+          },
+        };
+      },
+    });
+    const inits: Init[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits);
+    expect((await make({ workerUrl: "../dist/worker.js" })).mode).toBe(
+      "shared",
+    );
+    expect(inits).toEqual([
+      {
+        t: "init",
+        protocol: PROTOCOL_VERSION,
+        script: "https://app.example/dist/worker.js",
+      },
+    ]);
+  });
+
+  // Implementer test (round 1 of step 158, F3): a Trusted Types default
+  // policy may rewrite the URL the browser constructs the worker with, so
+  // the page cannot know it; no script is sent and the worker announces
+  // the URL it was served from.
+  it("40j: omits script when a Trusted Types default policy exists", async () => {
+    vi.stubGlobal("document", { baseURI: "https://app.example/app/page" });
+    vi.stubGlobal("trustedTypes", {
+      defaultPolicy: { createScriptURL: (url: string) => url },
     });
     const inits: Init[] = [];
     installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits);

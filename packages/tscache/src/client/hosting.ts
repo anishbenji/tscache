@@ -117,22 +117,29 @@ function withFetcher(fetcher: FetcherConfig | undefined): {
  * the constructor parses it. In a document that is an anchor element's
  * `href`, which applies the document's base URL (a `<base href>` included)
  * and encodes the query in the document's encoding, as the constructor does
- * (security lane 1 of step 158); without a document, `new URL` against
- * `location.href`. Undefined when the URL does not parse, a relative one
- * without a base included: the worker then announces the URL it was served
- * from.
+ * (security lane 1 of step 158); the anchor is made in the XHTML namespace,
+ * so it is one in an SVG or other XML document too (round 1). Without a
+ * document, `new URL` against `location.href`. Undefined when the URL does
+ * not parse, a relative one without a base included, and when a Trusted
+ * Types default policy exists, since it may rewrite the URL the constructor
+ * uses (round 1): the worker then announces the URL it was served from.
  */
 function constructorUrl(url: string | URL): string | undefined {
   const page = globalThis as {
-    document?: { baseURI?: unknown; createElement?: unknown };
+    document?: { baseURI?: unknown; createElementNS?: unknown };
     location?: { href?: unknown };
+    trustedTypes?: { defaultPolicy?: unknown };
   };
+  if (page.trustedTypes?.defaultPolicy) return undefined;
   const document = page.document;
   try {
-    if (typeof document?.createElement === "function") {
+    if (typeof document?.createElementNS === "function") {
       const anchor = (
-        document.createElement as (tag: "a") => { href: string }
-      ).call(document, "a");
+        document.createElementNS as (
+          namespace: "http://www.w3.org/1999/xhtml",
+          tag: "a",
+        ) => { href: string }
+      ).call(document, "http://www.w3.org/1999/xhtml", "a");
       anchor.href = String(url);
       // An anchor whose URL does not parse returns the string unchanged.
       const href = anchor.href;
