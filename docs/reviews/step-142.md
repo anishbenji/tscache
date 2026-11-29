@@ -588,3 +588,11 @@ P47. **`reference/shared/src/auth.ts:132-151`, `refreshOnAuthInvalid` (S6.1).** 
 Not changed: `docs/releases/0.3.0.md`, which links to the guide and stays true.
 
 Observation for the director (not changed, outside the lane's findings): without Web Locks the reference clients' `refreshOnAuthInvalid` and `refreshAccess` still call `navigator.locks.request` unconditionally and throw, as the example did before S6.3. The reference clients run on `localhost` or HTTPS, and the brief scoped S6.3 to the example and its copy.
+
+## Security lane 7
+
+Run 7 at `25d08334` (`~/code/tscache-reports/reviews/step-142/security-7.md`), on the lane 6 fixes. One P3, nothing at P0 to P2; the fixes for S6.1 to S6.3 hold.
+
+| #    | Sev | Finding                                                                                                                                                                                                                      | Decision | Resolution                                                                                                                |
+| ---- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| S7.1 | P3  | The refresh snippet sends a refused lock request only to `reportError`: no refresh, no `onSessionLost`, reads stay `auth-pending`; the reference handles it with a `started` flag, and the auth guide says "the same scheme" | accepted | Carried into the Codex round 2 fix (the reference's `started` flag and a harness scenario); it fails safe in the meantime |
