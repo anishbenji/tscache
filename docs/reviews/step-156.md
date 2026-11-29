@@ -77,6 +77,10 @@ Run 2 at `976f4635` (`~/code/tscache-reports/reviews/step-156/security-2.md`), o
 | SEC2-1 | P3  | The `lefthook.yml` comment and Scope said the type check runs after Biome has "written and staged" its fixes; Lefthook stages them only after the whole hook ends, so a later job reading the index would see the unfixed content | accepted | Both now say the fixes are in the working tree, which tsc reads, and that Lefthook stages them after every job ends | this commit |
 | SEC2-2 | P3  | Measured time still said, in the present tense, that the type check runs in parallel with Biome and adds little when Biome has more to check                                                                                      | accepted | Those two paragraphs now say they describe the parallel layout before round 1                                       | this commit |
 
+## Security lane 3 (Claude Opus 5.5), not the gate
+
+Run 3 at `14d8ebc9` (`~/code/tscache-reports/reviews/step-156/security-3.md`), on the round 3 fix. Verdict: no findings, P0 to P3. The new tests cannot pass for the wrong reason: the marker shows the job ran, so a skipped job or a missing `bun` fails them, and the structure test pins the `typecheck` job exactly. They stay inside their own repository: `repoEnv()` removes every `GIT_*` and `LEFTHOOK*` variable, and the shared `.git/hooks` files had the same hashes before and after. The documentation matches what `scripts/ci.sh` checks over the range and on the head. Noted, outside this step: the hooks and `ci` all run `package.json`'s `typecheck` script, a protected path.
+
 ## Codex round 2
 
 On head `51984f6c`. One P0; every earlier finding confirmed fixed; verdict: block.
