@@ -228,8 +228,9 @@ export class Persister {
 
   /**
    * Starts persisting a cache: loads and applies its records, unless a
-   * `clearAll()` was called in this persister's life, when it starts cold and
-   * reads nothing (§4.10.5 rule 3). Idempotent.
+   * `clearAll()` was called in this persister's life, when it reads nothing
+   * (§4.10.5 rule 3; what the open does instead is §4.10.6, Open).
+   * Idempotent.
    * `startedAt` (performance.now() time, default now) starts the load's
    * deadline earlier: the hosting's lazy loading of this module counts
    * against the same bound (§4.10.8).
