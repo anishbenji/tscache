@@ -99,27 +99,30 @@ export async function accessToken(): Promise<string> {
   return (load() ?? (await signIn())).access;
 }
 
+/** What refreshAccess does, under the lock its caller holds. */
+async function replacement(refused: string | undefined): Promise<string> {
+  const stored = load();
+  if (stored === undefined || stored.refresh === null) {
+    throw new Error("the session ended in another tab");
+  }
+  // Otherwise another tab already replaced the refused token. A caller
+  // too old to name it (refused undefined) gets a refresh.
+  if (refused !== undefined && stored.access !== refused) {
+    return stored.access;
+  }
+  save({ access: stored.access, refresh: null });
+  const tokens = await post("/api/auth/refresh", { refresh: stored.refresh });
+  save(tokens);
+  return tokens.access;
+}
+
 /**
  * The access token that replaces `refused`: another tab's, when it already
  * replaced it, or a refresh's, under the lock. Throws when the session
  * cannot be recovered; the user must sign in again.
  */
 export function refreshAccess(refused: string | undefined): Promise<string> {
-  return navigator.locks.request(LOCK, async () => {
-    const stored = load();
-    if (stored === undefined || stored.refresh === null) {
-      throw new Error("the session ended in another tab");
-    }
-    // Otherwise another tab already replaced the refused token. A caller
-    // too old to name it (refused undefined) gets a refresh.
-    if (refused !== undefined && stored.access !== refused) {
-      return stored.access;
-    }
-    save({ access: stored.access, refresh: null });
-    const tokens = await post("/api/auth/refresh", { refresh: stored.refresh });
-    save(tokens);
-    return tokens.access;
-  });
+  return navigator.locks.request(LOCK, () => replacement(refused));
 }
 
 export interface RefreshOptions {
@@ -132,6 +135,11 @@ export interface RefreshOptions {
 /**
  * Refreshes `client`'s credentials on authInvalid, at most once across
  * tabs per refused token. Returns the unsubscribe.
+ *
+ * `updateAuth` runs inside the lock, as in the guide's refresh snippet, so
+ * a logout under the same lock (`lockName: "tscache-reference:auth-refresh"`)
+ * replaces what a refresh in progress installs, and a refresh queued behind
+ * the logout finds no refresh token and loses the session.
  */
 export function refreshOnAuthInvalid(
   client: TscacheClient,
@@ -139,13 +147,33 @@ export function refreshOnAuthInvalid(
 ): () => void {
   return client.on("authInvalid", ({ context }) => {
     const refused = (context as ExampleContext | undefined)?.token;
-    void refreshAccess(refused)
-      .then(async (access) => {
+    let started = false;
+    void navigator.locks
+      .request(LOCK, async () => {
+        started = true;
+        let access: string;
+        try {
+          access = await replacement(refused);
+        } catch (error) {
+          onSessionLost(error);
+          return false;
+        }
         // Tabs sharing a SharedWorker would recover from one tab's update,
         // but tabs on workers of their own (after a fallback) need theirs.
         await client.updateAuth(contextOf(access));
-        onRefreshed();
-      }, onSessionLost)
+        return true;
+      })
+      .then(
+        (refreshed) => {
+          if (refreshed) onRefreshed();
+        },
+        // A lock refused before the refresh began loses the session; a
+        // rejected updateAuth is reported.
+        (error: unknown) => {
+          if (started) reportError(error);
+          else onSessionLost(error);
+        },
+      )
       .catch(reportError);
   });
 }

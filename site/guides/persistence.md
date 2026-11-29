@@ -133,9 +133,14 @@ queued behind the logout finds no refresh token and ends the session through `on
 <<< @/snippets/persistence.ts#logout{ts}
 
 The lock closes that race only when both take the same one: pass `logout` the `lockName` the refresh
-is given (both default to `tscache-auth-refresh`). Web Locks exist only in secure contexts (HTTPS, and
-`localhost`); without them the snippet runs the same steps unlocked, and the race with a refresh in
-progress is open.
+is given (both default to `tscache-auth-refresh`). It closes it only because the refresh calls
+`updateAuth` before it releases the lock, as the refresh snippet does: a refresh that switches after
+releasing it can switch after the logout and bring the earlier session back. Web Locks exist only in
+secure contexts (HTTPS, and `localhost`), and the refresh snippet needs them: without them it refreshes
+nothing and reports the session lost through `onSessionLost`, and the logout snippet runs the same steps
+unlocked. It runs them unlocked too when the lock request is refused before the steps begin (an opaque
+origin, a document no longer fully active); a refresh in progress in another tab can then still bring
+the earlier session back.
 
 A step that rejects must not hold up the clear, hence the `finally`. A removal that rejects skips the
 switch and leaves the stored credential for a tab or a refresh to read again; a fetcher `updateAuth`

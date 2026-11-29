@@ -24,6 +24,11 @@
 // context yet (kept alive by a tab opened before an upgrade) sends the event
 // without one. The refused token is then unknown, so the tab refreshes: tabs
 // may rotate once each, always with the current refresh token.
+//
+// It needs Web Locks, which exist only in secure contexts (HTTPS, and
+// localhost). Without them it refreshes nothing and ends the session through
+// onSessionLost: tabs refreshing unlocked would present one refresh token
+// several times.
 
 import type { TscacheClient } from "@anishbenji/tscache";
 
@@ -80,6 +85,10 @@ export function refreshOnAuthInvalid(
   }: RefreshOptions,
 ): () => void {
   return client.on("authInvalid", ({ context }) => {
+    if (!("locks" in navigator)) {
+      onSessionLost(new Error("refreshing needs Web Locks (a secure context)"));
+      return;
+    }
     void navigator.locks
       .request(lockName, async () => {
         let tokens: StoredTokens;

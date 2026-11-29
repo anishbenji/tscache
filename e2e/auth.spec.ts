@@ -295,6 +295,18 @@ test("a failed save ends the session instead of reusing the token", async ({
   });
 });
 
+test("without Web Locks the session is lost and nothing refreshes", async ({
+  context,
+}) => {
+  const page = await open(context);
+  expect(await refreshScenario(page, "withoutWebLocks")).toEqual({
+    refreshed: [],
+    updates: [],
+    lost: ["a"],
+    stored: { access: "at-0", refresh: "rt-0" },
+  });
+});
+
 test("without storage the refresh token is never spent", async ({
   context,
 }) => {

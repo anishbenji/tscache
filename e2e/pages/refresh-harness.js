@@ -151,6 +151,24 @@ export const scenarios = {
     return { ...h.log, stored: h.store.tokens };
   },
 
+  // Without Web Locks (an insecure context) nothing is refreshed, since tabs
+  // refreshing unlocked would present one refresh token twice: the session
+  // is reported lost instead.
+  async withoutWebLocks() {
+    const h = harness({ tokens: { access: "at-0", refresh: "rt-0" } });
+    const emit = h.tab("a");
+    const locks = Object.getOwnPropertyDescriptor(Navigator.prototype, "locks");
+    Reflect.deleteProperty(Navigator.prototype, "locks");
+    try {
+      if ("locks" in navigator)
+        throw new Error("navigator.locks is still there");
+      emit("at-0");
+    } finally {
+      Object.defineProperty(Navigator.prototype, "locks", locks);
+    }
+    return { ...h.log, stored: h.store.tokens };
+  },
+
   // Nothing can be stored at all: the refresh token is never spent.
   async storageUnavailable() {
     const h = harness({

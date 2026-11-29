@@ -58,12 +58,24 @@ export async function logout(
       await client.clearAll();
     }
   };
-  // Without Web Locks (an insecure context) the steps run unlocked, and a
-  // refresh in progress can still bring the earlier session back.
+  // Without Web Locks (an insecure context) the steps run unlocked; the
+  // refresh snippet refreshes nothing there.
   if (!("locks" in navigator)) return steps();
   // Under the lock the refresh takes: a refresh in progress finishes first
   // and is overwritten here, and one queued behind this finds no refresh
   // token and ends the session. So this waits as long as that refresh.
-  await navigator.locks.request(lockName, steps);
+  let started = false;
+  try {
+    await navigator.locks.request(lockName, () => {
+      started = true;
+      return steps();
+    });
+  } catch (error) {
+    // A step's rejection is the logout's. A lock refused before the steps
+    // began (an opaque origin, a document no longer fully active) runs
+    // them unlocked, and a refresh in progress may then undo the switch.
+    if (started) throw error;
+    await steps();
+  }
 }
 // #endregion logout

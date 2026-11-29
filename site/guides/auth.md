@@ -30,11 +30,12 @@ With tokens, the flow is:
    that context back, and so does a refresh that finishes after the switch, since it passes the tokens
    it saved to `updateAuth`. So log out in every tab, and in each remove the stored credential, call
    `updateAuth` and then `clearAll` under the refresh's Web Lock, by the same `lockName`
-   ([below](#refreshing-once-across-tabs)): the lock closes the race with a refresh in progress.
-   Without Web Locks (an insecure context) the steps run unlocked, and that race is open. A rejected
-   removal or switch is a failed logout: retry it, then call `clearAll()` again. A logout waits for a
-   refresh in progress, so the refresh's `load`, `refresh` and `save` must each be bounded, for example
-   with `AbortSignal.timeout`
+   ([below](#refreshing-once-across-tabs)): the lock closes the race with a refresh in progress, since
+   the refresh calls `updateAuth` before it releases the lock. The refresh snippet needs Web Locks, so
+   a secure context; without them it reports the session lost instead of refreshing, and the logout's
+   steps run unlocked. A rejected removal or switch is a failed logout: retry it, then call
+   `clearAll()` again. A logout waits for a refresh in progress, so the refresh's `load`, `refresh` and
+   `save` must each be bounded, for example with `AbortSignal.timeout`
    ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 5. Any tab refreshes and calls `client.updateAuth(newContext)`. The fetcher's optional `updateAuth` hook
    runs, the new context takes effect, and fetching resumes.
@@ -65,7 +66,10 @@ With a SharedWorker, every tab hears `authInvalid`. With a rotating refresh toke
 servers revoke the whole session when a spent one comes back; if every tab refreshed, all but the first
 would present a spent token. The examples' snippet refreshes under a Web Lock, one tab at a time: a tab
 that gets the lock after another's refresh compares the stored access token with the refused one (the
-event's `context`) and adopts the new tokens instead of refreshing again.
+event's `context`) and adopts the new tokens instead of refreshing again. It calls `updateAuth` before
+it releases the lock, so a logout under the same lock overwrites what it installed. Web Locks exist only
+in secure contexts (HTTPS, and `localhost`): without them the snippet refreshes nothing and ends the
+session through `onSessionLost`, since tabs refreshing unlocked would present one refresh token twice.
 
 <<< ../../examples/react-lwcharts/src/auth-refresh.ts{ts}
 
@@ -82,8 +86,11 @@ per extra tab.
   <figcaption id="demo-refresh">Two tabs of one origin share one access token. The backend expires it; tab 1 scrolls back, and the backend refuses its fetches. One tab refreshes the token under the lock and the other adopts it: the backend counts one refresh, both tabs stay signed in, and tab 1 receives the history it asked for. Recorded headless with Playwright from the demo hub's vanilla reference client; the counters above the page are its mock backend's. The two tabs are two frames of one page, which share the SharedWorker, the Web Lock and localStorage as two tabs do.</figcaption>
 </figure>
 
-The reference clients use the same scheme with a sign-in flow around it
-([`reference/shared/src/auth.ts`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/auth.ts)).
+The reference clients use the same scheme, `updateAuth` inside the lock included, with a sign-in flow
+around it
+([`reference/shared/src/auth.ts`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/auth.ts)),
+under a lock name of their own, `tscache-reference:auth-refresh`, which a logout there must pass as
+`lockName`.
 
 ## Why broadcast
 

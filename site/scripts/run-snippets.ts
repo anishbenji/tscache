@@ -797,6 +797,30 @@ const RUNS: Record<string, Run> = {
       });
     }
     check(locks.requested.length === taken, "the unlocked logout took a lock");
+    // A lock request refused before the steps began (an opaque origin, a
+    // document no longer fully active) runs the same steps unlocked.
+    const refused = new DOMException("no lock here", "SecurityError");
+    Object.defineProperty(navigator, "locks", {
+      value: { request: () => Promise.reject(refused) },
+      configurable: true,
+    });
+    try {
+      steps = [];
+      const settled = await logout(recorded, remove).then(
+        () => "resolved",
+        (error: unknown) => error,
+      );
+      check(
+        settled === "resolved",
+        `the refused logout settled with ${settled}`,
+      );
+      check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+    } finally {
+      Object.defineProperty(navigator, "locks", {
+        value: locks,
+        configurable: true,
+      });
+    }
     unsubscribe();
     check(logs.length === 0, `unexpected output: ${JSON.stringify(logs)}`);
   },
