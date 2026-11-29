@@ -27,7 +27,9 @@ With tokens, the flow is:
    fetch sends: no fetch issued after the switch carries the earlier session's context, and a refusal
    that arrives after it, of a fetch issued before it, is ignored, as below. A tab that connects
    afterwards with the earlier context, because it read the stored token before the logout, brings
-   that context back, so remove the stored credential before `updateAuth`, and log out in every tab
+   that context back, and so does a refresh that finishes after the switch, since it passes the tokens
+   it saved to `updateAuth`. So log out in every tab, and in each remove the stored credential, call
+   `updateAuth` and then `clearAll` under the refresh's Web Lock ([below](#refreshing-once-across-tabs))
    ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 5. Any tab refreshes and calls `client.updateAuth(newContext)`. The fetcher's optional `updateAuth` hook
    runs, the new context takes effect, and fetching resumes.

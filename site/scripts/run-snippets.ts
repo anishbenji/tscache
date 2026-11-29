@@ -8,9 +8,9 @@
 //
 // Bun is not a browser, so the page's environment is stood in for by
 // shims (installShims): the bundler's `?worker&url` and `?fetcher`
-// imports, a page origin for relative URLs, an EventSource, and no
-// workers, so every client falls back to in-process, as the chain does
-// where workers are missing.
+// imports, a page origin for relative URLs, an EventSource, Web Locks,
+// and no workers, so every client falls back to in-process, as the chain
+// does where workers are missing.
 
 import { readdirSync } from "node:fs";
 import {
@@ -180,6 +180,28 @@ class TestEventSource extends EventTarget {
   }
 }
 
+/** A stand-in for `navigator.locks`: exclusive locks only, no options. */
+class TestLocks {
+  readonly requested: string[] = [];
+  readonly #tails = new Map<string, Promise<unknown>>();
+
+  request<T>(name: string, callback: () => T | Promise<T>): Promise<T> {
+    this.requested.push(name);
+    const result = (this.#tails.get(name) ?? Promise.resolve()).then(
+      callback,
+      callback,
+    );
+    this.#tails.set(
+      name,
+      result.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return result;
+  }
+}
+
 function installShims(): void {
   // What a bundler gives these imports: a worker URL nothing will load
   // (there are no workers below), and the fetcher module's file URL.
@@ -209,6 +231,12 @@ function installShims(): void {
     );
   globalThis.fetch = Object.assign(pageFetch, realFetch);
   page.EventSource = TestEventSource;
+  // Web Locks, one holder at a time per name, in request order: the logout
+  // snippet takes the lock the refresh snippet takes.
+  Object.defineProperty(navigator, "locks", {
+    value: new TestLocks(),
+    configurable: true,
+  });
 }
 
 /** The last six hours, ending on the bar forming now. */
@@ -710,7 +738,16 @@ const RUNS: Record<string, Run> = {
     check(!persisted, "an in-process client claims to persist");
     await cache.put({ timestamps: [0], fields: { close: [1], volume: [2] } });
     check(typeof (await keepStorage()) === "boolean", "no answer to persist()");
-    await logout(client);
+    const locks = navigator.locks as unknown as TestLocks;
+    let removed = 0;
+    await logout(client, () => {
+      removed += 1;
+    });
+    check(removed === 1, `the stored credential was removed ${removed} times`);
+    check(
+      locks.requested.join() === "tscache-auth-refresh",
+      `the logout took the locks ${JSON.stringify(locks.requested)}`,
+    );
     unsubscribe();
     check(logs.length === 0, `unexpected output: ${JSON.stringify(logs)}`);
   },

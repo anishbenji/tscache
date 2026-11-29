@@ -37,16 +37,26 @@ export async function keepStorage(): Promise<boolean> {
 // #endregion storage
 
 // #region logout
-export async function logout(client: TscacheClient): Promise<void> {
-  // First the signed-out context (here none; pass yours if the fetcher
-  // needs one): the context in place is what the next fetch sends.
-  try {
-    await client.updateAuth(undefined);
-  } finally {
-    // Then, even when the switch rejected, empty every cache and, from a
-    // client of any hosting, the database too: resolves once the records
-    // are gone, or the clear gave up.
-    await client.clearAll();
-  }
+export async function logout(
+  client: TscacheClient,
+  removeStoredCredential: () => void | Promise<void>,
+): Promise<void> {
+  // Under the lock the refresh takes (the examples' refreshOnAuthInvalid):
+  // a refresh in progress finishes first and is overwritten here, and one
+  // queued behind this finds no refresh token and ends the session.
+  await navigator.locks.request("tscache-auth-refresh", async () => {
+    // First the stored credential, so that no tab or refresh reads it
+    // again, then the signed-out context (here none; pass yours if the
+    // fetcher needs one): the context in place is what the next fetch sends.
+    await removeStoredCredential();
+    try {
+      await client.updateAuth(undefined);
+    } finally {
+      // Then, even when the switch rejected, empty every cache and, from a
+      // client of any hosting, the database too: resolves once the records
+      // are gone, or the clear gave up.
+      await client.clearAll();
+    }
+  });
 }
 // #endregion logout

@@ -121,16 +121,24 @@ sensitive caches in memory; that is why `persist` is per cache. A logout replace
 `updateAuth`, since the context in place is what the next fetch sends, and then calls `clearAll()`,
 which empties every cache and the database. In this order, once the switch succeeds, no fetch issued
 after the clear carries the earlier session's credential, and the clear drops the responses of fetches issued before it
-([Credentials and refresh](/guides/auth)), until a tab connects with the earlier context: a tab that
-read the stored token before the logout brings it back when it connects afterwards. So remove the
-stored credential before `updateAuth`, and log out in every tab:
+([Credentials and refresh](/guides/auth)), until the earlier session's credential is installed again.
+A tab that read the stored token before the logout brings it back when it connects afterwards, and a
+refresh in progress brings it back when it finishes, since it saves its new tokens and passes them to
+`updateAuth`. So log out in every tab, and in each run the three steps (remove the stored credential,
+`updateAuth`, `clearAll`) under the Web Lock the refresh takes, `tscache-auth-refresh` in the
+[refresh snippet](/guides/auth#refreshing-once-across-tabs): a refresh in progress finishes first and
+the logout overwrites what it installed, and one queued behind the logout finds no refresh token and
+ends the session through `onSessionLost`:
 
 <<< @/snippets/persistence.ts#logout{ts}
 
 A fetcher `updateAuth` hook that rejects leaves the earlier context in place and must not hold up the
 clear, hence the `finally`. The logout has then not finished: the next fetch still sends the earlier
-credential, so treat the rejection as a failed logout and retry `updateAuth`, or close every tab, before
-a new session starts. A hook must accept the signed-out context. A hook that never settles holds up the
+credential, and its response is stored again after the clear. So treat the rejection as a failed
+logout: retry `updateAuth` until it succeeds, then call `clearAll()` again, before a new session
+starts. Closing every tab does not take their place, since persisted records and a worker kept running
+after its last tab can remain ([What is stored, and when](#what-is-stored-and-when)). A hook must accept
+the signed-out context. A hook that never settles holds up the
 logout too, since the switch waits for it, so bound the hook's own work, with a timeout on any request
 it makes.
 
