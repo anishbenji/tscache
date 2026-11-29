@@ -842,3 +842,4 @@ Two body lines break the brief's rule against a line starting `word:` (the commi
 - run 4, head `832853bd`: P0 0, P1 0, P2 0. The round 6 commits change wording only; no code line changed.
 - run 5, head `45289ba2`: P0 0, P1 0, P2 0. The narrowed oracle and the two R7-1 tests match the code; no `src/` line changed but two TSDoc comments.
 - run 6, head `07012941`: P0 0, P1 0, P2 0, P3 0. The R8-1 fix closes the superseded-writer retry for object and callable rejections; the other `failureOf` sites stay safe; no supply-chain change.
+- run 7, head `0f7b1939`: P0 0, P1 0, P2 0, P3 0. The read-first catches close the R9-2 load case and the `#attemptClear` barrier case; the other `failureOf` sites stay safe; no supply-chain change.
