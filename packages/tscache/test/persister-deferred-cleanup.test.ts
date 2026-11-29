@@ -421,6 +421,25 @@ describe("a removal pending when its cache stops (user decisions 131 A and 156 A
     expect(h.store.records("persist")).toEqual(seeded);
   });
 
+  it("R8-4: a supersede while the cleanup's own opening hangs answers at once, and no delete follows", async () => {
+    const { h, opening, loading, removal } = await pending();
+    const retry = deferred<MemoryStore>();
+    h.openStore.mockReturnValueOnce(retry.promise);
+    opening.reject(failed());
+    await finish(loading);
+    await tick();
+    expect(removal.done).toBe(false);
+
+    h.persister.supersede();
+    await tick();
+    expect(removal.done).toBe(true);
+
+    retry.resolve(h.store);
+    await tick(10_000);
+    expect(writes(h.store)).toEqual([]);
+    expect(h.store.records("persist")).toEqual(seeded);
+  });
+
   it("waits for the cleanup of another cache removed during the failed opening's stop reports", async () => {
     let removal: ReturnType<typeof tracked> | undefined;
     const h = harness({
