@@ -330,3 +330,6 @@ Not normative: `site/guides/persistence.md` (`:139-143`) drops ", and its first 
 
 - run 1, head `f1f785c2`: P0 0, P1 0, P2 0.
 - run 2, head `b9700911`: P0 0, P1 0, P2 0. Since run 1 only the `clearAll` TSDoc changed in `src/`; it matches the code.
+- run 3, head `7b9f8591`: P0 0, P1 0, P2 0. Since run 2 only the `Persister.open` TSDoc changed in `src/` (it matches
+  the code) and one test was added; dropping the rewrite mark on a later clear does not weaken the fence (the N135
+  relay keeps a lagging worker's pages off, pinned by the first deploy-skew fence test).
