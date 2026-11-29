@@ -29,7 +29,12 @@ With tokens, the flow is:
    afterwards with the earlier context, because it read the stored token before the logout, brings
    that context back, and so does a refresh that finishes after the switch, since it passes the tokens
    it saved to `updateAuth`. So log out in every tab, and in each remove the stored credential, call
-   `updateAuth` and then `clearAll` under the refresh's Web Lock ([below](#refreshing-once-across-tabs))
+   `updateAuth` and then `clearAll` under the refresh's Web Lock, by the same `lockName`
+   ([below](#refreshing-once-across-tabs)): the lock closes the race with a refresh in progress.
+   Without Web Locks (an insecure context) the steps run unlocked, and that race is open. A rejected
+   removal or switch is a failed logout: retry it, then call `clearAll()` again. A logout waits for a
+   refresh in progress, so the refresh's `load`, `refresh` and `save` must each be bounded, for example
+   with `AbortSignal.timeout`
    ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 5. Any tab refreshes and calls `client.updateAuth(newContext)`. The fetcher's optional `updateAuth` hook
    runs, the new context takes effect, and fetching resumes.

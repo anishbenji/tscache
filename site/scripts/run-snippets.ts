@@ -18,6 +18,7 @@ import {
   decodeSnapshot,
   type EncodedSnapshot,
   type GetResult,
+  type TscacheClient,
 } from "@anishbenji/tscache";
 import type { FetchRequest } from "@anishbenji/tscache/fetcher";
 import { createBackend } from "@examples/mock-backend/backend";
@@ -739,15 +740,63 @@ const RUNS: Record<string, Run> = {
     await cache.put({ timestamps: [0], fields: { close: [1], volume: [2] } });
     check(typeof (await keepStorage()) === "boolean", "no answer to persist()");
     const locks = navigator.locks as unknown as TestLocks;
-    let removed = 0;
-    await logout(client, () => {
-      removed += 1;
-    });
-    check(removed === 1, `the stored credential was removed ${removed} times`);
+    // The client as the logout sees it, recording its steps in order.
+    let steps: string[] = [];
+    const recorded = {
+      updateAuth: (context: unknown) => {
+        steps.push("updateAuth");
+        return client.updateAuth(context);
+      },
+      clearAll: () => {
+        steps.push("clearAll");
+        return client.clearAll();
+      },
+    } as unknown as TscacheClient;
+    const remove = () => {
+      steps.push("remove");
+    };
+    const allSteps = "remove,updateAuth,clearAll";
+    await logout(recorded, remove);
+    check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
     check(
       locks.requested.join() === "tscache-auth-refresh",
       `the logout took the locks ${JSON.stringify(locks.requested)}`,
     );
+    // The refresh's own lock name, when the app passes one.
+    steps = [];
+    await logout(recorded, remove, { lockName: "app-refresh" });
+    check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+    check(
+      locks.requested.at(-1) === "app-refresh",
+      `the logout took the locks ${JSON.stringify(locks.requested)}`,
+    );
+    // A removal that rejects skips the switch, still clears, and rejects.
+    steps = [];
+    const failure = new Error("the store refused");
+    const outcome = await logout(recorded, () => {
+      steps.push("remove");
+      return Promise.reject(failure);
+    }).then(
+      () => "resolved",
+      (error: unknown) => error,
+    );
+    check(outcome === failure, `the failed logout settled with ${outcome}`);
+    check(steps.join() === "remove,clearAll", `the logout ran ${steps.join()}`);
+    // Without Web Locks (an insecure context) the same steps run unlocked.
+    const taken = locks.requested.length;
+    Reflect.deleteProperty(navigator, "locks");
+    try {
+      check(!("locks" in navigator), "navigator.locks is still there");
+      steps = [];
+      await logout(recorded, remove);
+      check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+    } finally {
+      Object.defineProperty(navigator, "locks", {
+        value: locks,
+        configurable: true,
+      });
+    }
+    check(locks.requested.length === taken, "the unlocked logout took a lock");
     unsubscribe();
     check(logs.length === 0, `unexpected output: ${JSON.stringify(logs)}`);
   },

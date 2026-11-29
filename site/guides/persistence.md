@@ -125,22 +125,33 @@ after the clear carries the earlier session's credential, and the clear drops th
 A tab that read the stored token before the logout brings it back when it connects afterwards, and a
 refresh in progress brings it back when it finishes, since it saves its new tokens and passes them to
 `updateAuth`. So log out in every tab, and in each run the three steps (remove the stored credential,
-`updateAuth`, `clearAll`) under the Web Lock the refresh takes, `tscache-auth-refresh` in the
-[refresh snippet](/guides/auth#refreshing-once-across-tabs): a refresh in progress finishes first and
-the logout overwrites what it installed, and one queued behind the logout finds no refresh token and
-ends the session through `onSessionLost`:
+`updateAuth`, `clearAll`) under the Web Lock the
+[refresh snippet](/guides/auth#refreshing-once-across-tabs) takes. The lock closes the race with a
+refresh in progress: that refresh finishes first and the logout overwrites what it installed, and one
+queued behind the logout finds no refresh token and ends the session through `onSessionLost`:
 
 <<< @/snippets/persistence.ts#logout{ts}
 
-A fetcher `updateAuth` hook that rejects leaves the earlier context in place and must not hold up the
-clear, hence the `finally`. The logout has then not finished: the next fetch still sends the earlier
-credential, and its response is stored again after the clear. So treat the rejection as a failed
-logout: retry `updateAuth` until it succeeds, then call `clearAll()` again, before a new session
-starts. Closing every tab does not take their place, since persisted records and a worker kept running
-after its last tab can remain ([What is stored, and when](#what-is-stored-and-when)). A hook must accept
-the signed-out context. A hook that never settles holds up the
-logout too, since the switch waits for it, so bound the hook's own work, with a timeout on any request
-it makes.
+The lock closes that race only when both take the same one: pass `logout` the `lockName` the refresh
+is given (both default to `tscache-auth-refresh`). Web Locks exist only in secure contexts (HTTPS, and
+`localhost`); without them the snippet runs the same steps unlocked, and the race with a refresh in
+progress is open.
+
+A step that rejects must not hold up the clear, hence the `finally`. A removal that rejects skips the
+switch and leaves the stored credential for a tab or a refresh to read again; a fetcher `updateAuth`
+hook that rejects leaves the earlier context in place. Either way the logout has not finished: the next
+fetch still sends the earlier credential, and its response is stored again after the clear. So treat a rejected removal or switch as a failed logout: retry it until the removal and the
+switch both succeed, then call `clearAll()` again (calling `logout` again does all three), before a new
+session starts. Closing every tab does not take its place, since persisted records and a worker kept
+running after its last tab can remain ([What is stored, and when](#what-is-stored-and-when)). A hook
+must accept the signed-out context.
+
+A logout waits for the lock and then for the auth updates queued before its own, and tscache bounds
+neither wait. A refresh in progress in any tab holds the lock until it finishes, so the refresh's
+`load`, `refresh` and `save` must each be bounded, for example with `AbortSignal.timeout` on a request
+they make, as the React example's `refreshTokens` does. A fetcher `updateAuth` hook that never settles
+holds up the logout too, since the switch waits for it, so bound the hook's own work, with a timeout on
+any request it makes.
 
 `updateAuth` reaches the calling client's worker, or in-process its engine, and no other: a tab served
 by another worker, or by an engine of its own, replaces its own context at its logout.

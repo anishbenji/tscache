@@ -26,17 +26,26 @@
 // may rotate once each, always with the current refresh token.
 
 /**
+ * A logout waits for a refresh in progress, since it takes the same lock, so
+ * `load`, `save` and `refresh` must each settle within a bound.
+ *
  * @param client the tscache client of this tab
  * @param options.load returns the tokens all tabs share, `{ access, refresh }`
- *   (from localStorage, say); may return a promise
+ *   (from localStorage, say); may return a promise, which must settle within
+ *   a bound
  * @param options.save stores tokens where `load` finds them; may return a
- *   promise, which must reject if they were not stored
- * @param options.refresh exchanges a refresh token for new tokens
+ *   promise, which must reject if they were not stored and settle within a
+ *   bound
+ * @param options.refresh exchanges a refresh token for new tokens; must
+ *   settle within a bound, with a timeout on its request
+ *   (`AbortSignal.timeout` on a `fetch`)
  * @param options.toContext builds the fetcher context for an access token
  * @param options.accessOf returns the access token in a fetcher context
  *   (the inverse of `toContext`)
  * @param options.onSessionLost called with the error when the session cannot
  *   be recovered (send the user to sign in)
+ * @param options.lockName the Web Lock a refresh runs under,
+ *   `tscache-auth-refresh` by default; a logout must take the same one
  * @returns the unsubscribe function
  */
 export function refreshOnAuthInvalid(

@@ -40,23 +40,30 @@ export async function keepStorage(): Promise<boolean> {
 export async function logout(
   client: TscacheClient,
   removeStoredCredential: () => void | Promise<void>,
+  // The refresh's lock: the same default as refreshOnAuthInvalid's.
+  { lockName = "tscache-auth-refresh" }: { lockName?: string } = {},
 ): Promise<void> {
-  // Under the lock the refresh takes (the examples' refreshOnAuthInvalid):
-  // a refresh in progress finishes first and is overwritten here, and one
-  // queued behind this finds no refresh token and ends the session.
-  await navigator.locks.request("tscache-auth-refresh", async () => {
-    // First the stored credential, so that no tab or refresh reads it
-    // again, then the signed-out context (here none; pass yours if the
-    // fetcher needs one): the context in place is what the next fetch sends.
-    await removeStoredCredential();
+  const steps = async () => {
     try {
+      // First the stored credential, so that no tab or refresh reads it
+      // again, then the signed-out context (here none; pass yours if the
+      // fetcher needs one): the context in place is what the next fetch
+      // sends. A rejection of either is a failed logout, to retry.
+      await removeStoredCredential();
       await client.updateAuth(undefined);
     } finally {
-      // Then, even when the switch rejected, empty every cache and, from a
+      // Then, even when a step rejected, empty every cache and, from a
       // client of any hosting, the database too: resolves once the records
       // are gone, or the clear gave up.
       await client.clearAll();
     }
-  });
+  };
+  // Without Web Locks (an insecure context) the steps run unlocked, and a
+  // refresh in progress can still bring the earlier session back.
+  if (!("locks" in navigator)) return steps();
+  // Under the lock the refresh takes: a refresh in progress finishes first
+  // and is overwritten here, and one queued behind this finds no refresh
+  // token and ends the session. So this waits as long as that refresh.
+  await navigator.locks.request(lockName, steps);
 }
 // #endregion logout
