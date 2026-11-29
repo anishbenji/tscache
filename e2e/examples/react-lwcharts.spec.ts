@@ -127,8 +127,16 @@ test("after a lost session, one tab's sign-in recovers every tab", async ({
     ).toBeVisible(NEXT_REFRESH);
     await expect(page.getByTestId("auth")).toHaveText("pending");
   }
+  // A tab opened now hears the refusal once, right after it connects, and
+  // its refresh handler, installed before the client is set, ends the
+  // session too (Codex round 1 of step 142, R1-4).
+  const c = await openTab(context);
+  await expect(c.getByTestId("authInvalid")).toHaveText("1", NEXT_REFRESH);
+  await expect(c.getByRole("button", { name: "Sign in again" })).toBeVisible(
+    NEXT_REFRESH,
+  );
   await a.getByRole("button", { name: "Sign in again" }).click();
-  for (const page of [a, b]) {
+  for (const page of [a, b, c]) {
     await expect(page.getByTestId("auth")).toHaveText("ok", NEXT_REFRESH);
     await expect(
       page.getByRole("button", { name: "Sign in again" }),
