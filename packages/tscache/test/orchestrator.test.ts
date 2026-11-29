@@ -1776,6 +1776,20 @@ describe("clearAll ends the auth episode (step 142, S1.1)", () => {
     ]);
     expect(log().auth).toEqual([]);
   });
+
+  it("D2: clearAll while auth is valid keeps the refusal, so a join cannot bring it back", async () => {
+    // Codex round 1, R1-3: an episode that an updateAuth already ended is
+    // not ended again, so the step 133 refused-material rule still holds.
+    const { server, a } = await invalidated({ token: "old" });
+    log().mode = "ok";
+    await a.request("updateAuth", { context: { token: "new" } });
+    await a.request("clearAll", {});
+
+    const c = await join(server, { token: "old" });
+    expect(log().auth).toEqual([{ token: "new" }]);
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toEqual({ token: "new" });
+  });
 });
 
 describe("sameMaterial (step 133)", () => {
