@@ -1,6 +1,6 @@
 # Step 159 — one checklist line for statements of what can remain on disk
 
-Branch: `chore/159-checklist-durability-statements` · Reviewer: pre-review 1 (Claude Fable 5.2), not the gate; Codex · Rounds: 2 · Status: open · Verdict after triage: pending
+Branch: `chore/159-checklist-durability-statements` · Reviewer: pre-review 1 (Claude Fable 5.2), not the gate; Codex · Rounds: 3 · Status: settled · Verdict after triage: merge
 
 ## Scope
 
@@ -25,6 +25,8 @@ On the head after Codex round 2's fixes, with `origin/main` (`b4ca1ac6`) merged 
 - `git diff --check`: clean.
 
 The full `bun run ci` was not run on this head: the change is one Markdown line in the checklist and this review file, with no code, test or configuration change, and `ci` fails on `main` until step 160 lands (R1-1). It is run, and recorded here, once `main` with step 160 is merged in. GitHub runs `ci` on the pull request.
+
+On head `eb965bfa` (`main` with step 160 merged in), `bun run ci`, run on the host by the director's round script immediately before Codex round 3: exit 0. Vitest 193 files and 3,909 tests passed, Playwright 229 passed, and the bench smoke was `ok`.
 
 ## Pre-review 1 (Claude Fable 5.2), not the gate
 
@@ -64,6 +66,14 @@ On head `48f6ae5c`. One P1 and two P2. Each finding was checked before it was fi
 | R2-1 | P1  | `bun run ci` still fails the worker size gate (21.42 kB Brotli against a 21.31 kB budget), the failure R1-1 recorded                                                                                                 | accepted | Not this step's change: `main`'s worker budget fails, and step 160 fixes it there. `main` with step 160 is merged into this branch, `bun run ci` is run on that head and its result is recorded here.                                                                                             | —          |
 | R2-2 | P2  | Before step 144 merges, a passage that says every record stays after a timed-out `clearAll()` matches A§4.10.1 on `main` and passes the check, although A§4.10.7 lets a pending clear commit late                    | partly   | The pointer does not validate the claim; it is silent on it. The residue is valid: the item gave no route for A§4.10.1 itself being wrong, and Scope's claim that the pointer reads correctly against either text overstated. The item now files such a case against A§4.10.1, and Scope says so. | `c9cb143c` |
 | R2-3 | P2  | The item files a changed passage's defect against an unchanged, correct A§4.10.1, so the faulty passage (for example TSDoc claiming a superseded worker's `invalidate()` deletes from disk) draws no primary finding | accepted | The item now files a passage that claims more than A§4.10.1 allows against the changed passage, citing A§4.10.1, with any other affected passages listed in the same finding; A§4.10.1 is the target only when its own statement is wrong or incomplete.                                          | `c9cb143c` |
+
+## Codex round 3 — reviewer verdict: merge
+
+On head `eb965bfa`. One nit; no P0, P1 or P2. Every accepted finding of rounds 1 and 2 was confirmed fixed or moot.
+
+| #    | Sev | Finding                                                                         | Decision | Resolution                                        |
+| ---- | --- | ------------------------------------------------------------------------------- | -------- | ------------------------------------------------- |
+| R3-1 | nit | The verification section did not record the `bun run ci` run on the merged head | accepted | Recorded under Verification: exit 0 on `eb965bfa` |
 
 ## Never paths touched
 
