@@ -78,10 +78,11 @@ retry succeeds. A write that is refused for quota, or that still fails after tho
 the cache. A load whose read fails or does not finish in time stops the cache too, and a database that
 cannot be opened, or a persistence module that does not load, stops every persisted cache of the worker.
 After the browser closes the database connection, a later load or write stops its cache with `'error'`.
-A call that removes coverage (`invalidate`, `clear`, a watermark moved back, a version change,
-`clearAll`) answers once the removal is durable or, after the cache's persistence has stopped, once the
+A call that removes coverage from one cache (`invalidate`, `clear`, a watermark moved back, a version
+change) answers once the removal is durable or, after the cache's persistence has stopped, once the
 persister releases it, at most about ten seconds, or fifteen when it also waits for the persistence
-module to load. What the disk holds when
+module to load; `clearAll()` answers once its own clear has settled
+([Sensitive data and logout](#sensitive-data-and-logout)). What the disk holds when
 such a call resolves after a stop, and what a later session can load, is set out in
 [architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive),
 What can outlive a removal. A stop while `cache()` loads is emitted before the handle exists, so listen
