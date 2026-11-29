@@ -784,3 +784,4 @@ Items 1-3 are normative (`docs/architecture.md`); item 4 is not.
 - run 3, head `11276908`: P0 0, P1 0, P2 0.
 - run 4, head `832853bd`: P0 0, P1 0, P2 0. The round 6 commits change wording only; no code line changed.
 - run 5, head `45289ba2`: P0 0, P1 0, P2 0. The narrowed oracle and the two R7-1 tests match the code; no `src/` line changed but two TSDoc comments.
+- run 6, head `07012941`: P0 0, P1 0, P2 0, P3 0. The R8-1 fix closes the superseded-writer retry for object and callable rejections; the other `failureOf` sites stay safe; no supply-chain change.
