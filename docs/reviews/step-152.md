@@ -355,3 +355,4 @@ Not normative: `site/guides/persistence.md` (`:141`), "starts empty and is fetch
 - run 3, head `7b9f8591`: P0 0, P1 0, P2 0. Since run 2 only the `Persister.open` TSDoc changed in `src/` (it matches
   the code) and one test was added; dropping the rewrite mark on a later clear does not weaken the fence (the N135
   relay keeps a lagging worker's pages off, pinned by the first deploy-skew fence test).
+- run 4, head `6f2c4150`: P0 0, P1 0, P2 0. No `src/` change since run 3; one test added (the idle-open rewrite after a clear, which only deletes), wording, and a clean merge of main.
