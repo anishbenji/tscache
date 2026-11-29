@@ -138,7 +138,7 @@ emptied.
 
 After a `clearAll`, every SharedWorker that ran it, the caller's and each one it reached, loads nothing
 more from the database for the rest of its life: a persisted cache it first opens afterwards starts
-empty and is fetched (the open rule is in §4.10.6 of the
+empty and is fetched again on demand (the open rule is in §4.10.6 of the
 [architecture](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4106-the-persister-open-the-writer-write-behind-and-flush-n46-n49-n50-n54-n58-n59-n61),
 under Open). So no worker that has cleared can serve back pre-logout records that a slower worker wrote
 late. A worker started later loads as usual.
