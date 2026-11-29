@@ -294,6 +294,11 @@ Run 1 (Claude), base `b4ca1ac6`, head `b4fecb61`: P0 0, P1 0, P2 0. Checked: no 
 
 Hardening noted by the lane and accepted by the director: `importedUrl` did not check that `resolve` returns a string, so a bundler's replacement that returned a promise would make every worker announce one wrong URL (the two-writer overlap). `aa6e8aa1` keeps the resolved value only when it is a string, else the raw string. Its implementer test in `orchestrator.test.ts`, "keeps the raw specifier when the import resolver returns a non-string (step 147)", was written first and seen failing (`expected Promise{…} to be './fetcher.js'`).
 
+Run 2 (Claude), base `b4ca1ac6`, head `a5a7b672`: P0 0, P1 0, P2 0; the hardening is in place.
+
+Run 3 (Claude), base `abd928eb`, head `e640377d`: P0 0, P1 0, P2 0. Since run 2 one static line in test 37b and docs;
+no change under `src/`.
+
 ## Verification of the pre-review fixes
 
 - `bunx tsc --noEmit -p packages/tscache`: clean.
