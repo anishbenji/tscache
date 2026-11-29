@@ -207,6 +207,8 @@ export class Persister {
    * then (N58).
    */
   #absorbed: { cache: Tracked; removals: number; deadline: number }[] = [];
+  /** The highest removal of each cache the pending clear holds already. */
+  #heldUpTo = new Map<Tracked, number>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #timerAt = Infinity;
   /** close() callers waiting for the writer to drain. */
@@ -656,8 +658,14 @@ export class Persister {
    * each one's own deadline does (revised B).
    */
   #holdBy(cache: Tracked, removals: number): void {
+    // Each removal is held once per clear (step 150, round 1); one whose
+    // deadline is not before the clear's is answered by the clear itself.
+    const from = Math.max(cache.durable, this.#heldUpTo.get(cache) ?? 0);
+    if (removals <= from) return;
+    this.#heldUpTo.set(cache, removals);
+    const clearBy = this.#barrier?.deadline ?? Infinity;
     for (const { n, at } of cache.deadlines) {
-      if (n > cache.durable && n <= removals) {
+      if (n > from && n <= removals && at < clearBy) {
         this.#absorbed.push({ cache, removals: n, deadline: at });
       }
     }
@@ -987,6 +995,7 @@ export class Persister {
   #clearSucceeded(job: Job): void {
     this.#barrier = undefined;
     this.#absorbed = [];
+    this.#heldUpTo.clear();
     this.#current = undefined;
     // The disk is empty, strict, and nothing was written after the clear,
     // which was the cleanup of a cache stopped meanwhile too (R3-2).
@@ -1021,6 +1030,7 @@ export class Persister {
     this.#atomically(() => {
       this.#barrier = undefined;
       this.#absorbed = [];
+      this.#heldUpTo.clear();
       this.#unqueue(job);
       if (this.#current === job) this.#current = undefined;
       // A superseded persister keeps that reason for later opens (N131).
@@ -1364,7 +1374,8 @@ export class Persister {
     const within = taken.rewrite ? undefined : taken.pages;
     if (this.#superseded) {
       // A deletion only: no data, and the cache record stays (step 150).
-      // The store deletes every page when the record names another layout.
+      // The store deletes every page when the record names another layout
+      // or is absent.
       return {
         deletePages: within ?? [{ ...EVERY_PAGE }],
         putPages: [],
