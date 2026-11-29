@@ -8,6 +8,7 @@ import {
   allPages,
   batch,
   config,
+  deletionLayout,
   fixture,
   requireCache,
   requirePage,
@@ -235,6 +236,45 @@ function conformance(label: string, make: () => Promise<PersistStore>): void {
           pages: [],
         });
         expect(await store.read("other")).toEqual(other);
+      } finally {
+        store.close();
+      }
+    });
+
+    it("R1-1: a superseded deletion with no cache record removes every page of that cache", async () => {
+      const store = await make();
+      try {
+        const orphaned = fixture({ segmentSlotCap: 2 }, [0, 9]);
+        const other = fixture({ id: "other" });
+        await store.write("persist", {
+          deletePages: [],
+          putPages: orphaned.pages,
+          putCache: null,
+          strict: true,
+        });
+        await store.write("other", {
+          deletePages: [],
+          putPages: other.pages,
+          putCache: requireCache(other),
+          strict: false,
+        });
+        expect(await store.read("persist")).toEqual({
+          cache: undefined,
+          pages: orphaned.pages,
+        });
+
+        // The read queues behind the write while its layout lookup is pending.
+        const deletion = store.write("persist", {
+          deleteAllOnConfigMismatch: deletionLayout(),
+          deletePages: [{ start: 2, end: 2 }],
+          putPages: [],
+          putCache: undefined,
+          strict: true,
+        });
+        const [, after] = await Promise.all([deletion, store.read("persist")]);
+        expect(await store.read("other")).toEqual(other);
+        expect(after.cache).toBeUndefined();
+        expect(after.pages.map(({ page }) => page)).toEqual([]);
       } finally {
         store.close();
       }

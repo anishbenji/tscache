@@ -204,11 +204,13 @@ class IdbStore implements PersistStore {
       // between the read and the deletion (N57 amendment of 2026-11-28).
       const stored = caches.get(cacheId);
       stored.onsuccess = () => {
+        // An absent record is an unknown layout: another writer's pages can
+        // outlive it and a later record revives them (step 150, round 1).
         const record = stored.result as CacheRecord | undefined;
         remove(
-          record === undefined ||
-            (record.format === layout.format &&
-              sameValue(record.config, layout.config))
+          record !== undefined &&
+            record.format === layout.format &&
+            sameValue(record.config, layout.config)
             ? plan.deletePages
             : EVERY_PAGE,
         );

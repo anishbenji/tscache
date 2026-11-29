@@ -469,6 +469,44 @@ it.each([4096, 32768])(
   },
 );
 
+it("R1-1: a later write cannot revive a slot withdrawn by a superseded worker without a cache record", async () => {
+  const store = new MemoryStore();
+  const currentConfig = config({ segmentSlotCap: 2 });
+  const first = harness(options, store);
+  const second = harness(options, store);
+  for (const worker of [first, second]) {
+    worker.engine.cache(currentConfig);
+    await worker.persister.open(id);
+  }
+  first.engine.put(id, batch([0]));
+  await finish(first.persister.flush());
+  second.engine.put(id, batch([9]));
+  await finish(second.persister.flush());
+  await finish(
+    removing(first, () => first.engine.invalidate(id, span(0))).promise,
+  );
+  const orphaned = store.records(id);
+  expect(orphaned.cache).toBeUndefined();
+  expect(orphaned.pages.map(({ page }) => page)).toEqual([4]);
+
+  const old = harness(options, store);
+  old.engine.cache(config({ segmentSlotCap: 4 }));
+  old.persister.supersede();
+  await old.persister.open(id);
+  old.engine.put(id, batch([9]));
+  await finish(removing(old, () => old.engine.invalidate(id, span(9))).promise);
+
+  second.engine.put(id, batch([20]));
+  await finish(second.persister.flush());
+  const fresh = harness(options, store);
+  fresh.engine.cache(currentConfig);
+  await fresh.persister.open(id);
+  expect(fresh.engine.get(id, span(20)).timestamps).toEqual(
+    new Float64Array([20]),
+  );
+  expect(fresh.engine.get(id, span(9)).timestamps).toEqual(new Float64Array());
+});
+
 it.each(["recovers", "keeps failing"] as const)(
   "Revised B: each coalesced removal keeps its deadline when the store %s",
   async (outcome) => {

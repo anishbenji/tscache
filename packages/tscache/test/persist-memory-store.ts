@@ -189,10 +189,11 @@ export class MemoryStore implements PersistStore {
       if (error !== undefined) throw error;
       const cache = this.caches.get(cacheId);
       const expected = copy.deleteAllOnConfigMismatch;
+      // An absent record is an unknown layout, as in the IndexedDB store.
       const deleteAll =
         expected !== undefined &&
-        cache !== undefined &&
-        (expected.format !== cache.format ||
+        (cache === undefined ||
+          expected.format !== cache.format ||
           layoutKey(expected.config) !== layoutKey(cache.config));
       const next = new Map(this.pages.get(cacheId));
       for (const page of next.keys())

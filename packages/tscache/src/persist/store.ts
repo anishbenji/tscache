@@ -37,8 +37,8 @@ export interface WritePlan {
    * A superseded worker's deletion (§4.10.6, N57 amendment of 2026-11-28):
    * the layout its pages are numbered by. When the cache record the write's
    * own transaction finds has another format or structural config (N20),
-   * every page of the cache goes instead of `deletePages`; the cache record
-   * stays. Set only with `putPages` empty and `putCache` undefined.
+   * or there is none, every page of the cache goes instead of `deletePages`;
+   * a cache record found stays. Set only with `putPages` empty and `putCache` undefined.
    */
   deleteAllOnConfigMismatch?: RecordLayout;
 }
