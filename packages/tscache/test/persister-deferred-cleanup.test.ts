@@ -409,6 +409,41 @@ describe("a removal pending when its cache stops (user decisions 131 A and 156 A
     expect(h.store.records("persist")).toEqual(seeded);
   });
 
+  it("R9-1: a rejected cleanup opening releases only that cache's removal", async () => {
+    const h = harness();
+    const shared = deferred<MemoryStore>();
+    const cleanupA = deferred<MemoryStore>();
+    const cleanupB = deferred<MemoryStore>();
+    h.openStore
+      .mockReturnValueOnce(shared.promise)
+      .mockReturnValueOnce(cleanupA.promise)
+      .mockReturnValueOnce(cleanupB.promise);
+    for (const id of ["A", "B"]) {
+      h.engine.cache(config({ id }));
+      h.store.seed(id, fixture({ id }, [0, 4]));
+    }
+    const opens = Promise.all([h.persister.open("A"), h.persister.open("B")]);
+    const removalA = invalidate(h, "A");
+    const removalB = invalidate(h, "B");
+
+    shared.reject(failed());
+    await opens;
+    await tick();
+    expect(h.openStore).toHaveBeenCalledTimes(2);
+    expect(removalA.done).toBe(false);
+    expect(removalB.done).toBe(false);
+
+    cleanupA.reject(failed());
+    await finish(removalA.promise);
+    expect.soft(h.openStore).toHaveBeenCalledTimes(3);
+    expect.soft(removalB.done).toBe(false);
+
+    cleanupB.resolve(h.store);
+    await finish(removalB.promise);
+    expect(writes(h.store).map((write) => write.cacheId)).toEqual(["B"]);
+    expect(h.store.records("B")).toEqual(empty);
+  });
+
   it("answers at the cleanup's deadline when its own opening hangs and keeps the records", async () => {
     const { h, opening, loading, removal } = await pending();
     h.openStore.mockReturnValueOnce(deferred<MemoryStore>().promise);

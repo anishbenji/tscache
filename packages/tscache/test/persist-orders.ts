@@ -950,11 +950,63 @@ function check(run: Run, final: boolean): void {
     }
   }
 
-  const failedBetween = (from: number, to: number) =>
-    openers.some(
-      (o) =>
-        o.end !== undefined && !o.end.ok && from < o.end.seq && o.end.seq < to,
+  // R9-1: a fresh opening's failure belongs to the first eligible cleanup
+  // in writer order. A second cache cannot use the same failure to answer.
+  const cleanupOpenFailures = new Map<string, number>();
+  for (const o of openers) {
+    if (o.unloaded || o.end?.ok !== false) continue;
+    const failedAt = o.end.seq;
+    let owner: { id: string; due: Point } | undefined;
+    for (const id of IDS) {
+      const stop = stopOf(id);
+      if (
+        stop === undefined ||
+        stop.seq >= failedAt ||
+        cleanupOpenFailures.has(id)
+      )
+        continue;
+      const ownRemovals = removalsOf(id);
+      const first = ownRemovals.find(
+        (r) => made(r) < failedAt && deferredAt(id, made(r)),
+      );
+      const due = queuedAtStop(id, stop)
+        ? stop
+        : (first?.removed ?? first?.start);
+      if (
+        due === undefined ||
+        o.start.time >= due.time + T ||
+        ownRemovals.some(
+          (r) =>
+            (pendingAt(r, stop) || made(r) >= due.seq) &&
+            (r.end?.seq ?? Infinity) < failedAt,
+        )
+      )
+        continue;
+      if (owner === undefined || due.seq < owner.due.seq) owner = { id, due };
+    }
+    if (owner !== undefined) cleanupOpenFailures.set(owner.id, failedAt);
+  }
+  const cleanupOpeningFailed = (id: string, before: number): boolean => {
+    if ((cleanupOpenFailures.get(id) ?? Infinity) < before) return true;
+    // Without a persister, concurrent cleanups share a store opening
+    // (§4.10.8). An op held for the chunk can start its cleanup before
+    // the hosting delivers the stop report.
+    const first = removalsOf(id).find((r) => r.removed !== undefined);
+    const stop = stopOf(id);
+    return (
+      first !== undefined &&
+      stop !== undefined &&
+      openers.some(
+        (o) =>
+          o.unloaded &&
+          o.end?.ok === false &&
+          o.start.seq < (first.end?.seq ?? Infinity) &&
+          (Math.max(made(first), stop.seq) < o.end.seq ||
+            o.end.step === (first.removed ?? first.start).step) &&
+          o.end.seq < before,
+      )
     );
+  };
 
   // N58, §4.10.6 Durability: a removal answers once its records are gone,
   // or once a failure the spec names released it.
@@ -999,7 +1051,7 @@ function check(run: Run, final: boolean): void {
       stopped &&
       stop !== undefined &&
       !storeOpenAt(Math.min(a.seq, stop.seq)) &&
-      (failedBetween(stop.seq, a.seq) ||
+      (cleanupOpeningFailed(id, a.seq) ||
         openers.some((o) => o.start.seq < a.seq && abandoned(o)));
     // N61, §4.10.6 The writer: its cleanup's deadline passed while a store
     // call or an opening still held the writer or the store.
@@ -1034,13 +1086,14 @@ function check(run: Run, final: boolean): void {
     });
     // §4.10.6 Stopping: a stop with no store open, which did not end the
     // load and held no pending removal, has no cleanup at all. A stop
-    // after a failed opening defers its cleanup instead.
+    // after a failed opening defers its cleanup instead. An earlier failed
+    // opening rules out this exception; it cannot release a cleanup.
     const noCleanup =
       stopped &&
       stop !== undefined &&
       !loadStop(id) &&
       !storeOpenAt(stop.seq) &&
-      !failedBetween(-1, stop.seq) &&
+      !openers.some((o) => o.end?.ok === false && o.end.seq < stop.seq) &&
       made(r) > stop.seq &&
       !pendingAtStop(id);
     // §4.10.6 Failures, one cleanup at most: an earlier removal waited
@@ -1094,7 +1147,7 @@ function check(run: Run, final: boolean): void {
       // R7-1: only the hosting's clear after a chunk failure can stand in
       // for this cleanup. A later persister clear leaves it queued.
       !storeClears.some((k) => k.unloaded && settledAfterStop(k)) &&
-      !failedBetween(stop.seq, a.seq) &&
+      !cleanupOpeningFailed(id, a.seq) &&
       a.time - stop.time < T
     ) {
       run.fail(
