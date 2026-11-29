@@ -5,10 +5,12 @@ import {
   clearAll,
   fakeTime,
   finish,
+  harness,
   opened,
   tick,
   writes,
 } from "./persist-harness";
+import { deferred, type MemoryStore } from "./persist-memory-store";
 import {
   allPages,
   batch,
@@ -338,6 +340,84 @@ describe("other rejections and the clearAll barrier keep their rules", () => {
       expect(h.stopped).toEqual([{ cacheId: "persist", reason: "superseded" }]);
       expect.soft(write).toHaveBeenCalledTimes(1);
       expect(h.store.records("persist").pages).toHaveLength(0);
+    },
+  );
+
+  it.each(["object", "function"])(
+    "R9-2, §4.10.5 rule 2: a rejected read's %s message getter can abandon the load and keep the rewrite",
+    async (kind) => {
+      const h = harness();
+      h.engine.cache(config());
+      const read = h.store.gate("read");
+      const opening = h.persister.open("persist");
+      await read.entered;
+      const rejection = kind === "object" ? {} : () => undefined;
+      Object.defineProperty(rejection, "message", {
+        get(): string {
+          h.engine.put("persist", batch([0]));
+          return "read failed";
+        },
+      });
+      read.reject(rejection);
+      await opening;
+      await finish(h.persister.flush());
+
+      expect.soft(h.stopped).toEqual([]);
+      expect.soft(writes(h.store)).toHaveLength(1);
+      expectRecords(h.store.records("persist"), h.engine);
+    },
+  );
+
+  it.each(["store opening", "store clear"])(
+    "§4.10.6, N129: superseding in an expired %s rejection leaves the next clear barrier intact",
+    async (site) => {
+      const timeoutMs = 5000;
+      const h = harness({ timeoutMs });
+      const opening = deferred<MemoryStore>();
+      const firstClear =
+        site === "store opening" ? undefined : h.store.gate("clearAll");
+      if (firstClear === undefined)
+        h.openStore.mockReturnValueOnce(opening.promise);
+      const nextClear = h.store.gate("clearAll");
+      const clearing = tracked(clearAll(h));
+      h.engine.cache(config());
+      await h.persister.open("persist");
+      await tick();
+      await firstClear?.entered;
+
+      // The deadline has passed on the clock the persister reads, while its
+      // timer is still pending. The getter steps the writer via supersede().
+      const fakeNow = performance.now.bind(performance);
+      vi.spyOn(performance, "now").mockImplementation(
+        () => fakeNow() + timeoutMs + 1,
+      );
+      let following: ReturnType<typeof tracked> | undefined;
+      const rejection = {
+        get message(): string {
+          h.persister.supersede();
+          following = tracked(clearAll(h));
+          return "clear failed";
+        },
+      };
+      (firstClear ?? opening).reject(rejection);
+      await tick();
+      expect(clearing.done).toBe(true);
+      expect(h.stopped).toEqual([{ cacheId: "persist", reason: "superseded" }]);
+      expect(following?.done).toBe(false);
+      await nextClear.entered;
+      const clearCalls = () => h.store.log.filter((c) => c.kind === "clearAll");
+      const attempts = firstClear === undefined ? 1 : 2;
+      expect(clearCalls()).toHaveLength(attempts);
+
+      // The joining call must share the new barrier. A stale failure of the
+      // first clear can erase that barrier and let a second store call start.
+      const joining = tracked(clearAll(h));
+      nextClear.release();
+      await tick();
+      expect(following?.done).toBe(true);
+      expect(joining.done).toBe(true);
+      expect(clearCalls()).toHaveLength(attempts);
+      expect(h.stopped).toEqual([{ cacheId: "persist", reason: "superseded" }]);
     },
   );
 

@@ -606,9 +606,11 @@ export class Persister {
     try {
       stored = await store.read(cache.id);
     } catch (error) {
+      // Read first: the rejection's getters can abandon the load (R9-2).
+      const failure = failureOf(error);
       // As after the load deadline (user decisions 95 and 113 A, N59).
       if (cache.status === "loading") {
-        this.#stop(cache, "error", failureOf(error), "deferred");
+        this.#stop(cache, "error", failure, "deferred");
       }
       return;
     }
@@ -1095,7 +1097,7 @@ export class Persister {
     try {
       plan = this.#plan(cache, taken);
     } catch (error) {
-      this.#rejected(job, cache, taken, error);
+      this.#rejected(job, cache, taken, failureOf(error));
       return;
     }
     const store = await this.#ensureStore();
@@ -1103,7 +1105,7 @@ export class Persister {
     try {
       await store.write(cache.id, plan);
     } catch (error) {
-      if (this.#current === job) this.#rejected(job, cache, taken, error);
+      this.#rejected(job, cache, taken, failureOf(error));
       return;
     }
     // Abandoned at its deadline: the result is ignored.
@@ -1143,11 +1145,10 @@ export class Persister {
   /**
    * A rejected attempt: put the state back and retry after debounceMs, under
    * the same deadline. A quota error stops the cache at once instead (N47).
+   * The caller reads the rejection first; its getters can supersede the
+   * worker, and then the job is gone and no state comes back (N129).
    */
-  #rejected(job: Job, cache: Tracked, taken: Taken, error: unknown): void {
-    const failure = failureOf(error);
-    // Reading the rejection can run its getters, and one can supersede the
-    // worker: the job is gone then, and no state comes back (N129).
+  #rejected(job: Job, cache: Tracked, taken: Taken, failure: Failure): void {
     if (this.#current !== job) return;
     job.error = failure;
     if (job.final) {
@@ -1209,8 +1210,10 @@ export class Persister {
     try {
       store = await this.#storeFor(true);
     } catch (error) {
+      // Read first: the rejection's getters can step the writer (N129).
+      const failure = failureOf(error);
       if (this.#current === job) {
-        this.#clearFailed(job, "unavailable", failureOf(error));
+        this.#clearFailed(job, "unavailable", failure);
         this.#pump();
       }
       return;
@@ -1220,8 +1223,9 @@ export class Persister {
       try {
         await store.clearAll();
       } catch (error) {
+        const failure = failureOf(error);
         if (this.#current !== job) return;
-        job.error = failureOf(error);
+        job.error = failure;
         job.due = this.#now() + this.#debounceMs;
         this.#current = undefined;
         this.#queue.push(job);
