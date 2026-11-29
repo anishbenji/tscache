@@ -896,4 +896,57 @@ describe("lefthook.yml pre-commit", () => {
       run: "bun run typecheck",
     });
   });
+
+  // Runs the hook's `fixed` group in the throwaway repository on a commit
+  // that only deletes a file, with a stub `typecheck` script that records
+  // that it ran and exits with `code`: Lefthook must run the job and pass its
+  // exit status on (step 156, Codex round 3). No real tsc, no gitleaks.
+  // The deleted file is a JSON module, which an import can name as well as a
+  // .ts one: a job filtered to `*.ts` files, or one that names
+  // {staged_files}, would skip it. When the job is skipped, Lefthook 2.2.2
+  // exits 1 for `--job fixed` too, so the marker is what tells the two apart.
+  function runFixedOnDeletion(code: 0 | 1) {
+    const bun = spawnSync("bun", ["--version"], { env, encoding: "utf8" });
+    if (bun.error !== undefined || bun.status !== 0) {
+      throw new Error(
+        "bun must be on PATH: the pre-commit type check runs `bun run typecheck`",
+      );
+    }
+    copyFileSync(join(ROOT, "lefthook.yml"), join(dir, "lefthook.yml"));
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        private: true,
+        scripts: { typecheck: `echo ran >> ran.log && exit ${code}` },
+      }),
+    );
+    commit("imported.json");
+    git(["rm", "-q", "imported.json"]);
+    const lefthook = join(ROOT, "node_modules", ".bin", "lefthook");
+    return spawnSync(lefthook, ["run", "pre-commit", "--job", "fixed"], {
+      cwd: dir,
+      env: { ...env, LEFTHOOK_CONFIG: join(dir, "lefthook.yml") },
+      encoding: "utf8",
+    });
+  }
+
+  const ranLog = () => {
+    try {
+      return readFileSync(join(dir, "ran.log"), "utf8");
+    } catch {
+      return "";
+    }
+  };
+
+  it("refuses a commit that only deletes a file when the type check fails", () => {
+    const result = runFixedOnDeletion(1);
+    expect(ranLog(), result.stdout + result.stderr).toBe("ran\n");
+    expect(result.status).not.toBe(0);
+  });
+
+  it("passes a commit that only deletes a file when the type check passes", () => {
+    const result = runFixedOnDeletion(0);
+    expect(ranLog(), result.stdout + result.stderr).toBe("ran\n");
+    expect(result.status).toBe(0);
+  });
 });
