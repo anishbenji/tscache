@@ -655,6 +655,22 @@ describe("the logout fence (§4.10.5 rule 3, step 152)", () => {
     expectRecords(h.store.records("C"), h.engine, "C");
   });
 
+  it("an idle first open after a clear deletes the cache's records after the quiet spell", async () => {
+    // Codex round 3 of step 152, finding 1: the open itself schedules the
+    // rewrite, with no put or flush (§4.10.6, Open).
+    const h = await opened();
+    await finish(clearAll(h));
+    h.store.seed("C", fixture({ id: "C" }, [7]));
+    h.engine.cache(config({ id: "C" }));
+    await h.persister.open("C");
+    await tick(1000);
+
+    expect(writes(h.store)).toHaveLength(1);
+    expect(writes(h.store)[0]?.plan.deletePages).toEqual(allPages);
+    expect(h.store.records("C").pages).toEqual([]);
+    expect(h.stopped).toEqual([]);
+  });
+
   it("a later clear takes over the rewrite mark: the next flush writes only the dirty page", async () => {
     // Codex round 2 of step 152, finding 3: the mark of an open after a clear
     // is dirty state, which a later clearAll takes over and drops (§4.10.6, Open).
