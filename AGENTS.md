@@ -1,6 +1,6 @@
 # tscache — Agent Working Rules
 
-Shared rules for every coding agent on this repo: Claude (via T3 Code or Claude Code), Codex (via T3 Code or the Codex CLI) and, on trial steps, Gemini 4 Neon (via T3 Code's Antigravity provider). `CLAUDE.md` imports this file; Codex and Antigravity read it natively.
+Shared rules for every coding agent on this repo: Claude (via T3 Code or Claude Code) and Codex (via T3 Code or the Codex CLI). `CLAUDE.md` imports this file; Codex reads it natively.
 
 Read `docs/INDEX.md` first, then only the architecture sections and decisions your task touches; the index shows how to read one decision (`docs/decisions/`). Decisions in starter §3 and architecture §7–§8 are **locked — never relitigate silently**. Open or new decisions go to the user with alternatives and pros/cons; the user makes the call.
 
@@ -14,8 +14,6 @@ Read `docs/INDEX.md` first, then only the architecture sections and decisions yo
 | Director             | Claude, when one runs | Plans the queue, delegates steps to children in worktrees, starts rounds, opens PRs | Builds a step itself                                                     |
 | Approver             | The user              | Reads the pull request and its triage; merges it (see Merging)                      | —                                                                        |
 
-**Implementer trial (user decision, 2026-11-27).** On the steps a director assigns to it during the trial (four; the user sets the number), Gemini 4 Neon is the implementer in place of Claude, with the Implementer row's duties and limits. Contract tests, the reviewer, the director and the approver do not change. Every other step stays Claude's, and when the trial ends the user decides whether Neon remains an implementer. No other Gemini model takes any role here. No Claude Code guard (the Bash guard, the permission rules in `.claude/settings.json`, any user-level hook) reaches a Gemini agent, and it does not load `CLAUDE.md`; git hooks still run, and every rule in this file binds it all the same.
-
 The per-step pipeline, the review loop, copy-paste prompts and the adversarial-review schedule are in `docs/workflow.md`.
 
 ## Process
@@ -23,7 +21,7 @@ The per-step pipeline, the review loop, copy-paste prompts and the adversarial-r
 - **Steps:** the commit plan in starter §11 (①–⑭) is complete. Later work is numbered after the highest existing step number, never reusing one: one branch per step, `feat|fix|chore|docs|ci/NN-slug`, cut from `main`. Tooling and workflow changes go on their own `chore/` branch, never on a feature step's branch.
 - **Merging:** when the review settles, the branch is pushed and a pull request opened. The user merges, with a merge commit. A director thread may instead set GitHub auto-merge, only as the director's brief and path checks allow (user decision 23, 2026-11-10) and never on a pull request that touches a protected path (listed in the director's `path-checks.md`, outside the repo, owned by the user). `main` is protected: no direct pushes, no force-pushes, and both required checks, `ci` and `bench`, must pass.
 - **Review rounds:** when a director runs the project, start every round through its budgeted round script (`~/code/tscache-reports/bin/review-chain.sh` / `review-round.sh`); otherwise `scripts/codex-review.sh NN`.
-- **TDD (hybrid, user-confirmed 2026-06-11; contract-test authorship added 2026-10-03):** strict test-first for engine logic (`grid.ts`, `coverage`, `segment/`, `engine/`, `orchestrator/`, `persist/`), in any step. Codex writes the failing contract tests from the architecture doc; the implementer (Claude, or Gemini 4 Neon on a trial step) builds against them. Pragmatic tests-with-commit for scaffolding, RPC wiring and examples.
+- **TDD (hybrid, user-confirmed 2026-06-11; contract-test authorship added 2026-10-03):** strict test-first for engine logic (`grid.ts`, `coverage`, `segment/`, `engine/`, `orchestrator/`, `persist/`), in any step. Codex writes the failing contract tests from the architecture doc; Claude implements against them. Pragmatic tests-with-commit for scaffolding, RPC wiring and examples.
 - **Commits:** small Conventional Commits; the subject starts lowercase and body lines are at most 100 characters (commitlint rejects both). The repo is green after every commit (`bun run ci`). Contract tests land in the same commit as the code that makes them pass. GitHub Actions runs `bun run ci` on every pull request and push to `main` (`.github/workflows/ci.yml`).
 - **Never bypass git hooks** (`--no-verify`, `LEFTHOOK=0`). If a hook fails, fix the cause. On machines that use nvm, hooks need the current nvm Node first on `PATH` (else `env: node: No such file`): `d=$(ls -d ~/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1); [ -n "$d" ] && export PATH="$d:$PATH"`.
 - **Releases:** an agent never creates an npm token, pushes a `v*` tag or publishes; the user does those steps. CI may only `npm stage publish`; the user approves each staged version. See `docs/releasing.md`.
