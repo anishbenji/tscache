@@ -95,6 +95,17 @@ With the pinned command, 7 of step 156's 11 pre-commit runtime tests failed: `er
 
 Every assertion is unchanged. Path (f)'s `biomeArgs()` must contain `notes.txt`, which shows that bunx runs the recording package. Path (c) is refused with `lint/suspicious/noDebugger`, which shows that the real Biome runs through the link. The dump test still asserts the group's job names, order, `piped`, `stage_fixed` and the `typecheck` job, and does not inspect the Biome command string.
 
+Checks on the merge commit `9561f0ab`, with the newest `~/.nvm` Node first on `PATH`:
+
+- `bunx --no-install lefthook validate`: `All good`.
+- `bash -n .claude/hooks/guard-bash.sh` and `bash -n scripts/ci.sh`: no errors.
+- `bash .claude/hooks/guard-bash.test.sh`: `guard-bash: all cases pass`.
+- `bunx --no-install vitest run scripts/check-push-email.test.ts`: 80 tests passed; before the test changes, 7 failed and 73 passed.
+- `bun scripts/test-clocks.ts`: `test-clocks: 242 files clean`.
+- `bun run typecheck`: exit 0.
+- The merge commit passed its own pre-commit hook (gitleaks, then the `fixed` group: the pinned Biome, then the type check) and its commit-msg hook (commitlint).
+- `~/code/tscache-reports/bin/heavy-run.sh "157 merge ci" bun run ci`: exit 0. Vitest ran 196 files and 4040 tests, all passed. The event orders at bound 5 passed (2 files, 6 tests). Playwright passed 230 tests, and the bench smoke passed.
+
 ## Contract-test changes
 
 None.
