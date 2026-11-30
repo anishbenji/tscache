@@ -64,7 +64,31 @@ bun run fallow
 # The health floor: the project's Fallow health score (0-100) may not drop
 # below 95 (step 83 set it at 90; step 112 raised it).
 bun run fallow:health
-bunx vitest run --passWithNoTests
+# Without TSCACHE_EVENT_ORDERS, so a value exported by the caller cannot
+# change this run's bound: it keeps the harness default, bound 3, set only
+# in packages/tscache/test/persist-orders.ts.
+env -u TSCACHE_EVENT_ORDERS bunx vitest run --passWithNoTests
+# The persistence event-order tests once more at bound 5: every order of up
+# to 5 events (packages/tscache/test/persist-orders.ts; user decision 135).
+# The run above keeps bound 3. This one takes minutes (user decision 173 A:
+# in the foreground, as a plain step).
+orders_files=(
+  packages/tscache/test/persister-event-orders.test.ts
+  packages/tscache/test/persist-hosted-event-orders.test.ts
+)
+# Vitest reads the paths as filters, and the repository config passes with
+# no tests, so a renamed file would drop out of the run unnoticed.
+for f in "${orders_files[@]}"; do
+  [ -f "$f" ] || {
+    echo "event-order test file missing: $f" >&2
+    exit 1
+  }
+done
+# The verbose reporter prints each test as it ends: the default one prints
+# nothing until the run ends, minutes later, and a review round kills
+# `bun run ci` after 600 s without output (scripts/review-watch.sh).
+TSCACHE_EVENT_ORDERS=5 bunx vitest run --passWithNoTests=false --reporter=verbose \
+  "${orders_files[@]}"
 # What npm would publish: exactly the manifest, README, license and the
 # built code with its declarations, every entry among it; no test, fixture
 # or source map (scripts/check-pack.ts).
