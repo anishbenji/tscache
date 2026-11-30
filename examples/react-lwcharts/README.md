@@ -85,6 +85,10 @@ empty, the three days are fetched once more. The log shows each step
   `workerLost`. The effects that build on it (the refresh snippet, the cache
   and its polling) depend on that state, so each is torn down and rebuilt
   for the new client, and the client is disposed on unmount.
+- `src/keep-client.ts` connects each client outside React and installs the
+  refresh snippet on it before React state receives it, so the snippet hears
+  the `authInvalid` a tab is sent when it connects while credentials are
+  invalid (`test/keep-client.test.ts`).
 - `src/auth.ts` installs the snippet and tracks the tab's auth state with a
   reducer: `pending` from an `authInvalid` or an `auth-pending` miss until a
   complete answer, `lost` when the snippet gives up.
