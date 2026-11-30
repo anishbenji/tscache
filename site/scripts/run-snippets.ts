@@ -796,13 +796,17 @@ const RUNS: Record<string, Run> = {
         await locks.request(lockName, { ifAvailable: true }, (lock) => !!lock),
       );
     };
+    // A step the runner holds open settles only when the runner releases it.
+    const holds: { updateAuth?: Promise<void>; clearAll?: Promise<void> } = {};
     const recorded = {
       updateAuth: async (context: unknown) => {
         await step("updateAuth");
+        await holds.updateAuth;
         return client.updateAuth(context);
       },
       clearAll: async () => {
         await step("clearAll");
+        await holds.clearAll;
         return client.clearAll();
       },
     } as unknown as TscacheClient;
@@ -850,6 +854,72 @@ const RUNS: Record<string, Run> = {
       locks.requested.at(-1) === "app-refresh",
       `the logout took the locks ${JSON.stringify(locks.requested)}`,
     );
+    // The logout holds the lock until each step has settled, not only while
+    // it enters them: with the switch, then the clear, held open, the logout
+    // stays pending and a second request for the lock stays queued. Every
+    // stand-in settles on microtasks, so a macrotask turn lets anything that
+    // is not held run to its end.
+    const drained = () => new Promise<void>((resolve) => setImmediate(resolve));
+    steps = [];
+    free = [];
+    lockName = "tscache-auth-refresh";
+    let releaseSwitch = () => {};
+    holds.updateAuth = new Promise<void>((resolve) => {
+      releaseSwitch = resolve;
+    });
+    let releaseClear = () => {};
+    holds.clearAll = new Promise<void>((resolve) => {
+      releaseClear = resolve;
+    });
+    // How the logout settled, read through a function: a check() narrows a
+    // variable it compares, which the callbacks below change later.
+    let settledAs = "pending";
+    const loggedOut = () => settledAs;
+    const heldLogout = logout(recorded, remove).then(
+      () => {
+        settledAs = "resolved";
+      },
+      (error: unknown) => {
+        settledAs = `rejected: ${String(error)}`;
+      },
+    );
+    await drained();
+    let competed = false;
+    const competing = locks.request(lockName, () => {
+      competed = true;
+    });
+    await drained();
+    check(
+      steps.join() === "remove,updateAuth",
+      `with the switch held, the logout ran ${steps.join()}`,
+    );
+    check(
+      loggedOut() === "pending",
+      `with the switch held, the logout ${loggedOut()}`,
+    );
+    check(!competed, "a second lock request ran while the switch was held");
+    releaseSwitch();
+    await drained();
+    check(
+      steps.join() === allSteps,
+      `with the clear held, the logout ran ${steps.join()}`,
+    );
+    check(
+      loggedOut() === "pending",
+      `with the clear held, the logout ${loggedOut()}`,
+    );
+    check(!competed, "a second lock request ran while the clear was held");
+    releaseClear();
+    await heldLogout;
+    await competing;
+    check(loggedOut() === "resolved", `the released logout ${loggedOut()}`);
+    check(competed, "the second lock request never ran");
+    check(
+      free.every((granted) => !granted),
+      `the logout released its lock before a step: ${JSON.stringify(free)}`,
+    );
+    delete holds.updateAuth;
+    delete holds.clearAll;
     // A removal that rejects skips the switch, still clears, and rejects.
     steps = [];
     const failure = new Error("the store refused");
