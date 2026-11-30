@@ -1,6 +1,6 @@
 # Step 164 — pin the `bunx` entries in the `.claude/settings.json` allow-list
 
-Branch: `chore/164-settings-biome-allowlist` · Status: verified, settings edit pending (blocked for agents; see "Pending edit")
+Branch: `chore/164-settings-biome-allowlist` · Status: applied by owner (user decision #177 A, `161e7d58`); ready for pre-review, security lane and Codex round 1 (user merge)
 
 ## Scope
 
@@ -21,9 +21,9 @@ From `node_modules/.bin` and each package's `bin` field after `bun install --fro
 
 Bun already maps a bare `tsc` to the `typescript` package: in the fake-cache probe below, `bunx --no-install tsc` ignored a cached `tsc` entry and ran a cached `typescript` one. The pinned form names `typescript` explicitly anyway, so it does not depend on that undocumented alias.
 
-## Pending edit
+## Applied edit
 
-The six entries in `permissions.allow`, in place, nothing else changed:
+The six entries in `permissions.allow`, in place, nothing else changed (applied by the owner under user decision #177 A and committed as `161e7d58`):
 
 | Current                         | Replacement                                                      |
 | ------------------------------- | ---------------------------------------------------------------- |
@@ -34,7 +34,7 @@ The six entries in `permissions.allow`, in place, nothing else changed:
 | `"Bash(bunx playwright test*)"` | `"Bash(bunx --no-install -p @playwright/test playwright test*)"` |
 | `"Bash(bunx fallow *)"`         | `"Bash(bunx --no-install fallow *)"`                             |
 
-The step's agent could not make this edit: the machine's PreToolUse hook refuses any agent edit to a `.claude/settings.json` path ("The agent doesn't edit its own permissions, hooks or git internals unattended"), and it refused a scratch copy under `/tmp` as well. The edit is for the user to apply. The lines stay valid JSON and keep Biome's formatting, since each one only changes inside a string.
+The step's agent could not make this edit directly because the machine's PreToolUse hook refuses any agent edit to `.claude/settings.json`; the owner applied the six lines in the worktree, and `python3 -m json.tool` plus the repository's pre-commit and commit-msg hooks accepted `161e7d58`.
 
 Bare `bunx biome …` and the other bare forms then leave the allow-list and fall back to Claude Code's default prompt; they are not added to `ask` or `deny`.
 
