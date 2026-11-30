@@ -2121,12 +2121,20 @@ interface PersisterOptions {
 
 class Persister {
   /**
-   * `openStore` is called lazily: by the first open(), by a clearAll()
-   * before any open(), which passes { ifExists: true }, or by a flush's
-   * attempt. A store it returns is kept for the persister's life; an
-   * `undefined` result (no database yet) lets a later flush's attempt call
-   * it again without `ifExists`. An open after a clearAll() calls no opener
-   * (§4.10.6, Open).
+   * `openStore` is called lazily, and only while no store is kept. Without
+   * options it is called by the first open(), when no clearAll() or
+   * supersede() came before it (an open after a clearAll() calls no opener;
+   * §4.10.6, Open), and by a flush's attempt before supersede(). With
+   * { ifExists: true } it is called by a clearAll()'s job, by a deferred
+   * cleanup and, after supersede(), by a flush's attempt, which only
+   * deletes (§4.10.6, Superseding). Callers that overlap share one call.
+   * A store it returns is kept for the persister's life. An `undefined`
+   * result with `ifExists` (no database yet) keeps nothing, so a later
+   * caller calls it again; a caller without `ifExists` that waited on that
+   * call calls it again at once. An `undefined` result or a rejection
+   * without `ifExists` stops every tracked cache and every later open with
+   * 'unavailable' (§4.10.6, Open); from then on only the callers with
+   * `ifExists` call it.
    */
   constructor(
     engine: Engine,
@@ -2136,35 +2144,49 @@ class Persister {
     options?: PersisterOptions,
   );
   /**
-   * Starts persisting a cache: loads and applies its records. Idempotent.
-   * `startedAt` (a `performance.now()` time, default now) starts the load's
-   * deadline earlier: the hosting's lazy loading of the persister counts
-   * against it (§4.10.8).
+   * Starts persisting a cache: loads and applies its records, unless the
+   * persister persists nothing more (its store failed to open, a clearAll()
+   * failed, or supersede() was called) or a `clearAll()` was called in its
+   * life; then it reads nothing (§4.10.5 rule 3; what the open does instead
+   * is §4.10.6, Open). Idempotent.
+   * `startedAt` (performance.now() time, default now) starts the load's
+   * deadline earlier: the hosting's lazy loading of this module counts
+   * against the same bound (§4.10.8).
    */
   open(cacheId: string, startedAt?: number): Promise<void>;
-  /** Makes the flush of one cache, or of every running cache, due now when it has dirty state; resolves when those jobs settled, a flush job already running included. */
+  /**
+   * Makes the flush of one cache, or of every running cache, due now when
+   * it has dirty state; resolves when those jobs settled, a flush job
+   * already running included, even with nothing dirty. Acknowledges
+   * nothing: that is durable()'s job.
+   */
   flush(cacheId?: string): Promise<void>;
   /** How many removals (`remove` and `clear` changes) have been recorded for the cache; 0 when untracked. */
   removals(cacheId: string): number;
   /**
    * Resolves once every removal recorded for the cache so far is durable, or
-   * once its persistence has stopped and its cleanup has settled (N58).
-   * After `supersede()` a stopped cache's removals are waited for as a
-   * running cache's, until their deletion is durable or its deadline passed.
+   * once its persistence has stopped and its cleanup has settled (N58);
+   * after `supersede()`, a stopped cache's removals wait for their deletion,
+   * each up to its own deadline (§4.10.6, Superseding).
    */
   durable(cacheId: string): Promise<void>;
   /**
-   * Empties the disk (N54), holding every flush and load until its job
-   * settles; resolves once the disk is empty, or once every tracked cache
-   * has stopped.
+   * Empties the disk (N54), holding every flush until its job settles; no
+   * open loads after the call, for the persister's life (the logout fence,
+   * §4.10.5 rule 3); resolves once the disk is empty, or once every
+   * tracked cache has stopped. The caller runs `Engine.clearAll()` in the
+   * same synchronous step, just before.
    */
   clearAll(): Promise<void>;
   /**
-   * This worker is superseded (N129): every tracked cache stops with
-   * 'superseded' and without a cleanup, and so does every persisted cache
-   * opened later. No data is written again; each later per-cache removal is
-   * flushed as a strict deletion of the pages it withdrew (step 150).
-   * Idempotent.
+   * This worker is superseded (N129, §4.10.6): a newer generation's worker
+   * owns the stored records now. Every tracked cache stops with
+   * 'superseded' and without a cleanup, every persisted cache opened later
+   * stops the same way and reads nothing, no data write and no cleanup
+   * starts for any cache again, and each later per-cache removal is flushed
+   * as a strict deletion of its pages (step 150). The engine is not
+   * touched. `clearAll` still empties the disk, and a clear pending now
+   * runs to its end. Idempotent.
    */
   supersede(): void;
   /** Flushes, then closes the store. */

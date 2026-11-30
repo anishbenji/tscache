@@ -222,12 +222,20 @@ export class Persister {
   #closed = false;
 
   /**
-   * `openStore` is called lazily: by the first open(), by a clearAll()
-   * before any open(), which passes { ifExists: true }, or by a flush's
-   * attempt. A store it returns is kept for the persister's life; an
-   * `undefined` result (no database yet) lets a later flush's attempt call
-   * it again without `ifExists`. An open after a clearAll() calls no opener
-   * (§4.10.6, Open).
+   * `openStore` is called lazily, and only while no store is kept. Without
+   * options it is called by the first open(), when no clearAll() or
+   * supersede() came before it (an open after a clearAll() calls no opener;
+   * §4.10.6, Open), and by a flush's attempt before supersede(). With
+   * { ifExists: true } it is called by a clearAll()'s job, by a deferred
+   * cleanup and, after supersede(), by a flush's attempt, which only
+   * deletes (§4.10.6, Superseding). Callers that overlap share one call.
+   * A store it returns is kept for the persister's life. An `undefined`
+   * result with `ifExists` (no database yet) keeps nothing, so a later
+   * caller calls it again; a caller without `ifExists` that waited on that
+   * call calls it again at once. An `undefined` result or a rejection
+   * without `ifExists` stops every tracked cache and every later open with
+   * 'unavailable' (§4.10.6, Open); from then on only the callers with
+   * `ifExists` call it.
    */
   constructor(
     engine: Engine,
@@ -251,10 +259,11 @@ export class Persister {
   }
 
   /**
-   * Starts persisting a cache: loads and applies its records, unless a
-   * `clearAll()` was called in this persister's life, when it reads nothing
-   * (§4.10.5 rule 3; what the open does instead is §4.10.6, Open).
-   * Idempotent.
+   * Starts persisting a cache: loads and applies its records, unless the
+   * persister persists nothing more (its store failed to open, a clearAll()
+   * failed, or supersede() was called) or a `clearAll()` was called in its
+   * life; then it reads nothing (§4.10.5 rule 3; what the open does instead
+   * is §4.10.6, Open). Idempotent.
    * `startedAt` (performance.now() time, default now) starts the load's
    * deadline earlier: the hosting's lazy loading of this module counts
    * against the same bound (§4.10.8).
