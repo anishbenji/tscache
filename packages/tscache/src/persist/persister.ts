@@ -1107,10 +1107,8 @@ export class Persister {
     try {
       await store.write(cache.id, plan);
     } catch (error) {
-      // Guard, read, guard (R10-1): a job abandoned at its deadline ignores
-      // the rejection, getters included; #rejected checks again after them.
-      if (this.#current !== job) return;
-      this.#rejected(job, cache, taken, failureOf(error));
+      const failure = this.#failureFor(job, error);
+      if (failure !== undefined) this.#rejected(job, cache, taken, failure);
       return;
     }
     // Abandoned at its deadline: the result is ignored.
@@ -1211,16 +1209,25 @@ export class Persister {
     this.#finish(job);
   }
 
+  /**
+   * Guard, read, guard (R10-1): a job no longer current ignores its
+   * rejection, getters included (§4.10.3, the result is ignored); reading it
+   * can run getters that step the writer (R8-1, N129), so the job is checked
+   * again after the read. Undefined when the job is not current.
+   */
+  #failureFor(job: Job, error: unknown): Failure | undefined {
+    if (this.#current !== job) return undefined;
+    const failure = failureOf(error);
+    return this.#current === job ? failure : undefined;
+  }
+
   async #attemptClear(job: Job): Promise<void> {
     let store: PersistStore | undefined;
     try {
       store = await this.#storeFor(true);
     } catch (error) {
-      // Guard, read, guard (R10-1): an expired clear ignores the rejection,
-      // getters included; the getters can step the writer (N129).
-      if (this.#current !== job) return;
-      const failure = failureOf(error);
-      if (this.#current === job) {
+      const failure = this.#failureFor(job, error);
+      if (failure !== undefined) {
         this.#clearFailed(job, "unavailable", failure);
         this.#pump();
       }
@@ -1231,10 +1238,8 @@ export class Persister {
       try {
         await store.clearAll();
       } catch (error) {
-        // Guard, read, guard, as for the opening above (R10-1, R8-1).
-        if (this.#current !== job) return;
-        const failure = failureOf(error);
-        if (this.#current !== job) return;
+        const failure = this.#failureFor(job, error);
+        if (failure === undefined) return;
         job.error = failure;
         job.due = this.#now() + this.#debounceMs;
         this.#current = undefined;
