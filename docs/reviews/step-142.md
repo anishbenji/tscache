@@ -670,3 +670,4 @@ P53. **`site/guides/auth.md:97-100`, the reference clients (PR3-1).** Before: "â
 - `bun run knip`: clean. `bun scripts/test-clocks.ts`: 243 files clean.
 - `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams parse). `bun run docs:build`: exit 0.
 - `bun run build && bun run size`: exit 0, every entry within its budget.
+- `heavy-run.sh "142 merge ci" bun run ci` on `788951e6`: exit 0 (Vitest 197 files, 4051 tests; Playwright 235 passed; the size gate and the bench smoke passed). Fallow's audit gate passed with no issue in the 41 changed files; it excludes two inherited unresolved imports in `e2e/support.ts`, as on `main`.
