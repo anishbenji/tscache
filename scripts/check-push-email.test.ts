@@ -1,13 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { check, format, isAllowed } from "./check-push-email";
@@ -897,15 +898,20 @@ describe("lefthook.yml pre-commit", () => {
     });
   });
 
-  // Runs the hook's `fixed` group in the throwaway repository on a commit
-  // that only deletes a file, with a stub `typecheck` script that records
-  // that it ran and exits with `code`: Lefthook must run the job and pass its
-  // exit status on (step 156, Codex round 3). No real tsc, no gitleaks.
-  // The deleted file is a JSON module, which an import can name as well as a
-  // .ts one: a job filtered to `*.ts` files, or one that names
-  // {staged_files}, would skip it. When the job is skipped, Lefthook 2.2.2
-  // exits 1 for `--job fixed` too, so the marker is what tells the two apart.
-  function runFixedOnDeletion(code: 0 | 1) {
+  // The runtime tests below run the hook's `fixed` group (Biome, then the
+  // type check, piped) in the throwaway repository, one case for each path a
+  // commit can take through it (step 156, Codex rounds 3 and 4; the paths are
+  // listed in docs/reviews/step-156.md). The tracked lefthook.yml and
+  // biome.json are copied in; Biome is the repository's own
+  // (ROOT/node_modules/.bin first on PATH, so `bunx biome` resolves offline);
+  // `typecheck` is a stub script that appends "ran" and, when there is one,
+  // the working-tree a.ts to ran.log, then exits with `code`. No real tsc, no
+  // gitleaks. When the group is skipped, Lefthook 2.2.2 exits 1 for
+  // `--job fixed` too, so the marker, not the status alone, tells a skipped
+  // type check from a failed one.
+  const LEFTHOOK = join(ROOT, "node_modules", ".bin", "lefthook");
+
+  function hookRepo(code: 0 | 1): void {
     const bun = spawnSync("bun", ["--version"], { env, encoding: "utf8" });
     if (bun.error !== undefined || bun.status !== 0) {
       throw new Error(
@@ -913,21 +919,37 @@ describe("lefthook.yml pre-commit", () => {
       );
     }
     copyFileSync(join(ROOT, "lefthook.yml"), join(dir, "lefthook.yml"));
+    copyFileSync(join(ROOT, "biome.json"), join(dir, "biome.json"));
     writeFileSync(
       join(dir, "package.json"),
       JSON.stringify({
         private: true,
-        scripts: { typecheck: `echo ran >> ran.log && exit ${code}` },
+        scripts: {
+          typecheck: `echo ran >> ran.log && { test ! -f a.ts || cat a.ts >> ran.log; } && exit ${code}`,
+        },
       }),
     );
-    commit("imported.json");
-    git(["rm", "-q", "imported.json"]);
-    const lefthook = join(ROOT, "node_modules", ".bin", "lefthook");
-    return spawnSync(lefthook, ["run", "pre-commit", "--job", "fixed"], {
+  }
+
+  function runPreCommit(args: string[], path: string[] = []) {
+    const bin = [...path, join(ROOT, "node_modules", ".bin")];
+    return spawnSync(LEFTHOOK, ["run", "pre-commit", ...args], {
       cwd: dir,
-      env: { ...env, LEFTHOOK_CONFIG: join(dir, "lefthook.yml") },
+      env: {
+        ...env,
+        LEFTHOOK_CONFIG: join(dir, "lefthook.yml"),
+        PATH: [...bin, env.PATH ?? ""].join(delimiter),
+      },
       encoding: "utf8",
     });
+  }
+
+  const runFixed = () => runPreCommit(["--job", "fixed"]);
+
+  /** Writes `name` with `content` and stages it. */
+  function stage(name: string, content: string): void {
+    writeFileSync(join(dir, name), content);
+    git(["add", name]);
   }
 
   const ranLog = () => {
@@ -938,6 +960,17 @@ describe("lefthook.yml pre-commit", () => {
     }
   };
 
+  // Path (a): nothing Biome can check is staged, so Biome is skipped and the
+  // group goes on. The deleted file is a JSON module, which an import can name
+  // as well as a .ts one: a job filtered to `*.ts` files, or one that names
+  // {staged_files}, would skip it (Codex round 3).
+  function runFixedOnDeletion(code: 0 | 1) {
+    hookRepo(code);
+    commit("imported.json");
+    git(["rm", "-q", "imported.json"]);
+    return runFixed();
+  }
+
   it("refuses a commit that only deletes a file when the type check fails", () => {
     const result = runFixedOnDeletion(1);
     expect(ranLog(), result.stdout + result.stderr).toBe("ran\n");
@@ -947,6 +980,139 @@ describe("lefthook.yml pre-commit", () => {
   it("passes a commit that only deletes a file when the type check passes", () => {
     const result = runFixedOnDeletion(0);
     expect(ranLog(), result.stdout + result.stderr).toBe("ran\n");
+    expect(result.status).toBe(0);
+  });
+
+  // Path (b): Biome rewrites a staged file (a value import of a type becomes
+  // `import type`, TS1484 under verbatimModuleSyntax before the fix). The type
+  // check must start after Biome has written the fix to the working tree, and
+  // Lefthook stages the fix (`stage_fixed`) once the group ends (Codex round 4).
+  it("type-checks the file as Biome rewrote it, then stages the rewrite", () => {
+    hookRepo(0);
+    stage("types.ts", "export type Range = { from: number; to: number };\n");
+    stage(
+      "a.ts",
+      'import { Range } from "./types";\n\nexport const range: Range = { from: 0, to: 1 };\n',
+    );
+    const result = runFixed();
+    const output = result.stdout + result.stderr;
+    expect(result.status, output).toBe(0);
+    const seen = ranLog().split("\n");
+    expect(seen[0], output).toBe("ran");
+    expect(seen[1], output).toBe('import type { Range } from "./types";');
+    expect(git(["show", ":a.ts"]).split("\n")[0]).toBe(
+      'import type { Range } from "./types";',
+    );
+  });
+
+  // Path (c): Biome refuses a staged file (a lint error with no safe fix).
+  // The piped group stops there: the type check does not run and the commit
+  // is refused. The rule name in the output shows that Biome ran and refused,
+  // rather than the group being skipped (which also exits 1 for --job fixed).
+  it("refuses the commit and skips the type check when Biome refuses a file", () => {
+    hookRepo(0);
+    stage("a.ts", "export function stop() {\n  debugger;\n}\n");
+    const result = runFixed();
+    const output = result.stdout + result.stderr;
+    expect(output).toContain("lint/suspicious/noDebugger");
+    expect(ranLog(), output).toBe("");
+    expect(result.status).not.toBe(0);
+  });
+
+  // Paths (d) and (e): Biome passes a staged file unchanged; the type check
+  // runs on it and its exit status decides the commit.
+  function runFixedOnCleanFile(code: 0 | 1) {
+    hookRepo(code);
+    stage("a.ts", "export const x = 1;\n");
+    return runFixed();
+  }
+
+  it("refuses the commit when Biome passes a file and the type check fails", () => {
+    const result = runFixedOnCleanFile(1);
+    expect(ranLog(), result.stdout + result.stderr).toBe(
+      "ran\nexport const x = 1;\n",
+    );
+    expect(result.status).not.toBe(0);
+  });
+
+  it("passes the commit when Biome passes a file and the type check passes", () => {
+    const result = runFixedOnCleanFile(0);
+    expect(ranLog(), result.stdout + result.stderr).toBe(
+      "ran\nexport const x = 1;\n",
+    );
+    expect(result.status).toBe(0);
+  });
+
+  // Path (f): only files Biome does not handle are staged. Biome runs on them
+  // and checks nothing (`--files-ignore-unknown=true`,
+  // `--no-errors-on-unmatched`), and the type check still runs.
+  it("type-checks a commit that stages only files Biome does not handle", () => {
+    hookRepo(1);
+    stage("notes.txt", "notes\n");
+    const result = runFixed();
+    expect(ranLog(), result.stdout + result.stderr).toBe("ran\n");
+    expect(result.status).not.toBe(0);
+  });
+
+  // Path (g): a file is partly staged. Lefthook hides the unstaged hunk while
+  // the jobs run, so the type check sees the staged content, and restores the
+  // hunk afterwards (the lefthook.yml comment beside the job). Lefthook 2.2.2
+  // cannot save the hunk before a repository's first commit, hence the seed.
+  it("type-checks the staged part of a partly staged file and keeps the rest", () => {
+    hookRepo(0);
+    commit("seed.txt");
+    stage("a.ts", "export const x = 1;\n");
+    const unstaged = 'export const x = 1;\nexport const y: number = "two";\n';
+    writeFileSync(join(dir, "a.ts"), unstaged);
+    const result = runFixed();
+    expect(ranLog(), result.stdout + result.stderr).toBe(
+      "ran\nexport const x = 1;\n",
+    );
+    expect(result.status).toBe(0);
+    expect(readFileSync(join(dir, "a.ts"), "utf8")).toBe(unstaged);
+    expect(git(["show", ":a.ts"])).toBe("export const x = 1;");
+  });
+
+  // Path (i), (b) and (g) together: Biome rewrites a partly staged file. The
+  // type check sees the rewritten staged part, the rewrite is staged, and the
+  // unstaged hunk comes back on top of the rewrite.
+  it("type-checks and stages Biome's rewrite of a partly staged file and keeps the rest", () => {
+    hookRepo(0);
+    commit("seed.txt");
+    stage("types.ts", "export type Range = { from: number; to: number };\n");
+    const body = "\nexport const range: Range = { from: 0, to: 1 };\n";
+    stage("a.ts", `import { Range } from "./types";\n${body}`);
+    writeFileSync(
+      join(dir, "a.ts"),
+      `import { Range } from "./types";\n${body}export const more = 2;\n`,
+    );
+    const result = runFixed();
+    const output = result.stdout + result.stderr;
+    expect(result.status, output).toBe(0);
+    const fixed = `import type { Range } from "./types";\n${body}`;
+    expect(ranLog(), output).toBe(`ran\n${fixed}`);
+    expect(git(["show", ":a.ts"])).toBe(fixed.trimEnd());
+    expect(readFileSync(join(dir, "a.ts"), "utf8")).toBe(
+      `${fixed}export const more = 2;\n`,
+    );
+  });
+
+  // Path (h): nothing is staged (`git commit --allow-empty`). The commit's
+  // tree is its parent's, so there is nothing to check: Lefthook skips every
+  // job and the commit is not refused, even with a type check that would fail
+  // on the working tree. The whole hook runs here (`--job fixed` exits 1 when
+  // the group is skipped), with a stub gitleaks first on PATH, so the real one
+  // never runs.
+  it("passes an empty commit without running the type check", () => {
+    hookRepo(1);
+    commit("seed.txt");
+    const stubs = join(dir, "stub-bin");
+    mkdirSync(stubs);
+    writeFileSync(join(stubs, "gitleaks"), "#!/bin/sh\nexit 0\n", {
+      mode: 0o755,
+    });
+    const result = runPreCommit([], [stubs]);
+    expect(ranLog(), result.stdout + result.stderr).toBe("");
     expect(result.status).toBe(0);
   });
 });
