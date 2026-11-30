@@ -3,7 +3,8 @@
 # tokenizer); this wrapper keeps the hook path in .claude/settings.json.
 # Claude Code blocks only on exit 2. Any other failure (a crash, a missing
 # bun) lets the command through with a warning: blocking every Bash call on a
-# guard bug costs more than it protects, and `bun run ci` re-checks commits.
+# guard bug costs more than it protects, and `bun run ci` re-checks
+# gitleaks and commitlint per commit and the other checks on the head.
 bun "$(dirname "$0")/guard-bash.ts"
 status=$?
 [[ $status -eq 0 || $status -eq 2 ]] && exit "$status"
