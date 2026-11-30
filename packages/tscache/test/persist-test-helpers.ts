@@ -121,6 +121,17 @@ export function fixture(
   e.put(c.id, batch(times));
   return recordsOf(e, c.id);
 }
+/**
+ * The layout a superseded worker's deletion names (step 150, S1.1): the
+ * format and structural config of the cache record a cache with this
+ * config writes, from the independent oracle above.
+ */
+export function deletionLayout(
+  overrides: Partial<PersistConfig> = {},
+): Pick<CacheRecord, "format" | "config"> {
+  const { format, config } = requireCache(fixture(overrides));
+  return { format, config };
+}
 export function requireCache(records: StoredCache): CacheRecord {
   if (records.cache === undefined)
     throw new Error("fixture needs cache record");

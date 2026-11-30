@@ -115,7 +115,9 @@ export interface Persistence {
   /**
    * Runs an op that names a cache. When it recorded a removal, or another
    * op did meanwhile, it answers, success or failure, only once that
-   * removal is durable or the cache's persistence stopped (N58).
+   * removal is durable or the cache's persistence stopped and its deletion
+   * settled; on a superseded worker, once the removal's deletion lands or
+   * at its own deadline (N58, §4.10.6).
    */
   durably(cacheId: string, op: () => unknown): unknown;
   /**

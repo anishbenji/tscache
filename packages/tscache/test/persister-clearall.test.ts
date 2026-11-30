@@ -184,6 +184,29 @@ describe("clearAll is a writer barrier (§4.10.6 h2/i–n; rounds 5–6)", () =>
     expect(h.stopped).toEqual([]);
     expect(writes(h.store)).toHaveLength(1);
   });
+  it("j: a removal whose final attempt is rejected waits for the clear, not for its own deadline", async () => {
+    const h = await opened();
+    h.engine.put("persist", batch([0]));
+    const gate = h.store.gate("write");
+    h.engine.invalidate("persist", { start: 0, end: 0 });
+    const durable = tracked(h.persister.durable("persist"));
+    await tick();
+    await gate.entered;
+    await tick(1000);
+    const clear = h.store.gate("clearAll");
+    const clearing = tracked(clearAll(h));
+    gate.reject(new Error("final attempt rejected"));
+    // The removal's own deadline (5000 ms) passes; the clear's (6000 ms) has not.
+    await tick(4500);
+    expect(durable.done).toBe(false);
+    expect(clearing.done).toBe(false);
+    clear.release();
+    await tick();
+    expect(clearing.done).toBe(true);
+    expect(durable.done).toBe(true);
+    expect(h.stopped).toEqual([]);
+    expect(writes(h.store)).toHaveLength(1);
+  });
   it("j: queued flush and scheduled retry are absorbed; their waiters join clear settlement", async () => {
     const h = await opened();
     h.engine.cache(config({ id: "B" }));
