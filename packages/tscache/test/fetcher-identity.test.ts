@@ -11,6 +11,7 @@ import { fakeChannels } from "./workers-channel";
 
 const { Orchestrator } = orchestratorModule;
 const RELATIVE = "../../test/fixtures/fetcher-self-url.js";
+const RELATIVE_GATED = "../../test/fixtures/fetcher-gated-self-url.js";
 const workerUrl = "https://app.example/workers/w.js";
 const workerRelativeUrl = new URL(RELATIVE, workerUrl).href;
 const workerName = `tscache:${LIB_VERSION}:${RELATIVE}`;
@@ -36,10 +37,11 @@ afterEach(() => {
 
 afterAll(() => {
   Reflect.deleteProperty(globalThis, "__tscacheFetcherSelf");
+  Reflect.deleteProperty(globalThis, "__tscacheGatedFetcherSelf");
 });
 
-function loadedUrl(): string {
-  const url: unknown = Reflect.get(globalThis, "__tscacheFetcherSelf");
+function loadedUrl(key = "__tscacheFetcherSelf"): string {
+  const url: unknown = Reflect.get(globalThis, key);
   if (typeof url !== "string") {
     throw new Error("The fetcher did not record the URL it was loaded from");
   }
@@ -132,6 +134,28 @@ it("resolves both pending loads of the same module with its URL", async () => {
   const second = orchestrator.load({ module });
   release.resolve();
   expect(await Promise.all([first, second])).toEqual([module, module]);
+});
+
+it("resolves both pending loads of a relative module with its imported URL", async () => {
+  const orchestrator = new Orchestrator(new Engine(), () => {});
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  // afterEach's unstubAllGlobals removes the gate.
+  vi.stubGlobal("__tscacheIdentityGate", {
+    entered: entered.resolve,
+    wait: release.promise,
+  });
+
+  const first = orchestrator.load({ module: RELATIVE_GATED });
+  await entered.promise;
+  // Joins the pending load: its answer comes from the join path.
+  const second = orchestrator.load({ module: RELATIVE_GATED });
+  release.resolve();
+  const urls = await Promise.all([first, second]);
+
+  const url = loadedUrl("__tscacheGatedFetcherSelf");
+  expect(url).not.toBe(RELATIVE_GATED);
+  expect(urls).toEqual([url, url]);
 });
 
 it("resolves a data URL load with the data URL itself", async () => {
