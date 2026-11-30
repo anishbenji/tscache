@@ -350,6 +350,10 @@ Run 5 fix results:
 
 Not verified: a page whose `trustedTypes` is clobbered by real markup in a browser (40s stubs the global).
 
+Run 6 (Claude Opus), base `68d2f1d9`, head `1bd575a5`: P0 0, P1 0, P2 0, no nit. S5.1 and S5.2 are fixed; a spoofed
+`isScriptURL` that returns true for a plain `URL` sends no `script` (the worker compares the served URL), and markup cannot
+replace a native `trustedTypes`. The last read before the pull request; no Codex round 4 (director).
+
 ### Part 3 results
 
 - `bunx vitest run` on the changed test files, from the repository root, before each commit: the new tests of finding 1 failed before `1574eb04` (13 failures) and pass after it; 40g failed before `6205deee` and passes after it; `bunx tsc --noEmit -p packages/tscache` clean before each commit.
