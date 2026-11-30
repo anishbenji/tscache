@@ -426,3 +426,32 @@ No Codex round 4 was run (director, to save the weekly Codex budget; no P0 or P1
 - Sizes (brotli, `bun run size` after `bun run build`): `worker` 21.46 kB against its 22.13 kB budget (unchanged), `index` 6.54 kB against 6.81 kB (6.48 kB before), `index (lazy)` 18.66 kB against 19.05 kB; every other entry within budget. No budget changed.
 
 Not verified: WebKit or Safari with `upgrade-insecure-requests` in an `about:blank` frame (not installed; 40q stubs `location` and `origin`); a real `TrustedScriptURL` or a `URL` from another realm in a browser (40o and 40r use plain objects).
+
+## Merge of main after step 150
+
+Step 150 (PR #185) merged into `main` first as `980e1909`. The merge of `origin/main` into this branch is `7975d990`. Four files conflicted:
+
+- `docs/releases/0.3.0.md`: the "Before release" paragraph. Main's version named steps 152 and 158, this branch's named steps 150 and 152; with step 150 merged and this branch completing step 158, the paragraph keeps step 152 alone (decision #151 D). Every other edit of both sides merged without conflict.
+- `e2e/deploy-skew.spec.ts`: both tests kept, this branch's test 41 (two redirected worker URLs) and main's test 20 under its new title, which now also checks that the superseded worker deletes the page it withdrew. No test id clashes, so none was renumbered.
+- `packages/tscache/bench/budgets.json`: main's file, unchanged. Every entry of the merged build fits main's budgets (table below), so the budget rule (`budgetFor`, measured + max(512 B, 3 %)) sets no new figure and this branch's worker budget of 22,656 B is dropped.
+- `docs/INDEX.md`: `docs/architecture.md` 410.0 KB and `docs/decisions/` 245.6 KB (149 files), measured with `wc -c` on the merged tree. The rows of `docs/releases/` (28.2 KB) and `docs/design/` (607.8 KB), whose files this branch or the merge changed, were re-measured too. The rows of `AGENTS.md`, `docs/benchmarks/mutation.md` and `docs/guides/patterns.md` were already stale on `main` (8.8, 36.0 and 13.7 KB measured) and are left for a docs step.
+
+Entry sizes of the merged build (brotli, `bun run build && bun run size`):
+
+| Entry                  |   merged | budget on `main` | budget on this branch |
+| ---------------------- | -------: | ---------------: | --------------------: |
+| `index`                |  6.55 kB |          6.81 kB |               6.81 kB |
+| `index (lazy)`         | 18.66 kB |         19.05 kB |              19.05 kB |
+| `index (lazy, nested)` |  6.75 kB |          6.98 kB |    6.45 kB (**over**) |
+| `worker`               | 21.53 kB |         22.08 kB |              22.13 kB |
+| `worker (lazy)`        |  6.70 kB |          6.88 kB |    6.30 kB (**over**) |
+| `engine`               | 15.39 kB |         15.64 kB |              15.64 kB |
+| `fetcher`              |  0.17 kB |          0.64 kB |               0.64 kB |
+| `grid`                 |  3.66 kB |          4.14 kB |               4.14 kB |
+| `vite`                 |  1.24 kB |          1.45 kB |               1.45 kB |
+
+Checks:
+
+- `bunx vitest run packages/tscache/test/deploy-skew*.test.ts packages/tscache/test/persist*`: 30 files, 544 tests pass. `bun scripts/test-clocks.ts`: 242 files clean. `bun run docs:check`: exit 0. `bunx tsc --noEmit -p packages/tscache` and `-p e2e`: exit 0.
+- `~/code/tscache-reports/bin/heavy-run.sh "158 merge e2e" bunx playwright test e2e/deploy-skew.spec.ts`: exit 0, 11 passed.
+- `~/code/tscache-reports/bin/heavy-run.sh "158 merge ci" bun run ci`: on the staged, uncommitted merge it failed only the `flake-hunt` self-test "no changed test files fails", which needs a tree without uncommitted test files (as run 1 of the implementation did); its hunt of the merged test files passed (Vitest 20 runs, 0 failures; Playwright 5,920 tests). At `7975d990`: exit 0, Vitest 196 files and 4,029 tests, Playwright 230 passed, size and bench smoke ok.
