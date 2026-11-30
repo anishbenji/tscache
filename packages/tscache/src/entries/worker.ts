@@ -54,7 +54,11 @@ const lazyPersist = () => import("../persist/lazy");
  */
 interface SharedIdentity {
   channel: WorkersChannel;
-  /** The worker script's URL (`self.location.href`). */
+  /**
+   * The URL the worker script was served from (`self.location.href`): the
+   * base its fetcher string resolves against, and its identity until a page
+   * sends the constructor URL.
+   */
   url: string;
   /** The SharedWorker's name, its generation key (N125). */
   name?: string;
@@ -134,7 +138,8 @@ export function createServer(
       : {
           // It can report a newer generation, so its hello says so (N132).
           features: WORKER_FEATURES,
-          onFirstInit: (fetcher) => generations.announce(fetcher),
+          onFirstInit: (fetcher, script) =>
+            generations.announce(fetcher, script),
           onFirstFetcher: (fetcher) => generations.fetcherLoaded(fetcher),
         },
   );

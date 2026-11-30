@@ -105,6 +105,40 @@ test("19: two worker builds with one key are two workers, and the earlier one is
   expect(await supersededOf(b)).toBeUndefined();
 });
 
+test("41: two worker URLs redirected to one script are two workers, and the earlier one is superseded", async ({
+  context,
+  backend,
+}) => {
+  const config = cacheConfig();
+  const a = await open(context);
+  const b = await open(context);
+  const oldOptions = {
+    ...backend.clientOptions(),
+    workerUrl: "/redirect/a/worker.js",
+  };
+  const first = await connect(a, oldOptions);
+  const second = await connect(b, {
+    ...backend.clientOptions(),
+    workerUrl: "/redirect/b/worker.js",
+  });
+  expect(first.mode).toBe("shared");
+  expect(second.mode).toBe("shared");
+  await put(a, config, [3]);
+  expect((await read(b, config, bars, { cacheOnly: true })).timestamps).toEqual(
+    [],
+  );
+  await expect.poll(() => supersededOf(a)).toEqual({ lib: library });
+  await roundTrip(b, config);
+  expect(await supersededOf(b)).toBeUndefined();
+
+  const c = await open(context);
+  const joined = await connect(c, oldOptions);
+  expect((await read(c, config, bars, { cacheOnly: true })).timestamps).toEqual(
+    [3],
+  );
+  expect(joined.superseded).toEqual({ lib: library });
+});
+
 test("20: a superseded worker deletes withdrawn pages while only the current one stores data", async ({
   context,
   backend,
