@@ -1165,7 +1165,8 @@ describe("lefthook.yml pre-commit", () => {
   // tree is its parent's, so there is nothing to check: Lefthook skips every
   // job and the commit is not refused, even with a type check that would fail
   // on the working tree. The whole hook runs here (`--job fixed` exits 1 when
-  // the group is skipped), with the stubs first on PATH. a.ts, committed clean
+  // the group is skipped), with the stub gitleaks first on PATH and the
+  // recording Biome package in node_modules. a.ts, committed clean
   // with the seed, then holds an unstaged lint error that Biome refuses, so a
   // Biome run over tracked files (`{all_files}`) would refuse the commit as
   // well as log it, and the stub gitleaks fails if it runs (Codex round 5).
