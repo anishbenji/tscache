@@ -4,6 +4,17 @@ All notable changes to `@anishbenji/tscache`. The package follows semantic
 versioning within 0.x: a minor release may break the API, a patch release never
 does.
 
+## [Unreleased]
+
+### Fixed
+
+- **Persistence removals wait for cleanup after a stop.** When a persisted
+  cache stops on a write failure, quota error or timeout while a removal
+  (`invalidate`, `clear`, a moved watermark or a version change) is pending,
+  the call now waits for the cache's cleanup deletion (or an active `clearAll`)
+  to settle or reach its deadline before resolving, instead of resolving while
+  old records may still be queued for deletion.
+
 ## [0.2.0] - 2026-11-17
 
 Change events: a view can follow its cache, in every tab, instead of reading

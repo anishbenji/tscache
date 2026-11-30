@@ -991,3 +991,12 @@ The merge starts from `main`'s `budgets.json` and changes no entry: every merged
 - run 9, head `84120630`: P0 0, P1 0, P2 0, P3 0. S8.1 is fixed: once a failure is set nothing clears it and every tracked cache is
   already stopped, so skipping the read loses nothing, and the getter now runs at most once in total. The Codex verification
   of the round 10 fix follows (parent thread, not a round 11).
+- run 10, head `5f973993`: P0 0, P1 0, P2 0, P3 1 (`~/code/tscache-reports/reviews/step-144/security-10.md`). S10.1 P3: deferred (pre-existing on `main`, not reachable through shipped code; nothing blocks merge). All rejection catches in merged `persister.ts` (including step 150's split flush opening/write catches) verified guard-read-guard; 131 A cleanup composes cleanly with step 150's superseded deletions.
+
+### Post-merge Neon review (`5f973993`, advisory)
+
+Code and tests verified clean (`persister.ts` guard-read-guard, `persist-orders.ts` 131 A exemption, new opening-catch test). Two documentation catches fixed in the final docs commit before PR:
+
+- **Normative (`docs/architecture.md` §4.10.1 `:1838` and §4.10.9 `:2354`, for approval at merge):** qualified superseded per-cache removal answers to include when a `clearAll` that took the removal over settles (and noted that when such a `clearAll` fails, records can remain without those pages staying marked).
+- `site/guides/persistence.md:150`: updated stale "steps 150 and 152 merge" to "step 152 merges".
+- Added the plain-language `## [Unreleased]` entry in `CHANGELOG.md`.

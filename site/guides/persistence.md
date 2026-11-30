@@ -147,7 +147,7 @@ them writing late, a worker that has already cleared can open a persisted cache,
 writer's records and write the page back after the late writer's own clear. That worker's next clear
 posts nothing more for the same logout, so a newer worker that loaded the written-back page never
 hears a clear and keeps serving the pre-logout data until the next `clearAll`. Step 152 closes this
-with a logout fence: 0.3.0 is not released before steps 150 and 152 merge.
+with a logout fence: 0.3.0 is not released before step 152 merges.
 
 A client hosted in a dedicated worker or in-process persists nothing, but its `clearAll` empties the
 database too, so a logout from any page removes what a SharedWorker session stored, within the limits
