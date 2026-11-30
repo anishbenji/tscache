@@ -1,8 +1,140 @@
 # Changelog
 
-All notable changes to `@anishbenji/tscache`. The package follows semantic
-versioning within 0.x: a minor release may break the API, a patch release never
-does.
+All notable changes to `@anishbenji/tscache`. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package
+follows [semantic versioning](https://semver.org/) within 0.x: a minor release
+may break the API, a patch release never does.
+
+## [Unreleased]
+
+### Added
+
+- **Memory budgets.** `createClient({ memoryBudget })` and
+  `new Engine({ memoryBudget })` cap, in bytes, how much cached data a worker
+  keeps; in a SharedWorker the cap covers the caches of all its tabs together.
+  Above the cap the worker evicts the least recently used pages, with their
+  coverage, so a later read fetches an evicted range again and never takes it
+  for a confirmed gap. Pages a pending read is using and pages holding a
+  provisional bar are never evicted. With a persisted cache, an evicted page
+  is also deleted from storage at the next write, so the disk stays within
+  the budget too. Without a budget nothing changes.
+- **`memoryStats()`** on the client and the engine reports the budget in
+  force, the bytes the cached points hold, how much of that is pinned, the
+  pages evicted so far and one row per cache.
+- **`evicted` in `cacheChanged`.** Change events list the coverage the budget
+  evicted, which a view showing it does not need to read again.
+- **Calendar intervals.** A cache's `interval` can be a calendar unit (day,
+  week, month, quarter or year) in an IANA time zone, starting at a local
+  time: `{ unit: "day", zone: "America/New_York", at: "09:30" }` keeps daily
+  bars at the session's open all year, across daylight saving time, and
+  `{ unit: "month" }` keeps monthly bars at their real instants. Ranges,
+  timestamps, coverage and events stay in milliseconds. Time-zone rules come
+  from the browser's `Intl`; nothing is bundled.
+- **`@anishbenji/tscache/grid`**, a new entry point with `snapRange`,
+  `slotStart` and `nextSlotStart`: the grid arithmetic the cache itself uses,
+  for fixed and calendar intervals, for a view that needs the range a read
+  returns, the bar forming now or the start of the next one.
+- **Deploys start their own worker.** A SharedWorker is now named after its
+  generation: the tscache version, the worker URL the page passes and the
+  fetcher module URL. A deploy that changes any of them starts a new worker,
+  where 0.2.0 refused new tabs with `ConfigError` after a fetcher-only deploy,
+  or ran them against the old worker's code. Tabs that agree on all three
+  still share one worker. A worker URL that redirects counts as the URL the
+  page passed.
+- **The `superseded` event and `client.superseded`.** When SharedWorkers of
+  two deploys run on one origin, the older one stops writing to storage, so
+  the database has one writer again, and its tabs hear `superseded`. They
+  keep working from memory and their fetcher, and a reload joins the newer
+  worker; the library never reloads a page itself. The older worker's
+  persisted caches report `persistStopped` with the new reason
+  `'superseded'`, and its invalidations and clears still delete what they
+  remove from storage.
+- **`clearAll` reaches every worker.** A logout's `clearAll` is relayed to
+  every SharedWorker of 0.3.0 or later on the origin, and each clears its
+  memory and storage, so an older deploy's worker no longer writes the data
+  back. Workers of 0.2.0 and earlier are not reached.
+- **`ConfigError.code`.** The refusal of a second fetcher module carries
+  `code: 'fetcher-conflict'` (type `ConfigErrorCode`), so code can recognise
+  it without matching the message.
+
+### Changed
+
+- **Breaking, types only.** `interval` on `CacheConfig`,
+  `ResolvedCacheConfig` and `FetchRequest` is now `number | CalendarInterval`:
+  arithmetic on it compiles again after `typeof interval === "number"`. The
+  snapshot and payload types are unions of their format 1 and format 2
+  shapes; narrow on `format` before reading `interval`. A fetcher that turns
+  `request.interval` into a string still compiles, and sends
+  `[object Object]` for a calendar cache.
+- **Breaking, types only.** `TscacheClient` gains `memoryStats()` and
+  `superseded`, so a hand-written implementation, such as a test double, must
+  add both. `persistStopped`'s `reason` gains `'superseded'`, so an
+  exhaustive `switch` over it needs one more case. `WorkerFeature` gains
+  `'memoryBudget'`, `'superseded'` and `'calendar-grid'`.
+- Pages share a SharedWorker only when they pass the same fetcher module, by
+  the same string: a page without a fetcher, or one naming the module
+  differently, gets a worker of its own. A fetcher served under a fixed file
+  name needs a URL that changes with its contents, or a running worker keeps
+  the module it loaded.
+- A calendar cache writes its snapshots and stored records in a new
+  `format: 2`, which 0.2.0 refuses as unsupported; fixed-interval caches keep
+  writing `format: 1`, byte for byte. A reader whose time-zone data would put
+  a bar in another day refuses the snapshot, or skips the stored page and
+  fetches it again.
+- Against a worker script from before these features, a client sends no
+  memory budget and `memoryStats()` rejects, `client.cache()` rejects a
+  calendar interval with `ConfigError`, and a development build warns.
+- The first upgrade from 0.2.0 behaves as 0.2.0 did: the old worker runs
+  beside the new one until its tabs close, is not told it was superseded and
+  is not reached by `clearAll`.
+- A `clearAll` is now heard, as `cacheCleared` and as `cacheChanged` without a
+  `requestId`, in the tabs of every SharedWorker of 0.3.0 or later on the
+  origin, possibly more than once for one call.
+- The bundles are larger. Since 0.2.0, brotli sizes grow from 5.00 to 6.09 kB
+  for the main entry, 12.72 to 18.48 kB for the in-process hosting, 13.98 to
+  20.68 kB for the worker and 10.11 to 15.22 kB for the engine; the new
+  `grid` entry is 3.65 kB.
+- The Solid integration and the Solid examples use the stable Solid 2.0.3 and
+  `@solidjs/vite-plugin` 3.0.1, in place of a release candidate.
+
+### Fixed
+
+- A persisted cache whose load from IndexedDB timed out or failed no longer
+  deletes the records it could not read: they stay for a later session, and
+  are cleaned up only when that cache next removes data.
+- When the persistence code failed to load, a logout's `clearAll` now empties
+  the whole store, including the caches no tab opened in that session.
+- A tab that opens while the shared credentials are refused, carrying the
+  same refused credentials, no longer marks them valid again: fetching stays
+  paused until `updateAuth` supplies new ones.
+- `encodeSnapshot` and `decodeSnapshot` throw `TscacheError` on a big-endian
+  host, where they used to produce snapshots that decode to wrong numbers.
+- In the framework integrations, a server snapshot that fails to apply no
+  longer makes every later `cache()` call reject until a reload: a
+  development build warns, naming the error only, and the cache fetches
+  instead.
+
+### Security
+
+- `decodeSnapshot` and `hydrate` no longer print the values they refuse in
+  their error messages, so an application that logs the message no longer
+  logs snapshot data. The messages name the refused field and the type it
+  received; several are reworded, so code that matched their text should
+  match the prefixes `invalid snapshot:` and `invalid segment payload:`.
+
+### Documentation
+
+- **The documentation site,** <https://anishbenji.github.io/tscache/>, has
+  been published on GitHub Pages since 13 November 2026, with the demo videos
+  embedded where each scenario is explained. Since then it has gained guides
+  to memory budgets, calendar intervals, deploys that change the worker or
+  the fetcher (stale scripts, `superseded`), logout across workers, and what
+  happens to stored data when a load fails; it says who restores credentials when
+  a tab opens while they are refused, and that a server creating snapshots
+  must be little-endian. Its diagrams moved to Mermaid 12 with the earlier
+  look, the tab-sharing diagram draws again, and every diagram is now checked
+  when the site is built.
+- **A Changelog page** on the site shows this file.
 
 ## [0.2.0] - 2026-11-17
 
