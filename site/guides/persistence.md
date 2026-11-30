@@ -127,8 +127,9 @@ every cache and the database:
 
 <<< @/snippets/persistence.ts#logout{ts}
 
-From 0.3.0 it reaches every SharedWorker of 0.3.0 or later in the origin, an older deploy's that other
-tabs still use included: each clears its memory and the disk too, so none of them writes the data back,
+From 0.3.0 it reaches every SharedWorker of 0.3.0 or later in the origin that takes part in the
+workers' channel (see the [workers guide](/guides/workers#what-takes-no-part)), an older deploy's that
+other tabs still use included: each clears its memory and the disk too, so none of them writes the data back,
 apart from the chain of late workers below. The promise resolves when the calling worker's own clear
 is done and does not wait for the others. A worker of tscache 0.1.0 or 0.2.0 is not reached and writes
 back what it still holds. If a `clearAll` cannot empty the disk within five seconds, every persisted
