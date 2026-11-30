@@ -538,6 +538,50 @@ describe("check-doc-anchors: included pages", () => {
       "site/regions.md",
     ]);
   });
+
+  it("drops a region and a line range together, as VitePress does", () => {
+    const read = reader({
+      "site/a.md": "<!--@include: ./both.md#intro{1,5}-->\n",
+      "site/both.md": "",
+    });
+    expect(includedPages(["site/a.md"], read)).toEqual(["site/both.md"]);
+  });
+
+  it("resolves a path after @, with or without a slash, against site/", () => {
+    const read = reader({
+      "site/guide/a.md":
+        "<!--@include: @parts/b.md-->\n<!--@include: @/parts/c.md-->\n",
+      "site/parts/b.md": "",
+      "site/parts/c.md": "",
+    });
+    expect(includedPages(["site/guide/a.md"], read)).toEqual([
+      "site/parts/b.md",
+      "site/parts/c.md",
+    ]);
+  });
+
+  it("skips a directive shown in a code span or in fenced code", () => {
+    const read = reader({
+      "site/a.md": [
+        "The page includes it (`<!--@include: ./span.md-->`), so ...",
+        "``a ` and <!--@include: ./double.md-->``",
+        "```md",
+        "<!--@include: ./fenced.md-->",
+        "```",
+        "~~~",
+        "```",
+        "<!--@include: ./tilde.md-->",
+        "~~~",
+        "<!--@include: ./real.md-->",
+      ].join("\n"),
+      "site/span.md": "",
+      "site/double.md": "",
+      "site/fenced.md": "",
+      "site/tilde.md": "",
+      "site/real.md": "",
+    });
+    expect(includedPages(["site/a.md"], read)).toEqual(["site/real.md"]);
+  });
 });
 
 describe("check-doc-anchors: the command", () => {

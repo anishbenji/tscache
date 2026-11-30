@@ -439,14 +439,48 @@ export function repoReader(
   };
 }
 
-/** A VitePress include directive; its path may end in a line range or a region. */
+/** A VitePress include directive; its path may end in a region, a line range, or both. */
 const INCLUDE = /<!--\s*@include:\s*(.+?)\s*-->/g;
+/** The line range and the region VitePress strips, in that order, from an include's path. */
+const RANGE = /\{\d*,\d*\}$/;
+const REGION = /#[^\s{]+$/;
+/** CommonMark fences: an opening line, and a closing one, which carries no info string. */
+const OPEN_FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/;
+const CLOSE_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+/** A code span: a backtick run, up to the next run of the same length, within one paragraph. */
+const CODE_SPAN = /(?<!`)(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?(?<!`)\1(?!`)/g;
+
+/** `text` with its fenced code and code spans removed, so a directive shown as code is not read. */
+function outsideCode(text: string): string {
+  let fence: string | undefined;
+  const prose = text.split("\n").map((line) => {
+    if (fence !== undefined) {
+      const marker = CLOSE_FENCE.exec(line)?.[1];
+      if (
+        marker !== undefined &&
+        marker[0] === fence[0] &&
+        marker.length >= fence.length
+      ) {
+        fence = undefined;
+      }
+      return "";
+    }
+    const open = OPEN_FENCE.exec(line);
+    if (open === null) return line;
+    fence = open[1] ?? open[2];
+    return "";
+  });
+  return prose.join("\n").replace(CODE_SPAN, "");
+}
 
 /**
  * The Markdown files the `pages` include, directly or through another include, that are not pages
- * themselves, read through `read` (which returns undefined for a file it cannot read). A path
- * resolves against its page's folder, or against `site/` when it starts with `@/`, as VitePress
- * resolves it.
+ * themselves, read through `read` (which returns undefined for a file it cannot read). As VitePress
+ * does, a path drops a trailing line range (`{3,10}`), then a region or heading (`#intro`), and
+ * resolves against `site/` when it starts with `@` (`@/parts/a.md` or `@parts/a.md`), else
+ * against its page's folder. A directive in fenced code or a code span is skipped: there it shows
+ * the syntax. VitePress expands it all the same, so such an example belongs in a file that is not
+ * a page, as `site/README.md` is.
  */
 export function includedPages(
   pages: readonly string[],
@@ -456,10 +490,11 @@ export function includedPages(
   const found: string[] = [];
   const queue = [...pages];
   for (let page = queue.shift(); page !== undefined; page = queue.shift()) {
-    for (const [, target = ""] of (read(page) ?? "").matchAll(INCLUDE)) {
-      const path = target.replace(/(?:\{[\d,]*\}|#[\w-]*)$/, "");
-      const file = path.startsWith("@/")
-        ? join("site", path.slice(2))
+    const directives = outsideCode(read(page) ?? "").matchAll(INCLUDE);
+    for (const [, target = ""] of directives) {
+      const path = target.replace(RANGE, "").replace(REGION, "");
+      const file = path.startsWith("@")
+        ? join("site", path.slice(/^@[\\/]/.test(path) ? 2 : 1))
         : normalize(join(dirname(page), path));
       if (!file.endsWith(".md") || seen.has(file)) continue;
       seen.add(file);
