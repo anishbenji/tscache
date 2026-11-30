@@ -968,7 +968,7 @@ The merge starts from `main`'s `budgets.json` and changes no entry: every merged
 - `bunx vitest run packages/tscache/test/persist*`: 26 files, 475 tests passed (474 from both sides and the new pin). Before the oracle change, the four supersede orders above failed the 131 A check (4 failed, 470 passed).
 - `bun run knip`: passed.
 - `bun scripts/test-clocks.ts`: passed, 244 files clean.
-- `bun run docs:check`: passed; 455 anchors in 48 pages resolve, 18 diagrams in 112 pages parse. `bun run docs:build`: passed.
+- `bun run docs:check`: passed; 249 anchors in 42 pages resolve, 12 diagrams in 106 pages parse (on the committed tree; a run before the merge commit counted each conflicted page's three index stages). `bun run docs:build`: passed.
 - `bun run build && bun run size`: every entry within budget (Size, above).
 - The pre-commit hooks (gitleaks, Biome, commitlint) passed on the merge commit.
 - `bun run ci` on `0d90ec3f` with this record in the working tree (documents only), through the heavy-job lock: exit 0. Vitest 196 files, 4,067 tests passed; the event orders at bound 5 (`persister-event-orders.test.ts`, `persist-hosted-event-orders.test.ts`), 6 tests passed (432 s); Playwright 230 passed; every size entry within its budget; the bench smoke checks passed. commitlint's one warning is `a716745e`'s, recorded under round 9.
