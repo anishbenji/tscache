@@ -1,6 +1,6 @@
 # Step 144 — a removal waits for the cleanup its cache's stop queues (user decision 131 A), and step 132's three residuals
 
-Branch: `fix/144-removal-waits-cleanup` · Reviewer: Codex (gate), once the code lands · Rounds: 10 · Status: round 10 triaged (Codex verification of the fix pending) · Verdict after triage: —
+Branch: `fix/144-removal-waits-cleanup` · Reviewer: Codex (gate, rounds 1–10 + r10 verify) · Rounds: 10 · Status: settled (r10 verified merge; merged main through step 152) · Verdict after triage: merge
 
 ## Scope
 
@@ -1045,3 +1045,7 @@ No sentence is newly written: every normative sentence of the merged §4.10.1, �
 - The pre-commit hooks (gitleaks, Biome, type check, commitlint) passed on the merge commit.
 - `bun run ci` on `7b01d3a2` with this record in the working tree (documents only), through the heavy-job lock ("144 merge 152 ci"): exit 0. Vitest 196 files, 4,092 tests passed; the event orders at bound 5 (`persister-event-orders.test.ts`, `persist-hosted-event-orders.test.ts`), 6 tests passed (363 s); Playwright 230 passed; every size entry within its budget; the bench smoke checks passed. commitlint's one warning is `a716745e`'s, recorded under round 9. A first run had failed at Biome's format check on two unformatted placeholder lines of this record (no other check reached); they were fixed before the second run.
 - `bun run ci` runs only the plain event-order files at bound 5, so the merged oracle with the supersede event was also run there: `TSCACHE_EVENT_ORDERS=5 bunx --no-install vitest run` on `persister-supersede-orders.test.ts` and `persist-hosted-supersede-orders.test.ts`, through the heavy-job lock ("144 merge 152 supersede5"): exit 0, 2 files, 8 tests passed (588 s).
+
+## Security lane 11 (post-merge)
+
+Run 11 at `becfc520` (`~/code/tscache-reports/reviews/step-144/security-11.md`, base `e93f1d30`): P0 0, P1 0, P2 0, P3 0 (`Verdict: no findings`). Checked `persister.ts` in full (composition of step 152's `#cleared` logout fence and step 144's 131 A cleanup wait, opens before/during/after `clearAll`, pending removals vs `clearAll` vs cleanup deadline, guard-read-guard in every catch, two-worker database sharing, supply chain). Neon post-merge review (`becfc520`, advisory): 0 P0/P1, 1 P2 (`CHANGELOG.md` wording accuracy on open-failure trigger — fixed) and 2 P3s (header status updated; constructor TSDoc `{ ifExists: true }` phrasing deferred to step 153). Ready to push to PR #188.

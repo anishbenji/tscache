@@ -12,12 +12,11 @@ does.
   IndexedDB for the rest of their lifetime, closing a multi-worker logout race
   where an older worker's late flush could bring pre-logout data back into a
   cleared worker.
-- **Persistence removals wait for cleanup after a stop.** When a persisted
-  cache stops on a write failure, quota error or timeout while a removal
+- When IndexedDB fails to open or times out opening while a cache removal
   (`invalidate`, `clear`, a moved watermark or a version change) is pending,
-  the call now waits for the cache's cleanup deletion (or an active `clearAll`)
-  to settle or reach its deadline before resolving, instead of resolving while
-  old records may still be queued for deletion.
+  the cache now queues a cleanup deletion (or leaves it to an active
+  `clearAll()`) and waits for it to settle or reach its deadline before
+  resolving, instead of resolving immediately with old records still on disk.
 
 ## [0.2.0] - 2026-11-17
 
