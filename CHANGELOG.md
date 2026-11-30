@@ -82,8 +82,9 @@ may break the API, a patch release never does.
   a bar in another day refuses the snapshot, or skips the stored page and
   fetches it again.
 - Against a worker script from before these features, a client sends no
-  memory budget and `memoryStats()` rejects, `client.cache()` rejects a
-  calendar interval with `ConfigError`, and a development build warns.
+  memory budget, warning once in a development build, and `memoryStats()`
+  rejects; `client.cache()` rejects a calendar interval with `ConfigError`
+  before anything is sent.
 - The first upgrade from 0.2.0 behaves as 0.2.0 did: the old worker runs
   beside the new one until its tabs close, is not told it was superseded and
   is not reached by `clearAll`.
