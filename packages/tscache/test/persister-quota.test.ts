@@ -517,6 +517,39 @@ describe("other rejections and the clearAll barrier keep their rules", () => {
     },
   );
 
+  it("S8.1, §4.10.6: a late store opening rejection that a load shares leaves the expired clear's outcome intact", async () => {
+    const timeoutMs = 5000;
+    const h = harness({ timeoutMs });
+    const opening = deferred<MemoryStore>();
+    h.openStore.mockReturnValueOnce(opening.promise);
+    h.engine.cache(config());
+    const loading = tracked(h.persister.open("persist"));
+    await tick();
+    expect(h.openStore).toHaveBeenCalledExactlyOnceWith();
+    const clearing = tracked(clearAll(h));
+    await tick();
+    expect(clearing.done).toBe(false);
+    await tick(timeoutMs);
+    await clearing.promise;
+    const expired = [{ cacheId: "persist", reason: "unavailable" }];
+    expect(h.stopped).toEqual(expired);
+
+    const { rejection, readMessage } = supersedingRejection(h);
+    opening.reject(rejection);
+    await tick(timeoutMs);
+    await loading.promise;
+
+    expect.soft(readMessage).not.toHaveBeenCalled();
+    expect.soft(h.stopped).toEqual(expired);
+    expect(h.openStore).toHaveBeenCalledTimes(1);
+    h.engine.cache(config({ id: "later" }));
+    await h.persister.open("later");
+    expect(h.stopped.at(-1)).toEqual({
+      cacheId: "later",
+      reason: "unavailable",
+    });
+  });
+
   it("a clearAll whose store call is rejected with QuotaExceededError retries; nothing stops", async () => {
     const h = await opened();
     h.engine.put("persist", batch([0]));

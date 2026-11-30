@@ -645,7 +645,9 @@ export class Persister {
       if (store === undefined) this.#openFailed(undefined);
       return store;
     } catch (error) {
-      this.#openFailed(failureOf(error));
+      // Guard, read: once a failure is set every tracked cache has already
+      // stopped, so a late rejection is ignored, its getters included (S8.1).
+      if (this.#failure === undefined) this.#openFailed(failureOf(error));
       return undefined;
     }
   }
