@@ -1151,9 +1151,8 @@ describe("lefthook.yml pre-commit", () => {
   // on the working tree. The whole hook runs here (`--job fixed` exits 1 when
   // the group is skipped), with the stubs first on PATH. a.ts, committed clean
   // with the seed, then holds an unstaged lint error that Biome refuses, so a
-  // Biome run over tracked
-  // files (`{all_files}`) would refuse the commit as well as log it, and the
-  // stub gitleaks fails if it runs (Codex round 5).
+  // Biome run over tracked files (`{all_files}`) would refuse the commit as
+  // well as log it, and the stub gitleaks fails if it runs (Codex round 5).
   it("passes an empty commit without running the type check", () => {
     hookRepo(1);
     stage("a.ts", "export const x = 1;\n");
