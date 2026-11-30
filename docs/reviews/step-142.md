@@ -641,3 +641,32 @@ Not normative: `examples/react-lwcharts/src/client.ts`, whose header names `keep
 - `bunx tsc --noEmit` with `-p packages/tscache`, `-p examples/react-lwcharts` and `-p e2e`: clean. `bun run knip`: clean. `bunx biome check` on the changed files: clean.
 - Under `heavy-run.sh`: `bunx playwright test --project=chromium e2e/auth.spec.ts`: 15 passed, exit 0 (the two new tests included). `E2E_EXAMPLES=react-lwcharts bunx playwright test --project=examples e2e/examples/react-lwcharts.spec.ts`: 4 passed, exit 0, the third-tab test included.
 - `heavy-run.sh "step142 child: r2 ci" bun run ci` on `f0aa428b` with this file uncommitted: exit 0 (Vitest 194 files, 3931 tests; Playwright 234 passed; the size gate and the bench smoke passed).
+
+## Merge of `origin/main` (`7366ca1e`)
+
+`5448cd41` merges `origin/main` at `7366ca1e` (step 150, #185; step 158, #186). `bun.lock` did not change. Two files conflicted:
+
+- `packages/tscache/src/rpc/server.ts`: only the comment on `#afterInit`. The resolution keeps step 142's sentence on replaying the last refusal's `authInvalid` and adds step 158's "and the first constructor URL". The code merged without conflict: step 142's replay after the `superseded` event and step 158's `#script`, kept at `#init` and passed to `onFirstInit(this.#module, this.#script)`, are both in place.
+- `docs/INDEX.md`: the architecture row (415.1 KB) and the decisions row (150 files, N1 to N142, 251.5 KB) are re-measured on the merged tree. The `docs/guides/patterns.md` (13.7 KB) and `docs/releases/` (29.3 KB) rows, whose files this step changed without re-measuring them, are re-measured too. The `AGENTS.md` and `docs/benchmarks/mutation.md` rows are stale on `main` as well and are left to a step that touches those files.
+
+The size gate passes against `main`'s budgets, which are unchanged (`worker` 21.60 kB of 22.08 kB brotli).
+
+## Pre-review 3 (Opus 5.5) and Neon reviewer, not the gate
+
+Both run by the director on `8dc9233b`: no P0, P1 or P2 finding from either. One P3 from pre-review 3.
+
+| #     | Sev | Finding                                                                                                                                                                                                                            | Decision | Resolution                                                                                                                                                                                                            |
+| ----- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR3-1 | P3  | `site/guides/auth.md:97-100` reads as if the logout must re-read the stored tokens under the lock, whereas it is `onTokensStored`'s adoption (`reference/shared/src/auth.ts:186-197`) that must re-read them and call `updateAuth` | accepted | The sentence names the adoption as the subject: an app adding a logout "must make that adoption re-read the stored tokens under the same lock". The `site/` row of `docs/INDEX.md` is re-measured with it (316.7 KB). |
+
+### Spec text (for approval at merge)
+
+P53. **`site/guides/auth.md:97-100`, the reference clients (PR3-1).** Before: "… so an app that adds a logout to them must first re-read the stored tokens under the same lock, and call `updateAuth` inside it, or an event queued before the logout can install its tokens after it." After: "… so an app that adds a logout to them must make that adoption re-read the stored tokens under the same lock and call `updateAuth` inside it, or an event queued before the logout can install its tokens after it." This refines P52; the rule is unchanged.
+
+### Results (merge and pre-review 3)
+
+- `./node_modules/.bin/tsc --noEmit -p packages/tscache`: clean.
+- `bunx vitest run packages/tscache/test/orchestrator.test.ts examples/react-lwcharts/test/keep-client.test.ts`: 2 files, 71 tests passed. Before the merge commit, with `packages/tscache/test/deploy-skew-rpc.test.ts` and `packages/tscache/test/rpc` added: 5 files, 197 tests passed.
+- `bun run knip`: clean. `bun scripts/test-clocks.ts`: 243 files clean.
+- `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams parse). `bun run docs:build`: exit 0.
+- `bun run build && bun run size`: exit 0, every entry within its budget.

@@ -96,8 +96,9 @@ around it
 under a lock name of their own, `tscache-reference:auth-refresh`, which a logout there must pass as
 `lockName`. Their storage-event adoption (`onTokensStored`, which lets a signed-out tab recover when
 another tab stores tokens) calls `updateAuth` outside that lock with the tokens the event carried, so
-an app that adds a logout to them must first re-read the stored tokens under the same lock, and call
-`updateAuth` inside it, or an event queued before the logout can install its tokens after it.
+an app that adds a logout to them must make that adoption re-read the stored tokens under the same
+lock and call `updateAuth` inside it, or an event queued before the logout can install its tokens
+after it.
 
 ## Why broadcast
 
