@@ -305,6 +305,9 @@ Run 2 (Claude), base `b4ca1ac6`, head `a5a7b672`: P0 0, P1 0, P2 0; the hardenin
 Run 3 (Claude), base `abd928eb`, head `e640377d`: P0 0, P1 0, P2 0. Since run 2 one static line in test 37b and docs;
 no change under `src/`.
 
+Run 4 (Claude), base `3c980969`, head `5144997a`: P0 0, P1 0, P2 0. Since run 3 the round 2 prose in §4.7 and
+the N140 amendment, and test 37b's wait for A's `present`; no change under `src/`.
+
 ## Verification of the pre-review fixes
 
 - `bunx tsc --noEmit -p packages/tscache`: clean.
