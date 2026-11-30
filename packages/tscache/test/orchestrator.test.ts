@@ -33,6 +33,8 @@ interface Log {
   /** updateAuth stalls until releaseAuth is called. */
   slowAuth?: boolean;
   releaseAuth?: () => void;
+  /** updateAuth rejects, after its stall when slowAuth is set. */
+  rejectAuth?: boolean;
   /** Stalled fetches that have since returned or thrown. */
   done?: number;
   /** A gated module's import has started, and waits for importGate. */
@@ -80,6 +82,7 @@ const fetcherSource = `
     async updateAuth(context) {
       const g = log();
       if (g.slowAuth) await new Promise((r) => { g.releaseAuth = r; });
+      if (g.rejectAuth) throw new Error("hook failed");
       g.auth.push(structuredClone(context));
       if (g.mutateOnAuth) { context.token = "vandalized"; context.fn = () => {}; }
     },
@@ -1747,7 +1750,93 @@ describe("a tab that joins while auth is invalid is told (step 142, #106 C)", ()
     expect(log().requests.at(-1)?.context).toEqual({ token: "new" });
     expect(beforeRefresh).toEqual(["hello"]);
   });
+
+  it("C5b: a tab with the identical primitive waits for a queued refresh and hears no refusal", async () => {
+    // Codex round 3, R3-5: the identical value takes the same wait as no
+    // context, so a refusal the refresh is about to cure is not replayed.
+    const { server, a } = await invalidated("old-token");
+    const authReleases = captureAuthReleases();
+    const updating = a.request("updateAuth", { context: "new-token" });
+    await eventually(() => expect(authReleases).toHaveLength(1));
+    log().slowAuth = false;
+
+    const { posted, arrived, connecting } = spiedJoin(server, {
+      fetcher: { module: fetcherModule, context: "old-token" },
+    });
+    await arrived;
+    await barrier(a);
+    const beforeRefresh = [...posted];
+    authReleases[0]?.();
+    await updating;
+    const c = await connecting;
+    open.push(c);
+    expect(await kept(c)).toEqual([]);
+    log().mode = "ok";
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toBe("new-token");
+    expect(log().auth).toEqual(["new-token"]);
+    expect(beforeRefresh).toEqual(["hello"]);
+  });
+
+  it.each([
+    ["C5c: a tab without a context", { fetcher: { module: fetcherModule } }],
+    ["C8b: a tab that names no fetcher", undefined],
+  ])(
+    "%s completes init after a queued refresh rejects, and hears the refusal once",
+    async (_, init) => {
+      // Codex round 3, R3-5: the queue the join waits for never rejects, so
+      // a rejected hook neither fails the join nor withholds init-ok.
+      const { server, a } = await invalidated({ token: "old" });
+      const authReleases = captureAuthReleases();
+      const updating = a.request("updateAuth", { context: { token: "new" } });
+      await eventually(() => expect(authReleases).toHaveLength(1));
+      log().slowAuth = false;
+      log().rejectAuth = true;
+
+      const { posted, arrived, connecting } = spiedJoin(server, init);
+      await arrived;
+      await barrier(a);
+      const beforeRefresh = [...posted];
+      authReleases[0]?.();
+      await expect(updating).rejects.toThrow("hook failed");
+      const c = await connecting;
+      open.push(c);
+      expect(beforeRefresh).toEqual(["hello"]);
+      expect(await kept(c)).toEqual([refusedPayload({ token: "old" })]);
+      expect((await get(c, { start: 23, end: 33 })).misses).toEqual([
+        { range: { start: 23, end: 33 }, reason: "auth-pending" },
+      ]);
+      expect(log().requests).toHaveLength(1);
+      expect(log().auth).toEqual([]);
+    },
+  );
 });
+
+/**
+ * Connects one more tab to `server` through a port that records the type
+ * of every message the server posts, without waiting for its init-ok.
+ */
+function spiedJoin(
+  server: RpcServer,
+  init?: Parameters<typeof PortClient.connect>[1],
+) {
+  const channel = new MessageChannel();
+  const port = channel.port1 as MessagePortLike;
+  const posted: string[] = [];
+  server.attach({
+    postMessage(message, transfer) {
+      posted.push((message as { t: string }).t);
+      port.postMessage(message, transfer);
+    },
+    addEventListener: port.addEventListener.bind(port),
+    removeEventListener: port.removeEventListener.bind(port),
+    start: () => port.start?.(),
+    close: () => port.close?.(),
+  });
+  const arrived = initOn(channel.port1);
+  const connecting = PortClient.connect(channel.port2 as MessagePortLike, init);
+  return { posted, arrived, connecting };
+}
 
 describe("clearAll ends the auth episode (step 142, S1.1)", () => {
   it("A: the next session fetches with its own context and hears no old refusal", async () => {
@@ -1810,6 +1899,38 @@ describe("clearAll ends the auth episode (step 142, S1.1)", () => {
       context,
       context,
     ]);
+  });
+
+  it("E: a fetch in flight at clearAll and refused after it starts a new episode", async () => {
+    // Codex round 3, R3-6: the context is unchanged, so the refusal is
+    // about the credential in place, and the cache generation the clear
+    // advanced does not drop it (architecture §4.9, Auth).
+    resetLog("slow");
+    const context = { token: "session-a" };
+    const { a, b, server } = await pair(context);
+    const releases = captureReleases();
+    const held = get(a, { start: 3, end: 13 });
+    await eventually(() => expect(releases).toHaveLength(1));
+    log().mode = "auth";
+    expect((await get(b, { start: 23, end: 33 })).misses).toEqual([
+      { range: { start: 23, end: 33 }, reason: "auth-pending" },
+    ]);
+    await a.request("clearAll", {});
+
+    log().afterRelease = "auth";
+    releases[0]?.();
+    expect((await held).misses).toEqual([
+      { range: { start: 3, end: 13 }, reason: "auth-pending" },
+    ]);
+    expect(log().done).toBe(1);
+    const late = {
+      error: { name: "Error", message: "401 late" },
+      context,
+    };
+    const expected = [refusedPayload(context), late];
+    expect([await kept(a), await kept(b)]).toEqual([expected, expected]);
+    const c = await join(server);
+    expect(await kept(c)).toEqual([late]);
   });
 
   it("D: clearAll while auth is valid preserves the current material", async () => {
