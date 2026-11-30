@@ -413,6 +413,21 @@ test("37b: a wrapper worker's relative fetcher of the same module is one generat
     ).mode,
   ).toBe("shared");
 
+  // A answers B's announcement with one `present` and compares B in the same task, so once a
+  // listener on the workers' channel has heard that `present`, A has classified B before C starts.
+  // The listener subscribes before B connects: a channel delivers only to its subscribers.
+  type Probe = { present?: Promise<unknown> };
+  const probe = await open(context);
+  await probe.evaluate(() => {
+    const channel = new BroadcastChannel("tscache-workers");
+    (window as unknown as Probe).present = new Promise((resolve) => {
+      channel.addEventListener("message", (event: MessageEvent) => {
+        if ((event.data as { t?: unknown } | null)?.t === "present")
+          resolve(event.data);
+      });
+    });
+  });
+
   const b = await open(context);
   expect(
     (
@@ -425,6 +440,9 @@ test("37b: a wrapper worker's relative fetcher of the same module is one generat
   // B posts its init-ok and its announcement in one synchronous run, so after a round trip to B
   // the announcement is on the channel before C starts.
   await roundTrip(b, cacheConfig());
+  expect(
+    await probe.evaluate(() => (window as unknown as Probe).present),
+  ).toMatchObject({ t: "present", v: 1 });
 
   const c = await openNext(context);
   expect(
