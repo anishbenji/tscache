@@ -62,7 +62,11 @@ export default defineConfig({
     // setting in packages/tscache/test/persist-orders.ts; Vitest runs each
     // file's test once per first event, six cases), and the O(log n) test
     // in packages/tscache/test/cache-reader-ranges.test.ts, 30 s each,
-    // passed at two call sites. Any other test needs the user's OK again,
+    // passed at two call sites. Since step 150 the same order test also runs
+    // in packages/tscache/test/persister-supersede-orders.test.ts and
+    // packages/tscache/test/persist-hosted-supersede-orders.test.ts, eight
+    // cases (director's decision, docs/reviews/step-150.md, Timeouts; slowest
+    // 3.6 s at bound 3 at load 4). Any other test needs the user's OK again,
     // with measurements; the exception does not extend by itself.
     //
     // The 30 s is provided here as tscacheTestTimeout, and the two call

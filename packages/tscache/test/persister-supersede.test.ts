@@ -14,8 +14,10 @@ import {
 import { MemoryStore } from "./persist-memory-store";
 import {
   all,
+  allPages,
   batch,
   config,
+  deletionLayout,
   fixture,
   recordsOf,
   tracked,
@@ -28,7 +30,7 @@ const failure = new Error("disk clear failed");
 const stopped = (cacheId: string) => ({ cacheId, reason: "superseded" });
 
 describe("M5 §6: Persister supersedes", () => {
-  it("1: stops every tracked cache, discards queued writes and keeps the disk records", async () => {
+  it("1: stops every tracked cache, discards queued puts and persists a later clear", async () => {
     const h = harness();
     for (const id of ["persist", "other"]) {
       h.store.seed(id, fixture({ id }));
@@ -49,10 +51,26 @@ describe("M5 §6: Persister supersedes", () => {
     await finish(h.persister.flush());
     await tick(10_000);
 
-    expect(writes(h.store)).toEqual([]);
-    expect([h.store.records("persist"), h.store.records("other")]).toEqual(
-      before,
-    );
+    // #146 B (F1): a later clear deletes only that cache's pages.
+    expect(writes(h.store)).toStrictEqual([
+      {
+        kind: "write",
+        cacheId: "other",
+        settled: true,
+        plan: {
+          deletePages: allPages,
+          putPages: [],
+          putCache: undefined,
+          strict: true,
+          // Step 150 S1.1: every superseded deletion names its page layout.
+          deleteAllOnConfigMismatch: deletionLayout(),
+        },
+      },
+    ]);
+    expect([h.store.records("persist"), h.store.records("other")]).toEqual([
+      before[0],
+      { cache: before[1]?.cache, pages: [] },
+    ]);
     expect(h.stopped).toHaveLength(2);
   });
 
@@ -83,7 +101,7 @@ describe("M5 §6: Persister supersedes", () => {
     expect(h.engine.get("after-failed-clear", all).timestamps).toHaveLength(0);
   });
 
-  it("3: releases a removal already waiting for durability without writing it", async () => {
+  it("3: keeps a removal waiting at the call until its deletion lands", async () => {
     const h = harness();
     const records = fixture({}, [0, 4]);
     h.store.seed("persist", records);
@@ -102,11 +120,33 @@ describe("M5 §6: Persister supersedes", () => {
     expect(h.engine.coverage("persist", all)).toEqual([span(1, 4)]);
     expect(writes(h.store)).toEqual([]);
 
+    // #146 B (F2): the queued removal still waits for its deletion.
+    const gate = h.store.gate("write");
     h.persister.supersede();
-    await removal.promise;
-    await tick(10_000);
-    expect(writes(h.store)).toEqual([]);
-    expect(h.store.records("persist")).toEqual(records);
+    await tick();
+    expect(removal.done).toBe(false);
+    expect(writes(h.store)).toStrictEqual([
+      {
+        kind: "write",
+        cacheId: "persist",
+        settled: false,
+        plan: {
+          deletePages: [span(0)],
+          putPages: [],
+          putCache: undefined,
+          strict: true,
+          // Step 150 S1.1: every superseded deletion names its page layout.
+          deleteAllOnConfigMismatch: deletionLayout(),
+        },
+      },
+    ]);
+    gate.release();
+    await tick();
+    expect(removal.done).toBe(true);
+    expect(h.store.records("persist")).toEqual({
+      cache: records.cache,
+      pages: records.pages.filter(({ page }) => page === 1),
+    });
   });
 
   it.each(
@@ -116,7 +156,7 @@ describe("M5 §6: Persister supersedes", () => {
       ),
     ),
   )(
-    "N129: $removal answers at once and keeps the records after $failure and supersede",
+    "C9: $removal waits for its deletion after $failure and supersede",
     async ({ removal, failure }) => {
       const timeoutMs = 25;
       const h = harness({ timeoutMs });
@@ -147,7 +187,7 @@ describe("M5 §6: Persister supersedes", () => {
       h.engine.put("persist", batch([0]));
 
       h.persister.supersede();
-      const cleanup = h.store.gate("write");
+      const deletion = h.store.gate("write");
       const answer = tracked(
         Promise.resolve(
           durably(h.persister, "persist", () => {
@@ -159,16 +199,41 @@ describe("M5 §6: Persister supersedes", () => {
       );
       await tick();
       const answeredBeforeRelease = answer.done;
-      cleanup.release();
-      await tick(timeoutMs);
-      await answer.promise;
+      deletion.release();
+      await tick();
+      expect(answer.done).toBe(true);
 
       expect(h.engine.coverage("persist", all)).toEqual([]);
+      // #146 B (F3): a cache already stopped still deletes its withdrawn pages.
       expect({
         answeredBeforeRelease,
         writes: writes(h.store),
         records: h.store.records("persist"),
-      }).toEqual({ answeredBeforeRelease: true, writes: [], records });
+      }).toStrictEqual({
+        answeredBeforeRelease: false,
+        writes: [
+          {
+            kind: "write",
+            cacheId: "persist",
+            settled: true,
+            plan: {
+              deletePages: removal === "invalidate" ? [span(0)] : allPages,
+              putPages: [],
+              putCache: undefined,
+              strict: true,
+              // Step 150 S1.1: every superseded deletion names its page layout.
+              deleteAllOnConfigMismatch: deletionLayout(),
+            },
+          },
+        ],
+        records: {
+          cache: records.cache,
+          pages:
+            removal === "invalidate"
+              ? records.pages.filter(({ page }) => page === 1)
+              : [],
+        },
+      });
     },
   );
 
