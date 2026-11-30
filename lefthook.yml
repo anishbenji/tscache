@@ -1,13 +1,38 @@
-# Hook staging per starter prompt §4: pre-commit stays sub-second;
+# Hook staging per starter prompt §4: pre-commit runs only fast checks;
 # heavyweight checks run pre-push; `bun run ci` is the full superset.
+# The type check runs at pre-commit too (user decision, 2026-11-27), after
+# Biome (user decision 175 A, 2026-11-28). Warm runs on 2026-11-27 at load 5
+# to 7, one to three small files staged: Biome alone 0.25 to 0.28 s,
+# `bun run typecheck` alone 0.6 to 0.7 s; the set without the type check
+# 0.28 s, with it 0.88 to 0.95 s (the two run in sequence, so their times
+# add); more under load.
 pre-commit:
   parallel: true
   jobs:
-    - name: biome
-      run: bunx biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
-      stage_fixed: true
     - name: gitleaks
       run: gitleaks git --staged --pre-commit --redact
+    # The type check runs after Biome has written its fixes to the working tree, which tsc reads (an
+    # `import { Range }` that Biome turns into `import type { Range }` is TS1484 before the fix); if
+    # Biome fails, it is skipped. Lefthook stages the fixes only after every job ends, so a job here
+    # that read the index would see the unfixed content.
+    - name: fixed
+      group:
+        piped: true
+        jobs:
+          - name: biome
+            run: bunx biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+            stage_fixed: true
+          # tsc reads the working tree. Lefthook hides the unstaged hunks of partially staged files
+          # while it runs, but edits to files with nothing staged, and untracked .ts files, can pass or
+          # refuse a commit. Acceptable: the director's bin/check-commits.sh (tsc and Knip on every
+          # commit of the branch, merges included, outside the repo) runs before the first review
+          # round and before every push.
+          # A run job is enough here: at pre-commit Lefthook 2.2.2 counts deleted files before it skips
+          # one (StagedFilesWithDeleted), so a commit that only deletes files still runs the type check;
+          # Biome ({staged_files} empty) is skipped and the group goes on (reproduced, step 156).
+          # Pre-push has no such fallback: see the comment above pre-push.
+          - name: typecheck
+            run: bun run typecheck
 
 commit-msg:
   jobs:
@@ -34,6 +59,7 @@ pre-push:
       group:
         parallel: true
         jobs:
+          # Known limit: a run job, skipped with no push files; backstop: bun run ci, check-commits.sh.
           - name: typecheck
             run: bun run typecheck
           # The checks that read the built package, in order after one build, as

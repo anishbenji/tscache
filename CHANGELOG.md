@@ -8,6 +8,10 @@ does.
 
 ### Fixed
 
+- SharedWorkers that have run `clearAll()` no longer reload stored records from
+  IndexedDB for the rest of their lifetime, closing a multi-worker logout race
+  where an older worker's late flush could bring pre-logout data back into a
+  cleared worker.
 - **Fetcher identity by imported URL.** A relative `fetcher.module` is now
   compared by the URL the worker actually imports, so workers whose tabs name
   the same fetcher module with different relative strings count as one
