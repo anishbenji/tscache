@@ -147,8 +147,9 @@ export class HostedPersistence implements Persistence {
     // superseded meanwhile.
     const waiting = this.#pending.get(cacheId);
     if (waiting !== undefined) return waiting;
-    // Nothing would be read: no reason to import the chunk, or to wait for it.
-    if (this.#superseded || this.#state === "failed") {
+    // The chunk failed: persistence is off. A superseded worker still
+    // imports it, so that the cache's later removals can be deleted (D5 Y).
+    if (this.#state === "failed") {
       this.#stopUnloaded(cacheId);
       return Promise.resolve();
     }
@@ -231,8 +232,8 @@ export class HostedPersistence implements Persistence {
   /**
    * The worker is superseded (N129): the persister stops for its life, now
    * or as soon as its chunk has loaded. Before that, a persisted cache
-   * opened later stops at once without the import, and one whose open waits
-   * for the chunk stops when it arrives. Idempotent.
+   * opened later imports the chunk and stops when it arrives, as one whose
+   * open already waits for the chunk does. Idempotent.
    */
   supersede(): void {
     if (this.#superseded) return;
@@ -365,7 +366,8 @@ export class HostedPersistence implements Persistence {
 
   /** A change after the chunk failed: a removal starts a deferred cleanup. */
   #changed(cacheId: string, change: CacheChange): void {
-    // Superseded: a removal answers at once and starts no write (N129).
+    // Superseded after the chunk failed: a removal deletes nothing
+    // (§4.10.8, known limit).
     if (this.#superseded) return;
     if (change.kind !== "remove" && change.kind !== "clear") return;
     const started = this.#cleanups.get(cacheId);

@@ -155,12 +155,15 @@ type Announce = {
   v: 1;
   id: string; // this worker's lifetime lock name (N32), or a random id
   lib: string; // LIB_VERSION
-  url: string; // self.location.href: the worker script, so its build
-  fetcher?: string; // the module it loaded, resolved against `url`; absent when none
+  url: string; // the worker script as its pages name it: the constructor URL they sent at init (#172 A), else self.location.href; so its build
+  served?: string; // self.location.href, the URL the script was served from; present only when `url` is a constructor URL (step 158)
+  fetcher?: string; // the module it loaded, resolved against self.location.href; absent when none
   startedAt: number; // performance.timeOrigin of the worker
 };
 type ClearAll = { t: "clearAll"; v: 1; id: string; clear: string }; // F11 (a) omits `clear`
 ```
+
+Amended by step 158 (user decision #172 A, 2026-11-27): `url` is the constructor URL the page sends at `init`, with the served URL beside it as `served`, and `fetcher` is resolved against the served URL. Two announcements compare their `url`s when both carry `served`, and otherwise their served URLs (`served`, or `url` without it), so a worker that received no constructor URL, such as one a page of 0.2.0 started, is compared as before; architecture §4.7 has the rule.
 
 - A worker that receives an `announce` from another `id` answers with one `present`, so a newcomer learns of the workers already running.
 - **Same generation.** Two workers are of one generation when their `url` and `lib` are equal and their `fetcher`s are equal or one of them is absent. Neither acts on a worker of its own generation. That covers a closing worker and its successor (same URL and name, §4.10.7), and the two cases within one deploy where pages pass different keys (§4.9, F16): a page with no fetcher beside pages with one, and two strings that resolve to one module. In both of those, a development build of each worker prints one warning naming the two keys, since a reload cannot join them.
@@ -349,7 +352,7 @@ Both designs are built and on `main` (M7 in step 114, decisions N71–N84; M3 in
 - **Public API, all additive:** `ClientEvents.superseded`, `TscacheClient.superseded`, `'superseded'` in `persistStopped`'s `reason` union (F7), `'superseded'` in the `WorkerFeature` union, so in `client.features` (§4.7), and `ConfigError.code` with its type `ConfigErrorCode` (§4.2, decision 71). A union member is additive at runtime but can fail an application's exhaustive `switch` at compile time; the release notes say so.
 - **Behaviour:** the SharedWorker is named (F1), so pages of different library versions or fetchers stop sharing a worker; `clearAll` reaches other workers (F11).
 - **Protocol:** `PROTOCOL_VERSION` stays 1. The port carries one new client-scoped event name, one new name in `hello.features`, one new value of `persistStopped`'s `reason`, and the refusal's code in the existing `WireError.code` of an `init-err`; no op, no message and no field is added, and nothing existing changes its meaning. The proposal's additive argument still holds, by the rule N79 set for this design (a change that a peer from the other side of a skew can ignore or detect keeps the version): an older client ignores an event name it does not know (`client/events.ts:11-49`) and a feature name it does not know (`rpc/port-client.ts:58-63`; a client from before N79 ignores the whole field), passes an unknown `reason` on as a string, and rebuilds a `ConfigError` from its name and message without looking at a code; a newer client that meets an older worker sees no `'superseded'` in `client.features`, so it knows that no report can come. Nothing here is a change an old peer would misread, which is the only case N79 and N37 reserve a new version for, and a bump would make every tab of the other deploy reject `createClient` (N25), the failure this design removes.
-- **What changes in §3.1 (locked).** Not the handshake: `hello`, `init`, `init-ok` and `init-err` keep their fields. The list N79 added gains a name, so §3.1's example and its comment gain `'superseded'`, as step 121 added `'memoryBudget'` under N101, which records that the locked handshake is untouched by it. User decision 71 asked for this use of the field. `hello.lib`, which §3.1 has carried since the first release, gets its first reader (§4.7); its wire shape does not change.
+- **What changes in §3.1 (locked).** Not the handshake: `hello`, `init`, `init-ok` and `init-err` keep their fields. The list N79 added gains a name, so §3.1's example and its comment gain `'superseded'`, as step 121 added `'memoryBudget'` under N101, which records that the locked handshake is untouched by it. User decision 71 asked for this use of the field. `hello.lib`, which §3.1 has carried since the first release, gets its first reader (§4.7); its wire shape does not change. Step 158 (user decision #172 A) later added the optional `init.script`, additive under the same rule: an older worker ignores it, and a worker that receives none behaves as before.
 - **Version:** a minor release under 0.x semver, its own once its contract tests pass (F15 (a)). M7 shipped in 0.2.0, and M3 is in the notes of 0.3.0, which is in preparation (`docs/releases/0.3.0.md`); which number this design's release takes is the user's call when it is cut.
 
 ## 5. Decision rows
@@ -464,6 +467,14 @@ The browser tests the fold-in adds:
 
 33. **Two generations, two budgets (M3).** Tab A with `/fetcher.js` and a `memoryBudget`, then tab B with `/fetcher-b.js` and another: each tab's `memoryStats().budget` is its own, and A's is the same after A is superseded as before. Tab C with `/fetcher.js` and a third value joins A's worker: `createClient` resolves with `client.superseded` set, and C's `memoryStats().budget` is A's.
 34. **A view across a relayed clear (M7; DC1).** Tabs A and B of test 18, each with a `cacheChanged` listener on a cache it shows: `clearAll` in tab B is heard in tab A as `cacheChanged { cleared: true }` without a `requestId`, and in tab B first with its own request's id; each tab's view ends showing fetched data again, and neither tab hears more than two such events for the one call (k + 1 with one other worker). The count is the one DC1's option (a) gives; the step keeps the expectation of the option the user takes.
+
+Step 158 adds, for the constructor URL (user decision #172 A; Codex wrote them first, the implementer built against them):
+
+37. **The constructor URL across the port.** `PortClient.connect` sends `init.script` only when given; the server reports the first string `script` of any init that passed the protocol check to `onFirstInit`, once, treats any other value as absent, ignores the one of an init refused for its protocol, keeps the one of an init refused for its fetcher, and keeps the one of a connection closed or detached during its fetcher import.
+38. **The entry announces it.** Two SharedWorker entries served from one URL and reached by two constructor URLs announce the two URLs and the earlier is superseded; two served from different URLs and reached by one constructor URL are one generation.
+39. **The resolution base stays the served URL.** `Generations.announce(fetcher, script)` announces `script` as its `url` and resolves the fetcher, also one loaded later, against the URL it was constructed with; without `script` both are the served URL.
+40. **The page resolves it.** The shared hosting sends the worker URL resolved against the document's base URL, a `URL` object's fragment included, and no `script` without a base or from the dedicated hosting; two constructor URLs that one fake server map serves from one URL are two workers, and the earlier is superseded.
+41. **Redirects in a browser (Playwright).** Two worker URLs that the end-to-end server redirects (302) to `/dist/worker.js` start two workers, the earlier tab hears `superseded`, and a third tab on the first URL joins the superseded worker and is told at once.
 
 Bench: none new. The performance suite's messages-per-read and memory gates must be unchanged, since nothing is added per operation. The entries' size budgets (`packages/tscache/bench/budgets.json`, `scripts/size.ts`) are measured in the step, which raises any edit they need with the user.
 

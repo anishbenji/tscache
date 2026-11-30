@@ -80,7 +80,17 @@ export type Hello = {
   /** Optional features the worker offers (N79); absent from older workers. */
   features?: string[];
 };
-export type Init = { t: "init"; protocol: number; fetcher?: FetcherConfig };
+export type Init = {
+  t: "init";
+  protocol: number;
+  fetcher?: FetcherConfig;
+  /**
+   * The URL the page passed to the `SharedWorker` constructor, resolved as
+   * the constructor resolves it: the worker's generation identity (§4.7,
+   * step 158). Absent from other hostings and from older pages.
+   */
+  script?: string;
+};
 export type InitResult = { t: "init-ok" } | { t: "init-err"; error: WireError };
 export type Req = { t: "req"; id: number; op: Op; params: unknown };
 export type Res =
