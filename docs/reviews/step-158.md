@@ -313,6 +313,9 @@ Run 3 (Claude), base `abd928eb`, head `ebe8314f`: P0 0, P1 0, P2 0, one nit.
   injection on a same-origin page, whose author can already insert an earlier `<base>`, and the outcome is the one
   N140 accepts for one generation (director, full decision authority, 2026-11-29).
 
+Run 4 (Claude), base `3c980969`, head `5844d22b`: P0 0, P1 0, P2 0. It covered the round 2 fix (`e39e8e6c`): the
+https-page guard in `constructorUrl` and the single conversion of a `URL` object in `openShared`.
+
 ### Part 3 results
 
 - `bunx vitest run` on the changed test files, from the repository root, before each commit: the new tests of finding 1 failed before `1574eb04` (13 failures) and pass after it; 40g failed before `6205deee` and passes after it; `bunx tsc --noEmit -p packages/tscache` clean before each commit.
