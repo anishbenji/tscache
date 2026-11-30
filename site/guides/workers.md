@@ -190,7 +190,10 @@ from: reached through one redirected URL with the same fetcher, it is of one gen
 current deploy's worker, and neither is superseded. One generation also needs equal tscache versions
 in the two workers. A worker still running the 0.2.0 script takes no part: it neither announces nor
 is superseded. A page with a Trusted Types default policy sends no URL either, since the policy may
-rewrite the one the browser uses, so its worker is compared by the URL its script was served from.
+rewrite the one the browser uses, and a worker that no tab has sent a URL by the time its first tab
+finishes connecting is compared by the URL its script was served from. An `https:` page given an
+`http:` worker URL sends no URL as well: a browser that upgrades insecure requests starts the worker
+on the `https:` URL, which the page cannot know.
 
 Cache configs and `memoryBudget` are not in the key. A cache opened with another structure is still
 refused with `ConfigError`, and another budget is ignored until the worker restarts

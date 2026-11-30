@@ -231,12 +231,18 @@ function recordInits(port: MessagePort, inits: Init[]): void {
 }
 
 /** One server behind every SharedWorker, whatever its name. */
-function installOneWorker(server: RpcServer, inits: Init[] = []): void {
+function installOneWorker(
+  server: RpcServer,
+  inits: Init[] = [],
+  urls: string[] = [],
+): void {
   vi.stubGlobal(
     "SharedWorker",
     class {
       port: unknown;
-      constructor() {
+      constructor(url: unknown) {
+        // The constructor converts its argument to a string once.
+        urls.push(String(url));
         const channel = new MessageChannel();
         recordInits(channel.port1, inits);
         server.attach(channel.port1 as MessagePortLike);
@@ -1435,6 +1441,75 @@ describe("40: the page resolves the constructor URL", () => {
     );
     expect(inits).toHaveLength(1);
     expect(inits[0]).not.toHaveProperty("script");
+  });
+
+  // Implementer test (round 2 of step 158, R2-1): a browser that upgrades
+  // insecure requests opens an http worker URL on an https page as https, so
+  // the page cannot know the constructor URL; the worker announces the URL
+  // it was served from.
+  it.each([
+    [
+      "40k: omits script when an https page resolves an http worker URL",
+      "https:",
+      undefined,
+    ],
+    [
+      "40m: keeps script when an http page resolves an http worker URL",
+      "http:",
+      "http://app.example/w.js",
+    ],
+  ] as const)("%s", async (_title, protocol, script) => {
+    vi.stubGlobal("location", {
+      href: `${protocol}//app.example/app/page`,
+      protocol,
+    });
+    vi.stubGlobal("document", {
+      baseURI: `${protocol}//app.example/app/page`,
+      createElementNS: () => ({
+        get href() {
+          return "http://app.example/w.js";
+        },
+        set href(_value: string) {},
+      }),
+    });
+    const inits: Init[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits);
+    expect((await make({ workerUrl: "http://app.example/w.js" })).mode).toBe(
+      "shared",
+    );
+    expect(inits).toEqual([
+      {
+        t: "init",
+        protocol: PROTOCOL_VERSION,
+        ...(script === undefined ? {} : { script }),
+      },
+    ]);
+  });
+
+  // Implementer test (round 2 of step 158, R2-2): a URL object is converted
+  // to a string once, so the worker opened and the script announced are the
+  // same URL even when its string form changes between conversions.
+  it("40l: converts a URL object once for the constructor and the script", async () => {
+    let conversions = 0;
+    class ShiftingUrl extends URL {
+      override get href(): string {
+        conversions += 1;
+        return `https://app.example/worker-v${conversions}.js`;
+      }
+      override toString(): string {
+        return this.href;
+      }
+    }
+    vi.stubGlobal("document", { baseURI: "https://app.example/app/page" });
+    const inits: Init[] = [];
+    const urls: string[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits, urls);
+    const workerUrl = new ShiftingUrl("https://app.example/worker.js");
+    expect((await make({ workerUrl })).mode).toBe("shared");
+    expect(urls).toHaveLength(1);
+    expect(inits).toEqual([
+      { t: "init", protocol: PROTOCOL_VERSION, script: urls[0] },
+    ]);
   });
 
   it("40d: omits script in the dedicated worker handshake", async () => {

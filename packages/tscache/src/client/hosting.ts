@@ -120,18 +120,21 @@ function withFetcher(fetcher: FetcherConfig | undefined): {
  * (security lane 1 of step 158); the anchor is made in the XHTML namespace,
  * so it is one in an SVG or other XML document too (round 1). Without a
  * document, `new URL` against `location.href`. Undefined when the URL does
- * not parse, a relative one without a base included, and when a Trusted
- * Types default policy exists, since it may rewrite the URL the constructor
- * uses (round 1): the worker then announces the URL it was served from.
+ * not parse, a relative one without a base included, when a Trusted Types
+ * default policy exists, since it may rewrite the URL the constructor uses
+ * (round 1), and when an https page resolves an http URL, since a browser
+ * that upgrades insecure requests opens the worker on the https URL
+ * (round 2): the worker then announces the URL it was served from.
  */
 function constructorUrl(url: string | URL): string | undefined {
   const page = globalThis as {
     document?: { baseURI?: unknown; createElementNS?: unknown };
-    location?: { href?: unknown };
+    location?: { href?: unknown; protocol?: unknown };
     trustedTypes?: { defaultPolicy?: unknown };
   };
   if (page.trustedTypes?.defaultPolicy) return undefined;
   const document = page.document;
+  let href: string;
   try {
     if (typeof document?.createElementNS === "function") {
       const anchor = (
@@ -142,16 +145,19 @@ function constructorUrl(url: string | URL): string | undefined {
       ).call(document, "http://www.w3.org/1999/xhtml", "a");
       anchor.href = String(url);
       // An anchor whose URL does not parse returns the string unchanged.
-      const href = anchor.href;
+      href = anchor.href;
       new URL(href);
-      return href;
+    } else {
+      const base = document?.baseURI ?? page.location?.href;
+      href = new URL(String(url), typeof base === "string" ? base : undefined)
+        .href;
     }
-    const base = document?.baseURI ?? page.location?.href;
-    return new URL(String(url), typeof base === "string" ? base : undefined)
-      .href;
   } catch {
     return undefined;
   }
+  const upgraded =
+    page.location?.protocol === "https:" && href.startsWith("http:");
+  return upgraded ? undefined : href;
 }
 
 /**
@@ -195,8 +201,12 @@ export async function openShared(
   fetcher: FetcherConfig | undefined,
   timeoutMs: number,
 ): Promise<Hosting> {
-  const worker = createSharedWorker(url, generationKey(fetcher));
-  const script = constructorUrl(url);
+  // One conversion of a URL object for both uses (round 2 of step 158): the
+  // constructor and the identity name the same URL. Any other value reaches
+  // the constructor as given, so a TrustedScriptURL stays an object.
+  const href = url instanceof URL ? url.href : url;
+  const worker = createSharedWorker(href, generationKey(fetcher));
+  const script = constructorUrl(href);
   // The worker can die with the tab hosting it and nothing else would tell
   // this one (N32): queue on its lifetime lock, granted only once it is gone.
   // The watch starts at hello, because the time to init-ok (the fetcher
