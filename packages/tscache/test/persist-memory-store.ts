@@ -33,6 +33,19 @@ export interface StoreGate {
   reject: (error: unknown) => void;
 }
 
+/** Record configs contain only scalars and plain records; ignore key order. */
+function layoutKey(config: CacheRecord["config"]): string {
+  return JSON.stringify(config, (_key, value: unknown) =>
+    value !== null && typeof value === "object"
+      ? Object.fromEntries(
+          Object.entries(value).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : value,
+  );
+}
+
 /** The documented seam, with deterministic transaction order and no timers. */
 export class MemoryStore implements PersistStore {
   readonly caches: Map<string, CacheRecord> = new Map();
@@ -174,9 +187,18 @@ export class MemoryStore implements PersistStore {
     const operation = this.tail.then(async () => {
       await wait;
       if (error !== undefined) throw error;
+      const cache = this.caches.get(cacheId);
+      const expected = copy.deleteAllOnConfigMismatch;
+      // An absent record is an unknown layout, as in the IndexedDB store.
+      const deleteAll =
+        expected !== undefined &&
+        (cache === undefined ||
+          expected.format !== cache.format ||
+          layoutKey(expected.config) !== layoutKey(cache.config));
       const next = new Map(this.pages.get(cacheId));
       for (const page of next.keys())
         if (
+          deleteAll ||
           copy.deletePages.some(
             (r: PageRange) => r.start <= page && page <= r.end,
           )
@@ -186,7 +208,8 @@ export class MemoryStore implements PersistStore {
         next.set(page.page, structuredClone(page));
       this.pages.set(cacheId, next);
       if (copy.putCache === null) this.caches.delete(cacheId);
-      else this.caches.set(cacheId, structuredClone(copy.putCache));
+      else if (copy.putCache !== undefined)
+        this.caches.set(cacheId, structuredClone(copy.putCache));
     });
     this.tail = operation.catch(() => {});
     try {

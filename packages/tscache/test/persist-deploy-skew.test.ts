@@ -6,12 +6,13 @@ import { HostedPersistence } from "../src/persist/hosted";
 import * as lazy from "../src/persist/lazy";
 import type { ClientEvents } from "../src/types";
 import { PAGE_BYTES, span } from "./m3-memory-helpers";
-import { fakeTime, finish, tick } from "./persist-harness";
+import { fakeTime, finish, tick, writes } from "./persist-harness";
 import { deferred, MemoryStore } from "./persist-memory-store";
 import {
   all,
   batch,
   config,
+  deletionLayout,
   fixture,
   recordsOf,
   tracked,
@@ -55,22 +56,99 @@ function callClear(
   );
 }
 
+describe("per-cache deletions on a superseded hosting", () => {
+  it.each([
+    { label: "C14", when: "loaded" },
+    { label: "C15", when: "loading" },
+    { label: "C16", when: "idle" },
+  ] as const)(
+    "$label: a persisted cache can delete after supersede while $when",
+    async ({ when }) => {
+      const store = new MemoryStore();
+      const records = fixture({}, [0, 4, 8]);
+      store.seed("persist", records);
+      const h = hosted(new Engine(), store);
+      h.engine.cache(config());
+
+      if (when === "idle") {
+        h.persistence.supersede();
+        expect(h.load).not.toHaveBeenCalled();
+      }
+      const opening = tracked(Promise.resolve(h.persistence.open("persist")));
+      const gate = store.gate("write");
+      const invalidate = vi.fn(() => h.engine.invalidate("persist", span(4)));
+      const remove = () =>
+        tracked(
+          Promise.resolve(h.persistence.durably("persist", invalidate)).then(
+            () => undefined,
+          ),
+        );
+      const held = when === "loading" ? remove() : undefined;
+      if (when === "loading") h.persistence.supersede();
+      await tick();
+      expect(h.load).toHaveBeenCalledTimes(1);
+      expect(h.stops).toEqual([]);
+      expect(store.log).toEqual([]);
+      expect(opening.done).toBe(false);
+      expect(invalidate).not.toHaveBeenCalled();
+      if (held !== undefined) expect(held.done).toBe(false);
+      h.chunk.resolve(lazy);
+      await opening.promise;
+      if (when === "loaded") h.persistence.supersede();
+
+      expect(h.stops).toEqual([{ cacheId: "persist", reason: "superseded" }]);
+      expect(store.log.filter(({ kind }) => kind === "read")).toHaveLength(
+        when === "loaded" ? 1 : 0,
+      );
+      const answer = held ?? remove();
+      await tick();
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      expect(answer.done).toBe(false);
+      expect(writes(store)).toStrictEqual([
+        {
+          kind: "write",
+          cacheId: "persist",
+          settled: false,
+          plan: {
+            deletePages: [span(1)],
+            putPages: [],
+            putCache: undefined,
+            strict: true,
+            // Step 150 S1.1: every superseded deletion names its page layout.
+            deleteAllOnConfigMismatch: deletionLayout(),
+          },
+        },
+      ]);
+      gate.release();
+      await tick();
+      expect(answer.done).toBe(true);
+      expect(store.records("persist")).toEqual({
+        cache: records.cache,
+        pages: records.pages.filter(({ page }) => page !== 1),
+      });
+    },
+  );
+});
+
 describe("M5 §6: superseding a lazy SharedWorker persister", () => {
-  it("7: an open after an idle supersede reads nothing; a later clear still loads the chunk", async () => {
+  it("7: an open after an idle supersede reads nothing; it already loaded the chunk", async () => {
     const store = new MemoryStore();
     store.seed("persist", fixture());
     const h = hosted(new Engine(), store);
     h.engine.cache(config());
 
     h.persistence.supersede();
-    await h.persistence.open("persist");
+    // #146 B (F5): the open imports the chunk and reports once it arrives.
+    const opening = h.persistence.open("persist");
+    expect(h.load).toHaveBeenCalledTimes(1);
+    expect(h.stops).toEqual([]);
+    h.chunk.resolve(lazy);
+    await opening;
     expect(h.stops).toEqual([{ cacheId: "persist", reason: "superseded" }]);
-    expect(h.load).not.toHaveBeenCalled();
     expect(store.log).toEqual([]);
 
     const clearing = callClear(h.persistence);
     expect(h.load).toHaveBeenCalledTimes(1);
-    h.chunk.resolve(lazy);
     await finish(clearing);
     expect(store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
     expect(store.records("persist")).toEqual(empty);

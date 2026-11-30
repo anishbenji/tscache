@@ -8,6 +8,7 @@ import {
   follow,
   followed,
   heard,
+  invalidate,
   memoryStats,
   nextLibrary,
   nextWorkerUrl,
@@ -138,7 +139,7 @@ test("41: two worker URLs redirected to one script are two workers, and the earl
   expect(joined.superseded).toEqual({ lib: library });
 });
 
-test("20: after a worker is superseded only the current one writes the database", async ({
+test("20: a superseded worker deletes withdrawn pages while only the current one stores data", async ({
   context,
   backend,
 }) => {
@@ -176,6 +177,10 @@ test("20: after a worker is superseded only the current one writes the database"
     { cacheOnly: true },
   );
   expect(held.timestamps).toEqual([3, 43, 83]);
+
+  // A withdraws the page it had stored. B's pages stay on disk.
+  await invalidate(a, config, bars);
+  await expect.poll(() => storedPages(b, config.id)).toEqual([3, 4]);
 });
 
 test("21: a logout in one generation's tab clears the other's memory and the disk", async ({
