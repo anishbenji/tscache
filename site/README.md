@@ -14,6 +14,8 @@ bun run docs:run     # runs the snippets against the mock backend and checks the
 - Pages are the Markdown files here. Code examples live in `snippets/` as TypeScript that
   `docs:check` compiles, and pages include them with `<<< @/snippets/file.ts#region`. Pages may also
   include files from `integrations/`, `examples/` and `reference/`, which their own checks compile.
+  `changelog.md` includes the repository's `CHANGELOG.md` (`<!--@include: ../CHANGELOG.md-->`), so the
+  changelog has one source; `docs:check` reads the anchors of every Markdown file a page includes.
 - `docs:run` (`scripts/run-snippets.ts`) starts the examples' mock backend on a free port, runs every
   snippet, and checks what each produced. Shims stand in for the page: the bundler's `?worker&url` and
   `?fetcher` imports, a page origin for relative URLs, a spec-following `EventSource`, a `document`

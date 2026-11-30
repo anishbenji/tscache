@@ -15,7 +15,10 @@
 //     reads no HTML. A token shaped like an anchor whose symbol is not a name
 //     or `Top.member` is reported. Container titles (`::: tip <title>`) are read as the
 //     inline Markdown VitePress renders them as. Fenced code, includes and
-//     HTML blocks hold no inline code token, so they hold no anchor.
+//     HTML blocks hold no inline code token, so they hold no anchor. A
+//     Markdown file that a page includes (`<!--@include: …-->`), such as the
+//     repository's CHANGELOG.md on the changelog page, is shown as part of
+//     that page, so the no-argument run checks it as a page of its own.
 //   - Sources are parsed by TypeScript 6's compiler API (the site's TypeDoc
 //     pins it; TypeScript 7 has no JS API). A symbol resolves when the file
 //     declares it at top level (a function, class, variable, type,
@@ -23,11 +26,12 @@
 //     A member is named `Top.member` and resolves against `Top`'s own body
 //     only; a bare name never resolves to a member.
 //
-//   bun site/scripts/check-doc-anchors.ts           checks every page under site/
+//   bun site/scripts/check-doc-anchors.ts           checks every page under site/,
+//                                                   and the Markdown files they include
 //   bun site/scripts/check-doc-anchors.ts <files>   checks those pages
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { createMarkdownRenderer, type MarkdownRenderer } from "vitepress";
@@ -435,6 +439,38 @@ export function repoReader(
   };
 }
 
+/** A VitePress include directive; its path may end in a line range or a region. */
+const INCLUDE = /<!--\s*@include:\s*(.+?)\s*-->/g;
+
+/**
+ * The Markdown files the `pages` include, directly or through another include, that are not pages
+ * themselves, read through `read` (which returns undefined for a file it cannot read). A path
+ * resolves against its page's folder, or against `site/` when it starts with `@/`, as VitePress
+ * resolves it.
+ */
+export function includedPages(
+  pages: readonly string[],
+  read: ReadSource,
+): string[] {
+  const seen = new Set(pages);
+  const found: string[] = [];
+  const queue = [...pages];
+  for (let page = queue.shift(); page !== undefined; page = queue.shift()) {
+    for (const [, target = ""] of (read(page) ?? "").matchAll(INCLUDE)) {
+      const path = target.replace(/(?:\{[\d,]*\}|#[\w-]*)$/, "");
+      const file = path.startsWith("@/")
+        ? join("site", path.slice(2))
+        : normalize(join(dirname(page), path));
+      if (!file.endsWith(".md") || seen.has(file)) continue;
+      seen.add(file);
+      if (read(file) === undefined) continue;
+      found.push(file);
+      queue.push(file);
+    }
+  }
+  return found;
+}
+
 /** What `git ls-files` printed, and its exit code. */
 export interface Listing {
   exitCode: number;
@@ -471,16 +507,15 @@ export async function run(
   const files = listed.stdout
     .split("\n")
     .filter((file) => file !== "" && existsSync(join(ROOT, file)));
+  const read = repoReader(ROOT, new Set(files));
+  const site = files.filter((f) => f.startsWith("site/") && f.endsWith(".md"));
   const pages =
-    given.length > 0
-      ? given
-      : files.filter((f) => f.startsWith("site/") && f.endsWith(".md"));
+    given.length > 0 ? given : [...site, ...includedPages(site, read)];
   if (pages.length === 0) {
     console.error("doc-anchors: no pages to check");
     return 1;
   }
   const find = await anchorReader();
-  const read = repoReader(ROOT, new Set(files));
   const cache = new Map<string, Declarations | undefined>();
   let count = 0;
   const problems = pages.flatMap((page) => {

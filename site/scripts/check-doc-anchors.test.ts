@@ -9,6 +9,7 @@ import {
   BLOB,
   checkAnchors,
   declarations,
+  includedPages,
   NOT_LINKED,
   repoReader,
   resolves,
@@ -488,6 +489,57 @@ describe("check-doc-anchors: reading the repository", () => {
   });
 });
 
+describe("check-doc-anchors: included pages", () => {
+  const reader =
+    (files: Record<string, string>) =>
+    (path: string): string | undefined =>
+      files[path];
+
+  it("finds a page's Markdown include, from the page's folder or from site/", () => {
+    const read = reader({
+      "site/changelog.md": "<!--@include: ../CHANGELOG.md-->\n",
+      "site/guide/a.md": "Text\n\n<!-- @include: @/parts/b.md -->\n",
+      "CHANGELOG.md": "# Changelog\n",
+      "site/parts/b.md": "Part\n",
+    });
+    expect(
+      includedPages(["site/changelog.md", "site/guide/a.md"], read),
+    ).toEqual(["CHANGELOG.md", "site/parts/b.md"]);
+  });
+
+  it("follows includes in included files, each file once", () => {
+    const read = reader({
+      "site/a.md": "<!--@include: ./b.md-->",
+      "site/b.md": "<!--@include: ./c.md--> <!--@include: ./a.md-->",
+      "site/c.md": "<!--@include: ./b.md-->",
+    });
+    expect(includedPages(["site/a.md"], read)).toEqual([
+      "site/b.md",
+      "site/c.md",
+    ]);
+  });
+
+  it("drops a line range or a region and skips what is not a readable Markdown file", () => {
+    const read = reader({
+      "site/a.md": [
+        "<!--@include: ./parts.md{3,10}-->",
+        "<!--@include: ./regions.md#intro-->",
+        "<!--@include: ./diagram.svg-->",
+        "<!--@include: ./missing.md-->",
+        "<!--@include: ./a.md-->",
+        "`<!-- @include -->` names the directive only",
+      ].join("\n"),
+      "site/parts.md": "",
+      "site/regions.md": "",
+      "site/diagram.svg": "<svg/>",
+    });
+    expect(includedPages(["site/a.md"], read)).toEqual([
+      "site/parts.md",
+      "site/regions.md",
+    ]);
+  });
+});
+
 describe("check-doc-anchors: the command", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -515,6 +567,19 @@ describe("check-doc-anchors: the command", () => {
     }
     expect(error).toHaveBeenCalledWith(
       `${page}:1: ${own}#gone: ${own} declares no gone`,
+    );
+  });
+
+  it("checks the Markdown files the pages include when given no page", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const listed = () => ({
+      exitCode: 0,
+      stdout: "site/changelog.md\nCHANGELOG.md\n",
+      stderr: "",
+    });
+    expect(await run([], listed)).toBe(0);
+    expect(log).toHaveBeenCalledWith(
+      expect.stringMatching(/^doc-anchors: \d+ anchors in 2 pages resolve$/),
     );
   });
 

@@ -55,6 +55,7 @@ const config = defineConfig({
       { text: "How it works", link: "/how-it-works/" },
       { text: "API", link: "/usage/client" },
       { text: "Reference", link: "/api/" },
+      { text: "Changelog", link: "/changelog" },
     ],
     sidebar: {
       "/api/": [{ text: "API reference", items: apiSidebar }],
@@ -137,6 +138,7 @@ const config = defineConfig({
             { text: "Performance", link: "/performance" },
             { text: "Troubleshooting and FAQ", link: "/troubleshooting" },
             { text: "Architecture for contributors", link: "/contributing" },
+            { text: "Changelog", link: "/changelog" },
           ],
         },
       ],
