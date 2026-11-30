@@ -597,6 +597,12 @@ Run 7 at `25d08334` (`~/code/tscache-reports/reviews/step-142/security-7.md`), o
 | ---- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | S7.1 | P3  | The refresh snippet sends a refused lock request only to `reportError`: no refresh, no `onSessionLost`, reads stay `auth-pending`; the reference handles it with a `started` flag, and the auth guide says "the same scheme" | accepted | Closed by Codex round 2, R2-1 (`7e38692d`): the reference's `started` flag in the snippet and its e2e copy, two harness scenarios |
 
+## Security lane 8
+
+Run 8 at `97a19dab` (`~/code/tscache-reports/reviews/step-142/security-8.md`), on the round 2 fixes. No findings, P0 to P3; the fixes for S6.1 to S6.3 and S7.1 hold, and nothing under `packages/tscache/src/` or `reference/` changed.
+
+Commit `f2f407ec` fails `bun scripts/test-clocks.ts` on its own (the stub's zero timer is marked as a fake clock two commits later, in `f0aa428b`); type check and Knip pass on both. The branch has merges, so the director's fold script cannot fold them; both are kept (director, full decision authority, 2026-11-30).
+
 ## Codex round 2
 
 Run on `537f9c51` (`.reviews/step-142/round-2.md`): five P1 and two P2 findings, verdict "merge after fixes". The director's finding check (`~/code/tscache-reports/reviews/step-142/check-2.md`) found six valid and one partly valid; the director took option A (`~/code/tscache-reports/decisions-resolved.md`, "step 142 Codex round 2"). One code fix, in the example's refresh snippet and its e2e copy; no `packages/tscache/src/` change: the new tests pin existing library behaviour, and none showed a library bug. `origin/main` was already an ancestor of the head, so nothing was merged. Every new test was shown red first, on the variant or mutant check-2 names, applied in a scratch copy outside the worktree (removed after) unless stated.
