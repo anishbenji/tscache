@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -910,12 +911,21 @@ describe("lefthook.yml pre-commit", () => {
   // `--job fixed` too, so the marker, not the status alone, tells a skipped
   // type check from a failed one.
   const LEFTHOOK = join(ROOT, "node_modules", ".bin", "lefthook");
+  const BIOME = join(ROOT, "node_modules", ".bin", "biome");
 
   function hookRepo(code: 0 | 1): void {
     const bun = spawnSync("bun", ["--version"], { env, encoding: "utf8" });
     if (bun.error !== undefined || bun.status !== 0) {
       throw new Error(
         "bun must be on PATH: the pre-commit type check runs `bun run typecheck`",
+      );
+    }
+    // The throwaway repository has no node_modules, so only the PATH entry
+    // finds the repository's Biome. Without it `bunx biome` would install and
+    // run the unrelated npm package `biome` (security lane 4, S4.1).
+    if (!existsSync(BIOME)) {
+      throw new Error(
+        `the repository's Biome must be installed at ${BIOME}: without it \`bunx biome\` in the test repository would install the unrelated npm package \`biome\` (run \`bun install --frozen-lockfile\`)`,
       );
     }
     copyFileSync(join(ROOT, "lefthook.yml"), join(dir, "lefthook.yml"));
