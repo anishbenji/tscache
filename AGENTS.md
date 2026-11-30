@@ -6,13 +6,13 @@ Read `docs/INDEX.md` first, then only the architecture sections and decisions yo
 
 ## Roles
 
-| Role                 | Agent                 | Does                                                                                | Never                                                                    |
-| -------------------- | --------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Implementer          | Claude                | Writes `src/` and non-contract tests; runs the review loop, triaging every finding  | Weakens or deletes a contract test without saying why in the review file |
-| Contract-test author | Codex                 | Writes failing tests for each engine-logic change, before implementation            | Edits anything under `src/`                                              |
-| Reviewer             | Codex, headless       | Reviews the branch against `docs/review-checklist.md`, a fresh session per round    | Edits, stages or commits anything                                        |
-| Director             | Claude, when one runs | Plans the queue, delegates steps to children in worktrees, starts rounds, opens PRs | Builds a step itself                                                     |
-| Approver             | The user              | Reads the pull request and its triage; merges it (see Merging)                      | —                                                                        |
+| Role                 | Agent                                                                | Does                                                                                | Never                                                                    |
+| -------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Implementer          | Claude                                                               | Writes `src/` and non-contract tests; runs the review loop, triaging every finding  | Weakens or deletes a contract test without saying why in the review file |
+| Contract-test author | Codex                                                                | Writes failing tests for each engine-logic change, before implementation            | Edits anything under `src/`                                              |
+| Reviewer             | Codex, headless                                                      | Reviews the branch against `docs/review-checklist.md`, a fresh session per round    | Edits, stages or commits anything                                        |
+| Director             | Claude, or Gemini 4 Neon in a session the user starts, when one runs | Plans the queue, delegates steps to children in worktrees, starts rounds, opens PRs | Builds a step itself                                                     |
+| Approver             | The user                                                             | Reads the pull request and its triage; merges it (see Merging)                      | —                                                                        |
 
 The per-step pipeline, the review loop, copy-paste prompts and the adversarial-review schedule are in `docs/workflow.md`.
 
