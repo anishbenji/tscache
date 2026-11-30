@@ -20,7 +20,8 @@ With tokens, the flow is:
    attached right after `await createClient(...)` receives it), so its own handler refreshes or adopts
    the current tokens. Opening a tab never makes credentials valid again, whatever context it brings:
    only `updateAuth` does, or a `clearAll`. A `clearAll` while credentials are invalid makes them valid
-   again and forgets the current refusal, so a tab opened after it is not sent that refusal. It keeps
+   again and forgets the current refusal, so a tab opened after the clear has run in its worker is not
+   sent that refusal. It keeps
    the context in place, and the next fetch carries it: a later refusal of that context, by the next
    fetch or by one in flight at the clear, starts a new episode whose `authInvalid` names it again, to
    the tabs connected then and to a tab opened during that episode, until `updateAuth` replaces it. A
