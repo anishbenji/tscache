@@ -21,9 +21,10 @@
 // every commit on the branch, and the type check, Biome, Knip and the tests
 // on the head only, so a bypassed secret scan or commit-message check is
 // caught per commit, and a commit that skipped the other checks is caught
-// only if the head still fails them or review notices. For the same reason
-// a guard crash lets the command through rather than blocking every Bash
-// call.
+// only if the head still fails them or review notices. It does not repeat
+// the pre-push push-email check (scripts/check-push-email.ts), which needs
+// the refs being pushed. Because `bun run ci` backs the guard up, a guard
+// crash lets the command through rather than blocking every Bash call.
 //
 // Frozen (user decision, 2026-10-03): change this file only in response to an
 // accident actually observed in this repository, with a regression case. It
