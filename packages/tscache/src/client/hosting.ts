@@ -32,7 +32,7 @@ export interface Hosting {
 /** The worker-like globals, looked up at call time so tests can stub them. */
 interface WorkerGlobals {
   SharedWorker?: new (
-    url: string | URL,
+    url: string | object,
     options?: { type?: "module"; extendedLifetime?: boolean; name?: string },
   ) => { port: MessagePortLike } & ErrorSource;
   Worker?: new (
@@ -55,12 +55,13 @@ interface ErrorSource {
  * listeners go and this side's port closes, so a late hello completes
  * nothing (the SharedWorker itself is untouched). `onHello` runs when hello
  * arrives, with `hello.lock` and a `fail` that aborts the handshake the same
- * way, for a failure only the hosting can see.
+ * way, for a failure only the hosting can see. `init` is what the init
+ * carries: the fetcher config and, from a SharedWorker, its constructor URL.
  */
 async function handshake(
   port: MessagePortLike,
   source: ErrorSource,
-  fetcher: FetcherConfig | undefined,
+  init: { fetcher?: FetcherConfig; script?: string },
   timeoutMs: number,
   what: string,
   onHello?: (
@@ -83,15 +84,10 @@ async function handshake(
     timeoutMs,
   );
   try {
-    return await PortClient.connect(
-      port,
-      fetcher === undefined ? {} : { fetcher },
-      controller.signal,
-      (lock) => {
-        clearTimeout(timer);
-        onHello?.(lock, (error) => controller.abort(error));
-      },
-    );
+    return await PortClient.connect(port, init, controller.signal, (lock) => {
+      clearTimeout(timer);
+      onHello?.(lock, (error) => controller.abort(error));
+    });
   } finally {
     clearTimeout(timer);
     source.removeEventListener("error", onError);
@@ -109,6 +105,68 @@ function globals(): WorkerGlobals {
   return globalThis as unknown as WorkerGlobals;
 }
 
+/** The fetcher config as an init's field, absent when there is none. */
+function withFetcher(fetcher: FetcherConfig | undefined): {
+  fetcher?: FetcherConfig;
+} {
+  return fetcher === undefined ? {} : { fetcher };
+}
+
+/**
+ * The URL the browser finds a SharedWorker by (step 158): `url` parsed as
+ * the constructor parses it. In a document that is an anchor element's
+ * `href`, which applies the document's base URL (a `<base href>` included)
+ * and encodes the query in the document's encoding, as the constructor does
+ * (security lane 1 of step 158); the anchor is made in the XHTML namespace,
+ * so it is one in an SVG or other XML document too (round 1). Without a
+ * document, `new URL` against `location.href`. Undefined when the URL does
+ * not parse, a relative one without a base included, when `url` is a
+ * TrustedScriptURL, which the constructor reads without converting it, so
+ * a conversion here may differ (round 3), when a Trusted Types default
+ * policy exists, since it may rewrite the URL the constructor uses
+ * (round 1), and when a page whose origin is https (a frame that inherits
+ * it counts, round 3) resolves an http URL, since a browser that upgrades
+ * insecure requests opens the worker on the https URL (round 2): the worker
+ * then announces the URL it was served from.
+ */
+function constructorUrl(url: string | object): string | undefined {
+  if (typeof url !== "string") return undefined;
+  const page = globalThis as {
+    document?: { baseURI?: unknown; createElementNS?: unknown };
+    location?: { href?: unknown; protocol?: unknown };
+    origin?: unknown;
+    trustedTypes?: { defaultPolicy?: unknown };
+  };
+  if (page.trustedTypes?.defaultPolicy) return undefined;
+  const document = page.document;
+  let href: string;
+  try {
+    if (typeof document?.createElementNS === "function") {
+      const anchor = (
+        document.createElementNS as (
+          namespace: "http://www.w3.org/1999/xhtml",
+          tag: "a",
+        ) => { href: string }
+      ).call(document, "http://www.w3.org/1999/xhtml", "a");
+      anchor.href = url;
+      // An anchor whose URL does not parse returns the string unchanged.
+      href = anchor.href;
+      new URL(href);
+    } else {
+      const base = document?.baseURI ?? page.location?.href;
+      href = new URL(url, typeof base === "string" ? base : undefined).href;
+    }
+  } catch {
+    return undefined;
+  }
+  // An about:blank, srcdoc or blob: frame has its own protocol but its
+  // creator's origin, and with it the creator's upgrade of insecure requests.
+  const secure =
+    page.location?.protocol === "https:" ||
+    (typeof page.origin === "string" && page.origin.startsWith("https:"));
+  return secure && href.startsWith("http:") ? undefined : href;
+}
+
 /**
  * The page's generation key (N125, N126): the SharedWorker's name. A
  * SharedWorker is found by its URL and its name together, so pages that
@@ -122,22 +180,50 @@ function generationKey(fetcher: FetcherConfig | undefined): string {
 
 /**
  * A SharedWorker on `url` under `name`, the running one when a page already
- * created it with both; HostingError when none can be created.
+ * created it with both, and the value it was constructed with; HostingError
+ * when none can be created.
+ *
+ * `url` is converted here once, as the constructor would convert it, and
+ * the result is the only form of it used after (round 3 of step 158): a
+ * string and a genuine TrustedScriptURL as given, anything else through
+ * `String()`, so `toString()` decides, as it does for the constructor, and
+ * a URL from another realm is converted the same way. A conversion that
+ * throws fails this hosting like a constructor that throws.
  */
 function createSharedWorker(
   url: string | URL,
   name: string,
-): InstanceType<NonNullable<WorkerGlobals["SharedWorker"]>> {
+): {
+  worker: InstanceType<NonNullable<WorkerGlobals["SharedWorker"]>>;
+  opened: string | object;
+} {
   const Ctor = globals().SharedWorker;
   if (typeof Ctor !== "function") {
     throw new HostingError("SharedWorker is not available");
   }
   try {
+    // Markup can clobber the global without native Trusted Types (a form
+    // named "trustedTypes"), so isScriptURL is called only when it is a
+    // function (security lane 5 of step 158).
+    const trustedTypes = (
+      globalThis as { trustedTypes?: { isScriptURL?: unknown } }
+    ).trustedTypes;
+    const opened: string | object =
+      typeof url === "string" ||
+      (typeof trustedTypes?.isScriptURL === "function" &&
+        trustedTypes.isScriptURL(url))
+        ? url
+        : String(url);
     // extendedLifetime keeps the worker about 30 s after its last tab, so the
     // final flush can land (§4.10.8, N50); a browser without the option
     // ignores it. Every tab of a generation passes the same options and the
     // same name, so they reach one worker.
-    return new Ctor(url, { type: "module", extendedLifetime: true, name });
+    const worker = new Ctor(opened, {
+      type: "module",
+      extendedLifetime: true,
+      name,
+    });
+    return { worker, opened };
   } catch (error) {
     throw new HostingError(
       `SharedWorker could not be created: ${String(error)}`,
@@ -150,7 +236,10 @@ export async function openShared(
   fetcher: FetcherConfig | undefined,
   timeoutMs: number,
 ): Promise<Hosting> {
-  const worker = createSharedWorker(url, generationKey(fetcher));
+  // The constructor and the identity use one conversion of `url` (round 3 of
+  // step 158), so the worker opened and the URL announced cannot differ.
+  const { worker, opened } = createSharedWorker(url, generationKey(fetcher));
+  const script = constructorUrl(opened);
   // The worker can die with the tab hosting it and nothing else would tell
   // this one (N32): queue on its lifetime lock, granted only once it is gone.
   // The watch starts at hello, because the time to init-ok (the fetcher
@@ -164,7 +253,7 @@ export async function openShared(
     client = await handshake(
       worker.port,
       worker,
-      fetcher,
+      { ...withFetcher(fetcher), ...(script === undefined ? {} : { script }) },
       timeoutMs,
       "SharedWorker",
       (lock, fail) => {
@@ -213,7 +302,13 @@ export async function openDedicated(
   }
   let client: PortClient;
   try {
-    client = await handshake(worker, worker, fetcher, timeoutMs, "Worker");
+    client = await handshake(
+      worker,
+      worker,
+      withFetcher(fetcher),
+      timeoutMs,
+      "Worker",
+    );
   } catch (error) {
     worker.terminate();
     throw error;

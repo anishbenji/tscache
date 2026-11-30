@@ -53,6 +53,14 @@ interface CalendarCacheRecord extends CacheRecordBase {
 /** Store 'caches': one per persisted cache, in the format of its grid. */
 export type CacheRecord = FixedCacheRecord | CalendarCacheRecord;
 
+/** A cache record's format and structural config: what fixes its page layout. */
+export type RecordLayout = Pick<CacheRecord, "format" | "config">;
+
+/** A layout whose format and config agree, as `layoutOf` builds it. */
+type GridLayout =
+  | Pick<FixedCacheRecord, "format" | "config">
+  | Pick<CalendarCacheRecord, "format" | "config">;
+
 /** Store 'pages': one per page that holds coverage. */
 export interface PageRecord {
   cacheId: string;
@@ -68,6 +76,19 @@ export interface PageRecord {
  */
 export function cacheRecordOf(state: CacheState): CacheRecord | undefined {
   if (cacheInternals(state).coverage.ranges().length === 0) return undefined;
+  const record: CacheRecord = { cacheId: state.config.id, ...layoutOf(state) };
+  if (state.version !== undefined) record.version = state.version;
+  if (state.finalizedUntil !== undefined) {
+    record.finalizedUntil = state.finalizedUntil;
+  }
+  return record;
+}
+
+/**
+ * The record format and structural config (N20) the cache's records are
+ * written under, whether or not it covers anything.
+ */
+export function layoutOf(state: CacheState): GridLayout {
   const c = state.config;
   const structure = {
     fields: { ...c.fields },
@@ -75,27 +96,16 @@ export function cacheRecordOf(state: CacheState): CacheRecord | undefined {
     segmentSlotCap: c.segmentSlotCap,
     warnOnOverlapDiff: c.warnOnOverlapDiff,
   };
-  const record: CacheRecord =
-    typeof c.interval === "number"
-      ? {
-          cacheId: c.id,
-          format: 1,
-          config: {
-            interval: c.interval,
-            alignmentOffset: c.alignmentOffset,
-            ...structure,
-          },
-        }
-      : {
-          cacheId: c.id,
-          format: 2,
-          config: { grid: { ...c.interval }, ...structure },
-        };
-  if (state.version !== undefined) record.version = state.version;
-  if (state.finalizedUntil !== undefined) {
-    record.finalizedUntil = state.finalizedUntil;
-  }
-  return record;
+  return typeof c.interval === "number"
+    ? {
+        format: 1,
+        config: {
+          interval: c.interval,
+          alignmentOffset: c.alignmentOffset,
+          ...structure,
+        },
+      }
+    : { format: 2, config: { grid: { ...c.interval }, ...structure } };
 }
 
 /** The first page at or after `page` inside `within`, or undefined. */
