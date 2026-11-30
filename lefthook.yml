@@ -4,7 +4,7 @@ pre-commit:
   parallel: true
   jobs:
     - name: biome
-      run: bunx biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      run: bunx --no-install biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
       stage_fixed: true
     - name: gitleaks
       run: gitleaks git --staged --pre-commit --redact
@@ -48,7 +48,7 @@ pre-push:
                 - name: build
                   run: bun run build >/dev/null
                 - name: biome-full
-                  run: bunx biome check .
+                  run: bunx --no-install biome check .
                 - name: knip
                   run: bunx knip
                 - name: integrations

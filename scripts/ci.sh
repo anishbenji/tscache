@@ -55,7 +55,7 @@ bun run --filter @anishbenji/tscache build   # includes publint + attw (esm-only
 # types from dist/, so before the build they miss its promises in the examples,
 # reference clients and snippets (step 116 PR-1). dist/ is gitignored, and Biome
 # honours .gitignore (biome.json, vcs.useIgnoreFile), so it is not linted.
-bunx biome ci .
+bunx --no-install biome ci .
 # Generated before Fallow and the site's type check: the site's config imports
 # TypeDoc's sidebar, site/api/ is gitignored, and a fresh checkout has none.
 bun run --cwd site api
