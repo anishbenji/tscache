@@ -181,16 +181,60 @@ class TestEventSource extends EventTarget {
   }
 }
 
-/** A stand-in for `navigator.locks`: exclusive locks only, no options. */
+/** A lock as a granted request's callback receives it. */
+interface TestLock {
+  name: string;
+}
+
+/**
+ * A stand-in for `navigator.locks`: exclusive locks only, granted in request
+ * order, and the `ifAvailable` option, whose callback receives null while
+ * the name is held or awaited.
+ */
 class TestLocks {
+  /** The requests that wait for their lock, by name; probes are not listed. */
   readonly requested: string[] = [];
   readonly #tails = new Map<string, Promise<unknown>>();
+  /** Requests per name that hold the lock or wait for it. */
+  readonly #live = new Map<string, number>();
 
-  request<T>(name: string, callback: () => T | Promise<T>): Promise<T> {
-    this.requested.push(name);
+  request<T>(name: string, callback: () => T | Promise<T>): Promise<T>;
+  request<T>(
+    name: string,
+    options: { ifAvailable: true },
+    callback: (lock: TestLock | null) => T | Promise<T>,
+  ): Promise<T>;
+  request<T>(
+    name: string,
+    ...args:
+      | [() => T | Promise<T>]
+      | [{ ifAvailable: true }, (lock: TestLock | null) => T | Promise<T>]
+  ): Promise<T> {
+    if (args.length === 1) {
+      this.requested.push(name);
+      return this.#exclusive(name, args[0]);
+    }
+    const callback = args[1];
+    if ((this.#live.get(name) ?? 0) > 0) {
+      return Promise.resolve().then(() => callback(null));
+    }
+    return this.#exclusive(name, () => callback({ name }));
+  }
+
+  #exclusive<T>(name: string, callback: () => T | Promise<T>): Promise<T> {
+    this.#live.set(name, (this.#live.get(name) ?? 0) + 1);
+    // The lock is released as the callback settles, before its caller
+    // resumes.
+    const hold = async () => {
+      try {
+        return await callback();
+      } finally {
+        this.#live.set(name, (this.#live.get(name) ?? 1) - 1);
+      }
+    };
     const result = (this.#tails.get(name) ?? Promise.resolve()).then(
-      callback,
-      callback,
+      hold,
+      hold,
     );
     this.#tails.set(
       name,
@@ -740,32 +784,68 @@ const RUNS: Record<string, Run> = {
     await cache.put({ timestamps: [0], fields: { close: [1], volume: [2] } });
     check(typeof (await keepStorage()) === "boolean", "no answer to persist()");
     const locks = navigator.locks as unknown as TestLocks;
-    // The client as the logout sees it, recording its steps in order.
+    // The client as the logout sees it, recording its steps in order and,
+    // at each, whether a request for the lock the logout should hold would
+    // be granted (an ifAvailable probe).
     let steps: string[] = [];
+    let lockName = "tscache-auth-refresh";
+    let free: boolean[] = [];
+    const step = async (name: string) => {
+      steps.push(name);
+      free.push(
+        await locks.request(lockName, { ifAvailable: true }, (lock) => !!lock),
+      );
+    };
     const recorded = {
-      updateAuth: (context: unknown) => {
-        steps.push("updateAuth");
+      updateAuth: async (context: unknown) => {
+        await step("updateAuth");
         return client.updateAuth(context);
       },
-      clearAll: () => {
-        steps.push("clearAll");
+      clearAll: async () => {
+        await step("clearAll");
         return client.clearAll();
       },
     } as unknown as TscacheClient;
-    const remove = () => {
-      steps.push("remove");
-    };
+    const remove = () => step("remove");
     const allSteps = "remove,updateAuth,clearAll";
-    await logout(recorded, remove);
+    // A refresh holds the lock: the logout waits for it, then holds the
+    // lock itself through every step, so no refresh runs in between.
+    let release = () => {};
+    const refreshing = locks.request(
+      lockName,
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const loggingOut = logout(recorded, remove);
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+    check(
+      steps.length === 0,
+      `the logout ran ${steps.join()} during a refresh`,
+    );
+    release();
+    await refreshing;
+    await loggingOut;
     check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
     check(
-      locks.requested.join() === "tscache-auth-refresh",
+      free.every((granted) => !granted),
+      `the logout released its lock before a step: ${JSON.stringify(free)}`,
+    );
+    check(
+      locks.requested.join() === "tscache-auth-refresh,tscache-auth-refresh",
       `the logout took the locks ${JSON.stringify(locks.requested)}`,
     );
     // The refresh's own lock name, when the app passes one.
     steps = [];
-    await logout(recorded, remove, { lockName: "app-refresh" });
+    free = [];
+    lockName = "app-refresh";
+    await logout(recorded, remove, { lockName });
     check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+    check(
+      free.every((granted) => !granted),
+      `the logout released its lock before a step: ${JSON.stringify(free)}`,
+    );
     check(
       locks.requested.at(-1) === "app-refresh",
       `the logout took the locks ${JSON.stringify(locks.requested)}`,
