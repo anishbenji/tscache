@@ -12,6 +12,11 @@ does.
   IndexedDB for the rest of their lifetime, closing a multi-worker logout race
   where an older worker's late flush could bring pre-logout data back into a
   cleared worker.
+- A tab that connects to a SharedWorker while the credentials are already
+  invalid now receives the `authInvalid` notification on connect, instead of
+  waiting for the next refused fetch. `clearAll()` ends the invalid-credentials
+  state in the worker it clears, so a tab that connects to that worker after
+  a logout does not hear the previous session's refusal.
 
 ## [0.2.0] - 2026-11-17
 
