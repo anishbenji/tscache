@@ -8,10 +8,11 @@ does.
 
 ### Fixed
 
-- **One worker for one fetcher module.** A relative `fetcher.module` is now
-  compared by the URL the worker actually imports, so tabs that name the same
-  fetcher module with different relative strings share one SharedWorker
-  instead of one of them being told it was `superseded`.
+- **Fetcher identity by imported URL.** A relative `fetcher.module` is now
+  compared by the URL the worker actually imports, so workers whose tabs name
+  the same fetcher module with different relative strings count as one
+  generation instead of triggering a false `superseded` event, and distinct
+  modules no longer collide when the tscache chunk sits in another directory.
 
 ## [0.2.0] - 2026-11-17
 
