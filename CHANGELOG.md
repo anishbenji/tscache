@@ -4,6 +4,15 @@ All notable changes to `@anishbenji/tscache`. The package follows semantic
 versioning within 0.x: a minor release may break the API, a patch release never
 does.
 
+## [Unreleased]
+
+### Fixed
+
+- SharedWorkers that have run `clearAll()` no longer reload stored records from
+  IndexedDB for the rest of their lifetime, closing a multi-worker logout race
+  where an older worker's late flush could bring pre-logout data back into a
+  cleared worker.
+
 ## [0.2.0] - 2026-11-17
 
 Change events: a view can follow its cache, in every tab, instead of reading

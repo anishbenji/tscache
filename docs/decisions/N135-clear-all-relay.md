@@ -19,3 +19,7 @@ The Resolution's claim that the relay closes the gap for "chains of late workers
 ## Amendment, 2026-11-28 (step 152)
 
 The logout fence (N54's amendment of the same date) closes the case of the amendment of 2026-11-26: a persister loads nothing after a `clearAll` call, so a worker that has cleared never loads pre-logout records from the disk again, and the relay covers chains of late workers, link by link (architecture §4.10.7; the step 152 contract tests in `persist-deploy-skew.test.ts` and the event-order property). The relay, its message, its two posts and the set of seen ids are unchanged.
+
+## Amendment, 2026-11-30 (step 152, gate round 5)
+
+Clarifies a pre-existing delivery boundary of the relay (§4.10.7, What remains): `BroadcastChannel` delivers only to subscribers eligible to receive the message when it is posted. A SharedWorker the browser has made suspendable (for example, one whose only owning tabs are in the back-forward cache) is excluded while suspended; if both logout posts happen then and the browser keeps the worker alive, it hears neither and keeps its memory until its next `clearAll`. The relay, its message, its two posts and the set of seen ids are unchanged.

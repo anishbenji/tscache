@@ -1,6 +1,6 @@
 # Step 152 — a logout fence for the `clearAll` relay (decision #151 D)
 
-Branch: `fix/152-logout-fence` · Reviewer: Codex (gate), once the code lands · Rounds: 4 · Status: implemented (fence 1), pre-review 1, Codex rounds 1 to 4 and pre-review 5 fixed; main merged after steps 150 and 158 · Verdict after triage: —
+Branch: `fix/152-logout-fence` · Reviewer: Codex `gpt-6.2-sol` (rounds 1–5), Claude Fable 5.2 (finding check r5), Claude Opus 5.5 (security lanes 1–6, pre-reviews) + Neon (advisory) · Rounds: 5 · Status: settled (0 P0, 0 P1; R5-1, R5-2, R5-3 doc P2s fixed) · Verdict after triage: merge
 
 ## Scope
 
@@ -439,3 +439,24 @@ A `git grep` outside the review files for the old wording ("called lazily", "hol
 
 - Claude Opus 5.5 (`1ebef9eb`, predicted verdict: merge after fixes): 0 P0, 0 P1, 3 P2 docs/TSDoc: (1) stale step-150 line in `site/guides/persistence.md:146` (also S6.1 and Neon post-merge), removed; (2) `docs/architecture.md:2211` writer paragraph ("only after a `clearAll`") qualified with `before supersede()` and after it `ifExists` (Superseding, below); (3) `openStore` TSDoc (`persister.ts:235-237`, `architecture.md:2134-2136`) qualified with "unless the persister already persists nothing more, whose reason stays". All three fixed in the post-merge doc commit below (spec text: those two normative sentences in `docs/architecture.md` §4.10.6, for approval at merge).
 - Neon post-merge reviewer (`1ebef9eb`, advisory): 0 P0, 0 P1, 1 P2 (`site/guides/persistence.md:146`, fixed above). Code, tests, conflict resolutions and `class Persister` contract block verified clean.
+
+## Codex round 5
+
+Head `9a8bf8af` (`.reviews/step-152/round-5.md`, `model: gpt-6.2-sol`, high): **0 P0, 0 P1, 3 documentation-only P2s, 0 runtime regressions**; verdict `merge after fixes`.
+
+**Finding check (Claude Fable 5.2, `~/code/tscache-reports/reviews/step-152/check-5.md`):** `1 valid, 2 partly, 0 invalid, 0 decision`.
+
+| #    | Sev | Finding                                                                          | Check (Fable 5.2)                                                                      | Resolution                                                                                                                                                                                                                                                                  |
+| ---- | --- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R5-1 | P2  | `docs/architecture.md:2318`: bfcache-suspendable SharedWorker can miss posts     | Valid (P2, docs; pre-existing step 135 relay limit)                                    | Scoped §4.10.7 premise 4 to subscribers eligible to receive the message, added the suspended/bfcache SharedWorker limit to §4.10.7 ("What remains"), `docs/decisions/N135-clear-all-relay.md` (dated amendment), `site/guides/persistence.md` and `docs/releases/0.3.0.md`. |
+| R5-2 | P2  | `docs/architecture.md:2316`: "holds pre-logout data again" too broad vs N54/N135 | Partly (nit; third round on sentence; N54/N135 already use disk-load wording)          | Replaced "holds pre-logout data again" with "loads pre-logout records from the disk again" in `docs/architecture.md:2316` to match N54 and N135.                                                                                                                            |
+| R5-3 | P2  | `site/guides/persistence.md:142`: "is fetched again on demand" ignores cacheOnly | Partly (nit; third round on clause; TSDoc and release note already say "starts empty") | Removed "and is fetched again on demand" and linked `/concepts/coverage` for when a read fetches.                                                                                                                                                                           |
+
+**Normative spec text for user approval at merge (round 5):**
+
+- `docs/architecture.md` §4.10.7 (`:2316`, `:2318`, `:2320`): "loads pre-logout records from the disk again"; "delivers a message to every subscriber eligible to receive it when the message is posted"; and the "What remains" sentence noting that a SharedWorker made suspendable by the browser (e.g., only owning tabs in the back-forward cache) is excluded from `BroadcastChannel` delivery while suspended and keeps its memory if kept alive until its next `clearAll`.
+- `docs/decisions/N135-clear-all-relay.md` (Amendment, 2026-11-30): records the same pre-existing delivery boundary without changing the relay protocol or seen-id set.
+
+**Changelog:** added plain-language `## [Unreleased]` / `### Fixed` entry in `CHANGELOG.md`.
+
+Settled on round 5 (no round 6 needed: 0 P0, 0 P1, 0 runtime changes since `9a8bf8af`; all three doc P2s resolved and verified with `bun run docs:check`).

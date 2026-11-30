@@ -125,10 +125,13 @@ every cache and the database:
 
 <<< @/snippets/persistence.ts#logout{ts}
 
-From 0.3.0 it reaches every SharedWorker of 0.3.0 or later in the origin, an older deploy's that other
-tabs still use included: each clears its memory and the disk too, so none of them writes the data back.
-The promise resolves when the calling worker's own clear is done and does not wait for the others. A
-worker of tscache 0.1.0 or 0.2.0 is not reached and writes back what it still holds. If a `clearAll`
+From 0.3.0 it reaches every eligible SharedWorker of 0.3.0 or later in the origin, an older deploy's that
+other tabs still use included: each clears its memory and the disk too, so none of them writes the data
+back. The promise resolves when the calling worker's own clear is done and does not wait for the others.
+A worker of tscache 0.1.0 or 0.2.0 is not reached and writes back what it still holds; a worker the
+browser has suspended (for example, one whose only tabs sit in the back-forward cache) is also excluded
+from `BroadcastChannel` delivery while suspended and keeps its memory if kept alive until its next
+`clearAll`. If a `clearAll`
 cannot empty the disk within five seconds, every persisted cache stops, and that worker persists
 nothing more until it ends. When the logout comes while the worker's persistence module is still
 loading, as on the worker's first use of persistence or soon after a first `cache()`, the call waits
@@ -139,10 +142,11 @@ the module loaded, a database that opens after the five seconds is not emptied.
 
 After a `clearAll`, every SharedWorker that ran it, the caller's and each one it reached, loads nothing
 more from the database for the rest of its life: a persisted cache it first opens afterwards starts
-empty and is fetched again on demand (the open rule is in §4.10.6 of the
+empty (the open rule is in §4.10.6 of the
 [architecture](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4106-the-persister-open-the-writer-write-behind-and-flush-n46-n49-n50-n54-n58-n59-n61),
-under Open). So no worker that has cleared can serve back pre-logout records that a slower worker wrote
-late. A worker started later loads as usual.
+under Open; see [Coverage and reads](/concepts/coverage) for when a read fetches). So no worker that has
+cleared can serve back pre-logout records that a slower worker wrote late. A worker started later loads
+as usual.
 
 A client hosted in a dedicated worker or in-process persists nothing, but its `clearAll` empties the
 database too, so a logout from any page removes what a SharedWorker session stored, within the limits
