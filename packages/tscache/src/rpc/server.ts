@@ -151,10 +151,14 @@ export interface ServerOptions {
    * Called once, right after the first `init-ok`, with the fetcher module
    * the worker has installed by then, if any (usually the one that
    * connection named; one whose loading connection ended first counts
-   * too): the SharedWorker announces itself to the other workers then
-   * (N127).
+   * too), and the first `script` an init brought, if any, whatever became
+   * of its connection (step 158): the SharedWorker announces itself to the
+   * other workers then (N127).
    */
-  onFirstInit?: (fetcher: string | undefined) => void;
+  onFirstInit?: (
+    fetcher: string | undefined,
+    script: string | undefined,
+  ) => void;
   /**
    * Called once, as soon as the worker installs its first fetcher module,
    * when that happens after the first `init-ok` reported none (an unnamed
@@ -176,6 +180,11 @@ export class RpcServer {
   #onFirstFetcher: ServerOptions["onFirstFetcher"];
   /** The first fetcher module the orchestrator installed, once it has. */
   #module: string | undefined;
+  /**
+   * The first constructor URL of any init that passed the protocol check,
+   * one refused for its fetcher included (step 158).
+   */
+  #script: string | undefined;
   /** Set once this worker is superseded (N132): sent to later connections. */
   #superseded: ClientEvents["superseded"] | undefined;
   readonly #connections = new Set<Connection>();
@@ -380,7 +389,12 @@ export class RpcServer {
     if (!isObject(data)) return;
     const message = data as ToServer;
     if (message.t === "init") {
-      void this.#init(connection, message.protocol, message.fetcher);
+      void this.#init(
+        connection,
+        message.protocol,
+        message.fetcher,
+        message.script,
+      );
       return;
     }
     if (message.t === "req") void this.#request(connection, message);
@@ -390,6 +404,7 @@ export class RpcServer {
     connection: Connection,
     protocol: number,
     fetcher: FetcherConfig | undefined,
+    script: unknown,
   ): Promise<void> {
     if (protocol !== PROTOCOL_VERSION) {
       const error = new ProtocolMismatchError(
@@ -403,6 +418,10 @@ export class RpcServer {
       this.#send(connection, reply);
       this.#drop(connection);
       return;
+    }
+    // Kept however this connection ends, as the fetcher module is (R6-3).
+    if (this.#script === undefined && typeof script === "string") {
+      this.#script = script;
     }
     // A fetcher that fails to load is a startup error (N30).
     if (isObject(fetcher) && typeof fetcher.module === "string") {
@@ -442,8 +461,9 @@ export class RpcServer {
   /**
    * What follows an init-ok (step 135): a connection that joins a
    * superseded worker is told right away, and the server's first init is
-   * reported to its entry, with the fetcher module installed by then, if
-   * any. A module installed later is reported by `#installed`.
+   * reported to its entry, with the fetcher module installed by then and
+   * the first constructor URL, if any. A module installed later is reported
+   * by `#installed`.
    */
   #afterInit(connection: Connection): void {
     if (this.#superseded !== undefined) {
@@ -453,7 +473,7 @@ export class RpcServer {
     if (onFirstInit === undefined) return;
     this.#onFirstInit = undefined;
     if (this.#module !== undefined) this.#onFirstFetcher = undefined;
-    onFirstInit(this.#module);
+    onFirstInit(this.#module, this.#script);
   }
 
   async #request(connection: Connection, req: Req): Promise<void> {

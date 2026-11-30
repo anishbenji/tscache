@@ -62,10 +62,14 @@ function featuresOf(features: unknown): ReadonlySet<WorkerFeature> {
   );
 }
 
-/** The init answering an accepted hello, with the fetcher config if any. */
-function initReply(init: { fetcher?: FetcherConfig }): Init {
+/**
+ * The init answering an accepted hello, with the fetcher config and the
+ * constructor URL if any.
+ */
+function initReply(init: { fetcher?: FetcherConfig; script?: string }): Init {
   const reply: Init = { t: "init", protocol: PROTOCOL_VERSION };
   if (init.fetcher !== undefined) reply.fetcher = init.fetcher;
+  if (typeof init.script === "string") reply.script = init.script;
   return reply;
 }
 
@@ -158,10 +162,12 @@ export class PortClient {
    * `afterHello` runs once a hello with this protocol arrives, before init is
    * sent, with `hello.lock`: the hosting stops its handshake timer there
    * (N25) and starts watching the worker's lifetime lock (N32).
+   * `init.script`, from a SharedWorker hosting, is the URL its page passed
+   * to the constructor, sent so the worker announces it (step 158).
    */
   static connect(
     port: MessagePortLike,
-    init: { fetcher?: FetcherConfig } = {},
+    init: { fetcher?: FetcherConfig; script?: string } = {},
     signal?: AbortSignal,
     afterHello?: (lock: string | undefined) => void,
   ): Promise<PortClient> {

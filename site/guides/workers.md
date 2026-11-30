@@ -179,11 +179,23 @@ Three rules follow for your setup:
   and the worker bundle names no fetcher. The key carries the fetcher for that reason, and the tscache
   version for a worker served at a fixed URL.
 
-Until step 158, do not redirect versioned worker URLs to one changing URL (say `/worker-v1.js` and
-`/worker-v2.js`, both redirected to `/worker.js`; decision #172, 2026-11-27). The browser starts a
-worker for each URL a page passes, but both workers report the URL they were served from, so with
-the same tscache version and fetcher URL tscache takes them for one generation: neither is superseded and both persist until the older tabs close,
-though a logout's `clearAll` still reaches both. Serve each worker build at a URL of its own.
+A worker URL that redirects works too. The browser starts a worker for each URL a page passes,
+before any redirect, and tscache compares the same URL: the page sends it when it connects. So
+`/worker-v1.js` and `/worker-v2.js`, both redirected to `/worker.js`, are two generations and the
+older one is superseded. Two URLs for one build (an alias that redirects to the same file) are two
+generations too, so the tabs on the older one are prompted after a reload; give each build one URL.
+A tab of tscache 0.2.0 or earlier sends no URL. When it starts a worker from the current script (its
+old URL now redirects there), that worker is compared with the others by the URL its script was served
+from: reached through one redirected URL with the same fetcher, it is of one generation with the
+current deploy's worker, and neither is superseded. One generation also needs equal tscache versions
+in the two workers. A worker still running the 0.2.0 script takes no part: it neither announces nor
+is superseded. A page with a Trusted Types default policy sends no URL either, since the policy may
+rewrite the one the browser uses, and a worker that no tab has sent a URL by the time its first tab
+finishes connecting is compared by the URL its script was served from. A page whose origin is
+`https:` (a frame that inherits it counts) given an `http:` worker URL sends no URL as well: a
+browser that upgrades insecure requests starts the worker on the `https:` URL, which the page cannot
+know. A page that passes a `TrustedScriptURL` as the worker URL sends no URL either: the
+worker is compared by the URL its script was served from.
 
 Cache configs and `memoryBudget` are not in the key. A cache opened with another structure is still
 refused with `ConfigError`, and another budget is ignored until the worker restarts
@@ -203,8 +215,9 @@ later. The other is **superseded**, for as long as it runs:
   called. An event still on its way then (the worker was superseded, but its message had not reached
   the tab) arrives live and sets the property when it does.
 - It stops persisting. Each persisted cache reports `persistStopped` with `reason: 'superseded'`, and
-  nothing is deleted: the records belong to the newer worker now. How its removals and `clearAll()`
-  answer then is under [Persistence](/guides/persistence#failures).
+  it writes no data: the records belong to the newer worker now, though its removals still try to
+  delete what they withdraw. What they delete, what can remain, and how its removals and `clearAll()`
+  answer then is under [Persistence, Failures](/guides/persistence#failures).
 - Everything else goes on. The tab reads and writes its worker's memory and fetches through its own
   fetcher. A view there is no longer told of changes made through the newer deploy's tabs, which use
   another worker. A reload joins the newer worker.

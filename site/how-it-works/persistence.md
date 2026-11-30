@@ -56,7 +56,8 @@ sequenceDiagram
 
 ## Write-back
 
-The diagram shows a cache whose persistence is active. A superseded worker is the exception (step 3).
+The diagram shows a cache whose persistence is active. A superseded worker writes only the deletions of
+its removals (step 3).
 
 ```mermaid
 sequenceDiagram
@@ -89,8 +90,9 @@ sequenceDiagram
    answer, success or failure, comes once that removal is durable or, after the cache's persistence has
    stopped, once the persister releases it
    ([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive);
-   What can outlive a removal says what the answer guarantees after a stop). A superseded worker has stopped every cache already: what that means for its removals and
-   its `clearAll` is under [Failures](/guides/persistence#failures).
+   What can outlive a removal says what the answer guarantees after a stop). A superseded worker has
+   stopped every cache already, and still tries to write each removal as a deletion that the call waits
+   for: see [Failures](/guides/persistence#failures).
 4. **One writer.** The persister runs one job at a time, removal-carrying jobs first. A flush builds its
    plan from memory alone, without reading the disk: the dirty pages' records (or every record after a
    clear or a version change) and the cache record. The store writes the plan in one transaction, with

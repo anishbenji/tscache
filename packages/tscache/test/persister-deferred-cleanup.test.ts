@@ -72,6 +72,30 @@ describe("a clearAll after a load stop (user decision 113 A)", () => {
     expect(h.store.records("persist")).toEqual(seeded);
   });
 
+  it("takes over its own cache's cleanup, not one another stopped cache queued first", async () => {
+    const h = harness();
+    h.engine.cache(config());
+    h.engine.cache(config({ id: "other" }));
+    h.store.seed("persist", fixture({}, [0, 4]));
+    h.store.seed("other", fixture({ id: "other" }, [0, 4]));
+    h.store.fail("read", 2);
+    await h.persister.open("persist");
+    await h.persister.open("other");
+    expect(h.stopped.map(({ reason }) => reason)).toEqual(["error", "error"]);
+
+    // One step: the other cache's own clear queues its cleanup, then the clearAll.
+    h.engine.clear("other");
+    const other = tracked(h.persister.durable("other"));
+    const durable = tracked(h.persister.durable("persist"));
+    await finish(clearAll(h));
+    await tick();
+    expect(other.done).toBe(true);
+    expect(durable.done).toBe(true);
+    const order = h.store.log
+      .filter((call) => call.kind === "write" || call.kind === "clearAll")
+      .map((call) => (call.kind === "write" ? call.cacheId : call.kind));
+    expect(order).toEqual(["other", "clearAll"]);
+  });
   it("runs a deferred cleanup queued before the call ahead of the clear", async () => {
     const h = harness();
     h.engine.cache(config());

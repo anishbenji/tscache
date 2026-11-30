@@ -52,9 +52,10 @@ describe("a cleanup pending when the worker is superseded", () => {
       { cacheId: "other", reason: "unavailable" },
       { cacheId: "persist", reason: "superseded" },
     ]);
-    // Since the stalled write, only the flush abandoned at supersede() ran.
+    // #146 B (F4): a deletion follows the abandoned flush for persist.
     expect(writes(h.store).map(({ cacheId }) => cacheId)).toEqual([
       "other",
+      "persist",
       "persist",
     ]);
     expect(h.store.records("other")).toEqual(other);

@@ -85,13 +85,25 @@ function generatedFor(pathname: string) {
   return Object.hasOwn(generated, pathname) ? generated[pathname] : undefined;
 }
 
-/** Path prefixes answered by code: the mock backend, the later library. */
+/** Path prefixes answered by code: the mock backend, the later library, and worker redirects. */
 const prefixed: [
   string,
   (request: Request, url: URL) => Response | Promise<Response>,
 ][] = [
   ["/backend/", backend],
   ["/dist-next/", (_request, url) => nextLibrary(url.pathname)],
+  [
+    "/redirect/",
+    (_request, url) => {
+      const rest = url.pathname.replace(/^\/redirect\/[^/]+\//, "");
+      if (rest === url.pathname)
+        return new Response("not found", { status: 404 });
+      return new Response(null, {
+        status: 302,
+        headers: { Location: `/dist/${rest}${url.search}` },
+      });
+    },
+  ],
 ];
 
 /** A file of dist/ or of the fixture pages, or 404. */
