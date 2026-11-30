@@ -1,6 +1,6 @@
 # Step 161 — scope the workflow's hook-guard claim
 
-Branch: `chore/161-workflow-guard-scope` · Reviewer: the director's review ladder · Rounds: 1 · Status: round 1 triaged, awaiting round 2 · Merge: by the user only, never auto-merge (protected path)
+Branch: `chore/161-workflow-guard-scope` · Reviewer: the director's review ladder · Rounds: 2 · Status: settled · Merge: by the user only, never auto-merge (protected path)
 
 ## Scope
 
@@ -21,16 +21,25 @@ anyone with push access can skip hooks (the agents' guard blocks that for agents
 After:
 
 ```
-anyone with push access can skip hooks (the Claude Code Bash guard, `.claude/hooks/guard-bash.sh`, blocks hook bypasses only in Claude Code sessions that load it; no such guard reaches a Codex agent, and the maintainer can skip hooks), so an escape
+anyone with push access can skip hooks (the Bash guard, `.claude/hooks/guard-bash.sh`, is a tripwire for literal hook-bypass commands and runs only in Claude Code and Agent SDK sessions that load the project settings; no such guard reaches a Codex agent, and the maintainer can skip hooks), so an escape
 ```
 
 The rest of the sentence, and the P3 grading of deliberate escapes, are unchanged.
 
-### `docs/INDEX.md`, one size
+### `docs/INDEX.md`, one size and the measurement note
 
-`docs/workflow.md` measured as the index states (`wc -c`, 1 KB = 1,000 bytes): 21,664 bytes, 18.5 KB → 21.7 KB. The `AGENTS.md` row is `main`'s, unchanged, because this step no longer changes that file. The index's "measured on" date and the other rows are unchanged.
+`docs/workflow.md` measured as the index states (`wc -c`, 1 KB = 1,000 bytes): 21,719 bytes at `c5f276d5`, 18.5 KB → 21.7 KB. The `AGENTS.md` row is `main`'s, unchanged, because this step no longer changes that file. The other rows are unchanged. The opening paragraph's "measured on 2026-11-11" now reads "re-measured when a document changes" (round 2, R2-2).
 
 Not changed: `AGENTS.md`, `CLAUDE.md`, `docs/review-checklist.md`, `scripts/`, `lefthook.yml`, `.github/` and every source and test file.
+
+## Codex round 2
+
+On head `6189f780`. One P2 and one nit; verdict merge after fixes. Finding check (Fable 5.2): 0 valid, 1 partly, 1 invalid. No P0 or P1, so no round 3.
+
+| #    | Sev | Finding                                                                                | Check        | Fix                                                                                                                                                                                                       | Commit     |
+| ---- | --- | -------------------------------------------------------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| R2-1 | P2  | `docs/workflow.md:33` overstates the Bash guard ("blocks") and names only Claude Code  | partly (nit) | accepted as a nit: the clause calls the guard a tripwire for literal hook-bypass commands that runs only in Claude Code and Agent SDK sessions that load the project settings; the guard itself unchanged | `c5f276d5` |
+| R2-2 | nit | PR1-5 re-raised: the index dates the re-measured `docs/workflow.md` size to 2026-11-11 | invalid      | already rejected (PR1-5) and the reason holds; the index wording changed anyway, to "re-measured when a document changes", so the finding cannot recur                                                    | `fac02e98` |
 
 ## Codex round 1
 
@@ -62,6 +71,8 @@ Docs only, so no full `bun run ci` (no Playwright, bench or Vitest run): no sour
 - `bunx biome check` on the changed files: no fixes, exit 0.
 - `git diff --check`: no whitespace errors.
 - `git diff origin/main...HEAD --stat`: only `docs/workflow.md`, `docs/INDEX.md` and this file.
+
+Round 2 fixes, on `fac02e98` plus this file: `bun run docs:check` exit 0 (same anchor and diagram counts); `bunx biome check docs/workflow.md docs/INDEX.md docs/reviews/step-161.md` exit 0; `git diff --check` clean; `bun run ci` through the heavy-job lock, exit 0 (Playwright 229 passed).
 
 ## Contract-test changes
 
