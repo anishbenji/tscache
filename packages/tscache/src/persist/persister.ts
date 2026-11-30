@@ -234,7 +234,8 @@ export class Persister {
    * caller calls it again; a caller without `ifExists` that waited on that
    * call calls it again at once. An `undefined` result or a rejection
    * without `ifExists` stops every tracked cache and every later open with
-   * 'unavailable' (§4.10.6, Open); from then on only the callers with
+   * 'unavailable', unless the persister already persists nothing more, whose
+   * reason stays (§4.10.6, Open); from then on only the callers with
    * `ifExists` call it.
    */
   constructor(
