@@ -1,6 +1,6 @@
 # tscache — Agent Working Rules
 
-Shared rules for every coding agent on this repo: Claude (via T3 Code or Claude Code) and Codex (via T3 Code or the Codex CLI). `CLAUDE.md` imports this file; Codex reads it natively.
+Shared rules for every coding agent on this repo: Claude (via T3 Code or Claude Code), Codex (via T3 Code or the Codex CLI), and Gemini 4 Neon (via T3 Code / Antigravity, as director). `CLAUDE.md` imports this file; Codex and Gemini 4 Neon read it natively.
 
 Read `docs/INDEX.md` first, then only the architecture sections and decisions your task touches; the index shows how to read one decision (`docs/decisions/`). Decisions in starter §3 and architecture §7–§8 are **locked — never relitigate silently**. Open or new decisions go to the user with alternatives and pros/cons; the user makes the call.
 
