@@ -219,6 +219,13 @@ In a scratch copy outside the worktree (`lefthook.yml`, `biome.json`, `package.j
 - `bunx --no-install vitest run scripts/check-push-email.test.ts`: 1 file, 80 tests passed.
 - `bun scripts/test-clocks.ts`: "239 files clean".
 - `bun run knip`: exit 0 (two configuration hints only).
+- `~/code/tscache-reports/bin/heavy-run.sh "156 r5 ci" bun run ci` on `911c51e3`: exit 0 (Vitest 193 files / 3,920 tests + 2 files / 6 tests; Playwright 229 passed; bench smoke ok).
+
+## Security lane (Claude), not the gate
+
+- runs 1 to 5: recorded above (all findings resolved; run 5 at `ffc022c0` P0 0, P1 0, P2 0).
+- run 6, head `911c51e3`: P0 0, P1 0, P2 0 (`~/code/tscache-reports/reviews/step-156/security-6.md`). Verified `stubBin()` quoting, `existsSync(BIOME)` guard preserved, local `BIOME` execution, strict failing `gitleaks` stub, throwaway-dir isolation, no weakened assertions, `lefthook.yml` untouched.
+- Post-round-5 Neon reviewer (`911c51e3`, advisory): 0 P0/P1/P2 (`merge`). Settled without round 6 under full decision authority (`~/code/tscache-reports/decisions-resolved.md` #178).
 
 ## Contract-test changes
 
