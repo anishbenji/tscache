@@ -92,8 +92,10 @@ may break the API, a patch release never does.
   beside the new one until its tabs close, is not told it was superseded and
   is not reached by `clearAll`.
 - A `clearAll` is now heard, as `cacheCleared` and as `cacheChanged` without a
-  `requestId`, in the tabs of every SharedWorker of 0.3.0 or later on the
-  origin, possibly more than once for one call.
+  `requestId`, in the tabs of the other SharedWorkers of 0.3.0 or later on the
+  origin that it reaches (within the limits in
+  [Sensitive data and logout](https://anishbenji.github.io/tscache/guides/persistence#sensitive-data-and-logout)),
+  possibly more than once for one call.
 - The bundles are larger. Since 0.2.0, brotli sizes grow from 5.00 to 6.09 kB
   for the main entry, 12.72 to 18.48 kB for the in-process hosting, 13.98 to
   20.68 kB for the worker and 10.11 to 15.22 kB for the engine; the new
@@ -122,10 +124,10 @@ may break the API, a patch release never does.
 
 - `decodeSnapshot` and `hydrate` no longer print the values they refuse in
   their error messages, except a format of 1 or 2. Most messages name only
-  the refused field and the type it received; a few still print, as
-  context, a timestamp or slot index that already passed validation, so an
-  application should log the error's name only. Several messages are
-  reworded: code that matched their text should match the prefix
+  the refused field and either the type it received or what was expected; a
+  few still print, as context, a timestamp or slot index that already passed
+  validation, so an application should log the error's name only. Several
+  messages are reworded: code that matched their text should match the prefix
   `invalid encoded snapshot:` for `decodeSnapshot`, and `invalid snapshot:`
   or `invalid segment payload:` for `hydrate`.
 

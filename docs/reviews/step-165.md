@@ -51,12 +51,12 @@ integration, or a reader of the site sees, from the pull request's subject, its 
   dev-dependency and Dependabot updates (the examples' chart library among them), mutation and size
   budgets, design and review-update documents, and the `docs/INDEX.md` re-measure (#143, #145, #152
   to #155, #157, #158, #163, #165, #167, #169, #176, #178, #181 to #184, #190).
-- **Not merged on this branch, so without an entry:** #144 and #146 to #149, merged before `v0.2.0`
-  and part of 0.2.0; #162, #164 and #168, Dependabot pull requests closed without a merge; #187,
-  #188 and #189, open on GitHub on 2026-11-30 (`gh pr view`). Whichever of these merges later adds
+- **Not in `v0.2.0..HEAD`, so without an entry:** #144 and #146 to #149, merged before `v0.2.0`
+  and already part of 0.2.0; #162, #164 and #168, Dependabot pull requests closed without a merge; #187,
+  #188 and #189, open on GitHub on 2026-11-30 (`gh pr view`). Whichever of these open PRs merges later adds
   its own entry if it changes something a user can see.
 
-That is 18 user-visible, 19 internal and 11 not merged: the 48 numbers from #143 to #190.
+That is 18 user-visible, 19 internal and 11 outside `v0.2.0..HEAD`: the 48 numbers from #143 to #190.
 
 A fix to a feature added since 0.2.0 changes that feature's entry rather than adding a `Fixed` one,
 as the new rule in `docs/releasing.md` says. The entries name no step, review round, decision
@@ -198,3 +198,9 @@ rewritten.
 | `bun run docs:check`                                                                                                                                                        | `doc-anchors: 249 anchors in 44 pages resolve`; `mermaid: 12 diagrams in 107 pages parse`                                                                                                                                                                                                                                                   |
 | `bun run docs:build`, then `changelog.html`'s `<main>` read with a script                                                                                                   | build complete; one `h1`, `Changelog`; `h2`s `[Unreleased]`, `[0.2.0] - 2026-11-17`, `[0.1.0] - 2026-11-13`; no `@include` left; the new wording present, the Sensitive data and logout link included; two links to `/tscache/changelog`                                                                                                    |
 | `~/code/tscache-reports/bin/heavy-run.sh "165 pre-fix ci" bun run ci` at `365e0c73`                                                                                         | passed, exit 0: Vitest 197 files and 4057 tests (4048 before, plus the 9 new ones); `docs:check` (`249 anchors in 44 pages resolve`, `12 diagrams in 107 pages parse`); `docs:build`; Playwright 230 passed (the `preview` server SIGTERM lines are its shutdown); every size within its budget; the bench smoke and the e2e bench smoke ok |
+
+### Pre-review 2 and security lane 2 (head `c75d4801`), not the gate
+
+- **Security lane 2 (Claude Opus 5.5, `~/code/tscache-reports/reviews/step-165/security-2.md`):** 0 findings (`Verdict: no findings`). Verified pinned `git-cliff` launcher path, `spawnSync` safety, CRLF and fence regex linearity, `repoReader` boundary enforcement, `knip.jsonc`/`.fallowrc.json` scope, and clean `CHANGELOG.md` content.
+- **Neon advisory re-check:** 0 P0, 0 P1, 0 P2 (`Verdict: merge`; 1 Windows-CRLF P3 in `outsideCode` noted).
+- **Pre-review 2 (Claude Opus 5.5):** 0 P0, 0 P1, 1 P2 (`CHANGELOG.md:94-96` `Changed` entry still said "every SharedWorker"), 2 P3s (list-indented fences and multiline `CODE_SPAN` across `<!--`, deferred), 2 nits (`CHANGELOG.md:124-126` "or what was expected" for `decodeSnapshot`; `docs/reviews/step-165.md:54-59` "Not in `v0.2.0..HEAD`" wording). The P2 and both nits are fixed in this commit, and `bun run docs:check` passed. Step 165 is settled internally and ready for Codex round 1.
