@@ -46,6 +46,8 @@ Scratch runs (Bun 1.4.5), in an empty directory outside the worktree, `PATH` red
 
 The scratch directories stayed empty after every run (no install). The commit `5fcf7a44` passed its own pre-commit and commit-msg hooks, which ran the new Biome and commitlint commands.
 
+Run 2 (Claude), base `68d2f1d9`, head `bef46545`: P0 0, P1 0, P2 0, P3 0. S1.1 and S1.2 are fixed. A new probe put fake `biome`, `knip` and `commitlint` scripts first on `PATH` in an empty directory: plain `bunx --no-install biome` and `bunx --no-install knip` ran the fakes, while the `-p @biomejs/biome` and `-p @commitlint/cli` forms refused (exit 1); in the worktree the local `node_modules` copy wins. `knip` and `vitest` without `-p` can still fall back to `PATH` or a cached copy of their own name, but both names are the real packages, `PATH` is already trusted for `bun`, `git`, `gitleaks` and `lefthook`, and without `node_modules` the pre-push job fails anyway (Knip runs after `bun run build`; Vitest runs beside a failing type check). Not reported as a finding.
+
 ## Verification
 
 - `bunx --no-install biome --version` in the worktree: `Version: 2.6.8`, exit 0.
