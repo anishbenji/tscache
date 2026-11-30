@@ -909,7 +909,8 @@ describe("lefthook.yml pre-commit", () => {
   // the working-tree a.ts to ran.log, then exits with `code`. No real tsc, no
   // gitleaks. When the group is skipped, Lefthook 2.2.2 exits 1 for
   // `--job fixed` too, so the marker, not the status alone, tells a skipped
-  // type check from a failed one.
+  // type check from a failed one. Where a test must also tell whether Biome
+  // ran, `stubBin` puts a recording wrapper first on PATH.
   const LEFTHOOK = join(ROOT, "node_modules", ".bin", "lefthook");
   const BIOME = join(ROOT, "node_modules", ".bin", "biome");
 
@@ -962,13 +963,45 @@ describe("lefthook.yml pre-commit", () => {
     git(["add", name]);
   }
 
-  const ranLog = () => {
+  /** The content of `name` in the throwaway repository, "" when it is missing. */
+  const log = (name: string) => {
     try {
-      return readFileSync(join(dir, "ran.log"), "utf8");
+      return readFileSync(join(dir, name), "utf8");
     } catch {
       return "";
     }
   };
+
+  const ranLog = () => log("ran.log");
+
+  /**
+   * Makes a stub directory for `runPreCommit`'s `path` and returns it. Its
+   * `biome` appends its arguments, one per line, to biome.log, then runs the
+   * repository's Biome: `bunx biome` takes the first `biome` on PATH, as it
+   * takes ROOT/node_modules/.bin's otherwise. Its `gitleaks` appends "ran" to
+   * gitleaks.log and exits 1, so a gitleaks run the test does not expect
+   * fails it, and the real gitleaks never runs.
+   */
+  function stubBin(): string {
+    const stubs = join(dir, "stub-bin");
+    mkdirSync(stubs);
+    const biomeLog = join(dir, "biome.log");
+    writeFileSync(
+      join(stubs, "biome"),
+      `#!/bin/sh\nprintf '%s\\n' "$@" >> '${biomeLog}'\nexec '${BIOME}' "$@"\n`,
+      { mode: 0o755 },
+    );
+    const gitleaksLog = join(dir, "gitleaks.log");
+    writeFileSync(
+      join(stubs, "gitleaks"),
+      `#!/bin/sh\necho ran >> '${gitleaksLog}'\nexit 1\n`,
+      { mode: 0o755 },
+    );
+    return stubs;
+  }
+
+  /** The arguments the stub Biome was run with, one per element; [] when it never ran. */
+  const biomeArgs = () => log("biome.log").split("\n").filter(Boolean);
 
   // Path (a): nothing Biome can check is staged, so Biome is skipped and the
   // group goes on. The deleted file is a JSON module, which an import can name
@@ -1055,12 +1088,17 @@ describe("lefthook.yml pre-commit", () => {
 
   // Path (f): only files Biome does not handle are staged. Biome runs on them
   // and checks nothing (`--files-ignore-unknown=true`,
-  // `--no-errors-on-unmatched`), and the type check still runs.
+  // `--no-errors-on-unmatched`), and the type check still runs. The stub
+  // Biome's log shows that Biome ran on the file rather than being skipped,
+  // which would leave the type check's marker and status the same (Codex
+  // round 5).
   it("type-checks a commit that stages only files Biome does not handle", () => {
     hookRepo(1);
     stage("notes.txt", "notes\n");
-    const result = runFixed();
-    expect(ranLog(), result.stdout + result.stderr).toBe("ran\n");
+    const result = runPreCommit(["--job", "fixed"], [stubBin()]);
+    const output = result.stdout + result.stderr;
+    expect(biomeArgs(), output).toContain("notes.txt");
+    expect(ranLog(), output).toBe("ran\n");
     expect(result.status).not.toBe(0);
   });
 
@@ -1111,18 +1149,24 @@ describe("lefthook.yml pre-commit", () => {
   // tree is its parent's, so there is nothing to check: Lefthook skips every
   // job and the commit is not refused, even with a type check that would fail
   // on the working tree. The whole hook runs here (`--job fixed` exits 1 when
-  // the group is skipped), with a stub gitleaks first on PATH, so the real one
-  // never runs.
+  // the group is skipped), with the stubs first on PATH. a.ts, committed clean
+  // with the seed, then holds an unstaged lint error that Biome refuses, so a
+  // Biome run over tracked
+  // files (`{all_files}`) would refuse the commit as well as log it, and the
+  // stub gitleaks fails if it runs (Codex round 5).
   it("passes an empty commit without running the type check", () => {
     hookRepo(1);
+    stage("a.ts", "export const x = 1;\n");
     commit("seed.txt");
-    const stubs = join(dir, "stub-bin");
-    mkdirSync(stubs);
-    writeFileSync(join(stubs, "gitleaks"), "#!/bin/sh\nexit 0\n", {
-      mode: 0o755,
-    });
-    const result = runPreCommit([], [stubs]);
-    expect(ranLog(), result.stdout + result.stderr).toBe("");
+    writeFileSync(
+      join(dir, "a.ts"),
+      "export function stop() {\n  debugger;\n}\n",
+    );
+    const result = runPreCommit([], [stubBin()]);
+    const output = result.stdout + result.stderr;
+    expect(biomeArgs(), output).toEqual([]);
+    expect(log("gitleaks.log"), output).toBe("");
+    expect(ranLog(), output).toBe("");
     expect(result.status).toBe(0);
   });
 });
