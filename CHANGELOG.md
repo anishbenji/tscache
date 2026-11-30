@@ -35,8 +35,8 @@ may break the API, a patch release never does.
   for fixed and calendar intervals, for a view that needs the range a read
   returns, the bar forming now or the start of the next one.
 - **Deploys start their own worker.** A SharedWorker is now named after its
-  generation: the tscache version, the worker URL the page passes and the
-  fetcher module URL. A deploy that changes any of them starts a new worker,
+  generation: the tscache version and the fetcher module URL. A deploy that
+  changes either, or the worker URL the page passes, starts a new worker,
   where 0.2.0 refused new tabs with `ConfigError` after a fetcher-only deploy,
   or ran them against the old worker's code. Tabs that agree on all three
   still share one worker. A worker URL that redirects counts as the URL the
@@ -49,19 +49,22 @@ may break the API, a patch release never does.
   persisted caches report `persistStopped` with the new reason
   `'superseded'`, and its invalidations and clears still delete what they
   remove from storage.
-- **`clearAll` reaches every worker.** A logout's `clearAll` is relayed to
-  every SharedWorker of 0.3.0 or later on the origin, and each clears its
+- **`clearAll` reaches the other workers.** A logout's `clearAll` is relayed
+  to every SharedWorker of 0.3.0 or later on the origin, and each clears its
   memory and storage, so an older deploy's worker no longer writes the data
-  back. Workers of 0.2.0 and earlier are not reached.
+  back, within the limits in
+  [Sensitive data and logout](https://anishbenji.github.io/tscache/guides/persistence#sensitive-data-and-logout).
+  Workers of 0.2.0 and earlier are not reached.
 - **`ConfigError.code`.** The refusal of a second fetcher module carries
   `code: 'fetcher-conflict'` (type `ConfigErrorCode`), so code can recognise
   it without matching the message.
 
 ### Changed
 
-- **Breaking, types only.** `interval` on `CacheConfig`,
-  `ResolvedCacheConfig` and `FetchRequest` is now `number | CalendarInterval`:
-  arithmetic on it compiles again after `typeof interval === "number"`. The
+- **Breaking, types only.** `CacheConfig.interval` is now
+  `number | CalendarInterval`, and `ResolvedCacheConfig.interval` and
+  `FetchRequest.interval` are `number | ResolvedCalendarInterval`:
+  arithmetic on them compiles again after `typeof interval === "number"`. The
   snapshot and payload types are unions of their format 1 and format 2
   shapes; narrow on `format` before reading `interval`. A fetcher that turns
   `request.interval` into a string still compiles, and sends
@@ -118,10 +121,13 @@ may break the API, a patch release never does.
 ### Security
 
 - `decodeSnapshot` and `hydrate` no longer print the values they refuse in
-  their error messages, so an application that logs the message no longer
-  logs snapshot data. The messages name the refused field and the type it
-  received; several are reworded, so code that matched their text should
-  match the prefixes `invalid snapshot:` and `invalid segment payload:`.
+  their error messages, except a format of 1 or 2. Most messages name only
+  the refused field and the type it received; a few still print, as
+  context, a timestamp or slot index that already passed validation, so an
+  application should log the error's name only. Several messages are
+  reworded: code that matched their text should match the prefix
+  `invalid encoded snapshot:` for `decodeSnapshot`, and `invalid snapshot:`
+  or `invalid segment payload:` for `hydrate`.
 
 ### Documentation
 
