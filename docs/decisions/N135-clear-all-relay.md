@@ -18,4 +18,4 @@ The Resolution's claim that the relay closes the gap for "chains of late workers
 
 ## Amendment, 2026-11-28 (step 152)
 
-The logout fence (N54's amendment of the same date) closes the case of the amendment of 2026-11-26: a persister loads nothing after a `clearAll` call, so a worker that has cleared never holds pre-logout data again, and the relay covers chains of late workers, link by link (architecture §4.10.7; the step 152 contract tests in `persist-deploy-skew.test.ts` and the event-order property). The relay, its message, its two posts and the set of seen ids are unchanged.
+The logout fence (N54's amendment of the same date) closes the case of the amendment of 2026-11-26: a persister loads nothing after a `clearAll` call, so a worker that has cleared never loads pre-logout records from the disk again, and the relay covers chains of late workers, link by link (architecture §4.10.7; the step 152 contract tests in `persist-deploy-skew.test.ts` and the event-order property). The relay, its message, its two posts and the set of seen ids are unchanged.

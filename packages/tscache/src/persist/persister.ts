@@ -200,10 +200,12 @@ export class Persister {
   #closed = false;
 
   /**
-   * `openStore` is called lazily: by the first open(), or by a clearAll()
-   * before any open(), which passes { ifExists: true }. A store it returns is
-   * kept for the persister's life; an `undefined` result (no database yet)
-   * lets a later open() call it again.
+   * `openStore` is called lazily: by the first open(), by a clearAll()
+   * before any open(), which passes { ifExists: true }, or by a flush's
+   * attempt. A store it returns is kept for the persister's life; an
+   * `undefined` result (no database yet) lets a later flush's attempt call
+   * it again without `ifExists`. An open after a clearAll() calls no opener
+   * (§4.10.6, Open).
    */
   constructor(
     engine: Engine,
