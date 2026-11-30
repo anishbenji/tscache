@@ -1,14 +1,15 @@
 # Step 156 — type check in pre-commit
 
-Branch: `chore/156-precommit-typecheck` · Reviewers: Claude Fable 5.2 pre-review 1, Claude Opus 5.5 security lanes 1, 2 and 3, Codex rounds 1, 2, 3 and 4, Neon lane 2 (advisory) (all triaged below) · Rounds: 4 · Status: round 4 triaged
+Branch: `chore/156-precommit-typecheck` · Reviewers: Claude Fable 5.2 pre-review 1, Claude Opus 5.5 security lanes 1 to 5 and pre-review before round 5, Codex rounds 1, 2, 3 and 4, Neon lane 2 and pre-round-5 Neon review (advisory) (all triaged below) · Rounds: 4 · Status: round 4 triaged
 
 ## Scope
 
 User decision, 2026-11-27 (relayed by the director): run `bun run typecheck` in Lefthook's `pre-commit` set, so a commit that fails the type check is refused where it is made instead of at pre-push or in CI.
 
 - `lefthook.yml`: a `typecheck` job in `pre-commit`. It runs after Biome (staged files) in a piped group, so it reads the files after Biome has written its fixes to the working tree (Codex round 1, R1-1; Lefthook stages the fixes only after the whole hook ends, security lane 2); gitleaks runs in parallel beside the group. Knip and every other pre-push check stay at pre-push, and pre-push keeps its own `tsc`: it also guards a push of commits made with hooks skipped. The header comment records the decision and the measured time.
-- `AGENTS.md`, Toolchain hard rules, "Hook staging": pre-commit = Biome (staged) + gitleaks + tsc + commitlint.
-- No other current document lists the hook stages. `docs/workflow.md` (One-time setup, item 4) mentions only how to install the hooks and exercise the pre-push set, `docs/supply-chain.md` says only that gitleaks runs at pre-commit, and `CONTRIBUTING.md` names only the `commit-msg` hook; all three stay true. `docs/history/starter-prompt.md` also lists the stages but is historical text kept as written. Review files are indexed by the `docs/reviews/` directory row of `docs/INDEX.md`, which needs no change.
+- `AGENTS.md` (Toolchain hard rules, "Hook staging"): pre-commit = Biome (staged) + gitleaks + tsc + commitlint; `CLAUDE.md` and `docs/workflow.md`: scope of `bun run ci` as the backstop for skipped hooks (gitleaks and commitlint per commit, tree checks on HEAD).
+- `scripts/check-push-email.test.ts`: runtime tests exercising every path of the pre-commit `fixed` group against the tracked `lefthook.yml` and `biome.json`, with an early guard (`existsSync`) on the local Biome binary.
+- No other current document lists the hook stages. `docs/supply-chain.md` says only that gitleaks runs at pre-commit, and `CONTRIBUTING.md` names only the `commit-msg` hook; both stay true. `docs/history/starter-prompt.md` also lists the stages but is historical text kept as written. Review files are indexed by the `docs/reviews/` directory row of `docs/INDEX.md`, which needs no change.
 
 ## Measured time
 
@@ -181,6 +182,12 @@ Path (g) has no setting in `lefthook.yml` that turns the hiding off, so its cont
 - `bun scripts/test-clocks.ts`: "239 files clean".
 - `bunx biome check --write` on the test file and this file: the test file needed no fixes; this file's tables were re-padded.
 - `~/code/tscache-reports/bin/heavy-run.sh "156 r4 ci" bun run ci` on `e9241c82` plus this review file: exit 0. Vitest 193 files, 3,920 tests (and 2 files, 6 tests in the second run); Playwright 229 tests; bench smoke ok.
+- On `ffc022c0` (after `ce3f0fa7` added the SEC4-1 `existsSync(BIOME)` guard): `bunx --no-install vitest run scripts/check-push-email.test.ts` passed (1 file, 80 tests) and `bun scripts/test-clocks.ts` reported 239 files clean.
+
+## Pre-review before round 5 (Claude Opus 5.5 and Neon), not the gate
+
+- Claude Opus 5.5 pre-review (`ffc022c0`, predicted verdict: merge): 0 P0, 0 P1, 2 review-file P2 (header omitted security lanes 4–5 and Scope omitted the test file and backstop docs; no in-worktree Vitest/test-clocks run recorded after `ce3f0fa7`). Both fixed in this commit.
+- Neon reviewer (`ffc022c0`, advisory, verdict: merge): 0 P0, 0 P1, 0 P2. All nine `fixed`-group paths and the SEC4-1 guard verified.
 
 ## Contract-test changes
 
