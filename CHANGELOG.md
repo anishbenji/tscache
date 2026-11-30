@@ -119,6 +119,10 @@ may break the API, a patch release never does.
   longer makes every later `cache()` call reject until a reload: a
   development build warns, naming the error only, and the cache fetches
   instead.
+- SharedWorkers that have run `clearAll()` no longer reload stored records from
+  IndexedDB for the rest of their lifetime, closing a multi-worker logout race
+  where an older worker's late flush could bring pre-logout data back into a
+  cleared worker.
 
 ### Security
 

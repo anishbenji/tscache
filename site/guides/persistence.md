@@ -45,9 +45,11 @@ resolves, to the listeners attached by then. Check `client.mode` if persistence 
 ## Loading
 
 `cache()` of a persisted cache resolves once its records are loaded and applied, so the first `get`
-through the handle sees them; on a stalled disk it waits at most five seconds. A second tab opening the
-same cache waits for the same load. A range the records do not cover, an evicted one included, reads as
-uncached and is fetched; it never reads as a confirmed gap.
+through the handle sees them; on a stalled disk it waits at most five seconds. After a `clearAll`, every
+SharedWorker that ran it, the caller's and each one it reached, loads nothing more for the rest of its
+life ([Sensitive data and logout](#sensitive-data-and-logout)). A second tab opening the same cache
+waits for the same load. A range the records do not cover, an evicted one included, reads as uncached
+and is fetched; it never reads as a confirmed gap.
 
 With a memory budget ([Memory](/guides/patterns#memory)), a page the worker evicts leaves the disk too:
 the next write-behind flush deletes its record, so the stored records never hold more than memory did,
@@ -123,25 +125,28 @@ every cache and the database:
 
 <<< @/snippets/persistence.ts#logout{ts}
 
-From 0.3.0 it reaches every SharedWorker of 0.3.0 or later in the origin, an older deploy's that other
-tabs still use included: each clears its memory and the disk too, so none of them writes the data back,
-apart from the chain of late workers below. The promise resolves when the calling worker's own clear
-is done and does not wait for the others. A worker of tscache 0.1.0 or 0.2.0 is not reached and writes
-back what it still holds. If a `clearAll` cannot empty the disk within five seconds, every persisted
-cache stops, and that worker persists nothing more until it ends. When the logout comes while the
-worker's persistence module is still loading, as on the worker's first use of persistence or soon after
-a first `cache()`, the call waits for that loading first, so it can take up to ten seconds. When the
-module failed to load, `clearAll` still tries once to empty the database, within five seconds; when that
-fails as well, the records stay. In that case only, a database that opens after the call has answered
-is still emptied then; with the module loaded, a database that opens after the five seconds is not
-emptied.
+From 0.3.0 it reaches every eligible SharedWorker of 0.3.0 or later in the origin, an older deploy's that
+other tabs still use included: each clears its memory and the disk too, so none of them writes the data
+back. The promise resolves when the calling worker's own clear is done and does not wait for the others.
+A worker of tscache 0.1.0 or 0.2.0 is not reached and writes back what it still holds; a worker the
+browser has suspended (for example, one whose only tabs sit in the back-forward cache) is also excluded
+from `BroadcastChannel` delivery while suspended and keeps its memory if kept alive until its next
+`clearAll`. If a `clearAll`
+cannot empty the disk within five seconds, every persisted cache stops, and that worker persists
+nothing more until it ends. When the logout comes while the worker's persistence module is still
+loading, as on the worker's first use of persistence or soon after a first `cache()`, the call waits
+for that loading first, so it can take up to ten seconds. When the module failed to load, `clearAll`
+still tries once to empty the database, within five seconds; when that fails as well, the records
+stay. In that case only, a database that opens after the call has answered is still emptied then; with
+the module loaded, a database that opens after the five seconds is not emptied.
 
-One chain of late workers is not covered yet. With three or more workers of 0.3.0 or later, one of
-them writing late, a worker that has already cleared can open a persisted cache, load the late
-writer's records and write the page back after the late writer's own clear. That worker's next clear
-posts nothing more for the same logout, so a newer worker that loaded the written-back page never
-hears a clear and keeps serving the pre-logout data until the next `clearAll`. Step 152 closes this
-with a logout fence: 0.3.0 is not released before steps 150 and 152 merge.
+After a `clearAll`, every SharedWorker that ran it, the caller's and each one it reached, loads nothing
+more from the database for the rest of its life: a persisted cache it first opens afterwards starts
+empty (the open rule is in §4.10.6 of the
+[architecture](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4106-the-persister-open-the-writer-write-behind-and-flush-n46-n49-n50-n54-n58-n59-n61),
+under Open; see [Coverage and reads](/concepts/coverage) for when a read fetches). So no worker that has
+cleared can serve back pre-logout records that a slower worker wrote late. A worker started later loads
+as usual.
 
 A client hosted in a dedicated worker or in-process persists nothing, but its `clearAll` empties the
 database too, so a logout from any page removes what a SharedWorker session stored, within the limits
