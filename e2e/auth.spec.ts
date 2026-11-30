@@ -318,3 +318,29 @@ test("without storage the refresh token is never spent", async ({
     stored: { access: "at-0", refresh: "rt-0" },
   });
 });
+
+test("a refused lock request ends the session and refreshes nothing", async ({
+  context,
+}) => {
+  const page = await open(context);
+  expect(await refreshScenario(page, "lockRefused")).toEqual({
+    refreshed: [],
+    updates: [],
+    lost: ["a"],
+    stored: { access: "at-0", refresh: "rt-0" },
+    reported: [],
+  });
+});
+
+test("a rejected updateAuth is reported and keeps the session", async ({
+  context,
+}) => {
+  const page = await open(context);
+  expect(await refreshScenario(page, "updateRejected")).toEqual({
+    refreshed: ["rt-0"],
+    updates: ["a:at-x1"],
+    lost: [],
+    stored: { access: "at-x1", refresh: "rt-x1" },
+    reported: ["update refused"],
+  });
+});

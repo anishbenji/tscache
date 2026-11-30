@@ -29,6 +29,9 @@
 // localhost). Without them it refreshes nothing and ends the session through
 // onSessionLost: tabs refreshing unlocked would present one refresh token
 // several times.
+//
+// The browser can also refuse the lock request itself (an opaque origin, or
+// a document no longer fully active); it then ends the session the same way.
 
 /**
  * A logout waits for a refresh in progress, since it takes the same lock, so
@@ -70,8 +73,10 @@ export function refreshOnAuthInvalid(
       onSessionLost(new Error("refreshing needs Web Locks (a secure context)"));
       return;
     }
+    let started = false;
     void navigator.locks
       .request(lockName, async () => {
+        started = true;
         let tokens;
         try {
           tokens = await load();
@@ -91,6 +96,12 @@ export function refreshOnAuthInvalid(
         // Tabs sharing a SharedWorker would recover from one tab's update,
         // but tabs on their own workers (after a fallback) each need theirs.
         await client.updateAuth(toContext(tokens.access));
+      })
+      .catch((error) => {
+        // A lock refused before the refresh began loses the session; a
+        // rejected updateAuth is reported.
+        if (started) reportError(error);
+        else onSessionLost(error);
       })
       .catch(reportError);
   });

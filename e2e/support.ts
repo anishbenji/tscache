@@ -135,6 +135,8 @@ export interface RefreshLog {
   lost: string[];
   /** The shared tokens at the end, where the scenario reports them. */
   stored?: Tokens;
+  /** Messages of the errors passed to reportError, where the scenario reports them. */
+  reported?: (string | undefined)[];
 }
 
 /** pages/refresh-harness.js */
