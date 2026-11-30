@@ -98,11 +98,14 @@ export interface TscacheClient {
    * other SharedWorkers of the origin of 0.3.0 or later (N135), which clear
    * their caches and the disk too; a 0.1.0 or 0.2.0 worker is not reached,
    * and the promise does not wait for them. Their tabs hear `cacheCleared`,
-   * possibly more than once. The logout's limits, one chain of late workers
-   * until step 152 among them, are in the persistence guide, "Sensitive data
-   * and logout" (site/guides/persistence.md). While credentials are invalid
-   * it also ends that auth episode, and the context in place stays, so a
-   * logout replaces the context with `updateAuth` first (the same section).
+   * possibly more than once. Afterwards every SharedWorker that ran the
+   * clear, the caller's and each one the relay reached, loads no stored
+   * records for the rest of its life, so a persisted cache it first opens
+   * afterwards starts empty. The logout's limits are in the persistence guide,
+   * "Sensitive data and logout" (site/guides/persistence.md). While
+   * credentials are invalid it also ends that auth episode, and the context
+   * in place stays, so a logout replaces the context with `updateAuth` first
+   * (the same section).
    */
   clearAll(): Promise<void>;
   /** Delivers new auth material to the fetcher (step ⑪). */

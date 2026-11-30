@@ -5,7 +5,7 @@ import * as lazy from "../src/persist/lazy";
 import type { Persister } from "../src/persist/persister";
 import type { PersistStore } from "../src/persist/store";
 import type { ClientEvents } from "../src/types";
-import { writes } from "./persist-harness";
+import { fakeTime, finish, tick, writes } from "./persist-harness";
 import { deferred, MemoryStore } from "./persist-memory-store";
 import {
   all,
@@ -913,4 +913,81 @@ describe("a chunk loader failing with a value without a string form (Codex gate 
       expect(h.store.records("never")).toEqual({ cache: undefined, pages: [] });
     },
   );
+});
+
+describe("the logout fence through the lazy chunk (§4.10.8, step 152)", () => {
+  fakeTime();
+
+  it("a clear queued before an open makes the open start cold while the clear is pending", async () => {
+    const h = hosted();
+    h.store.seed("persist", fixture({}, [7]));
+    const gate = h.store.gate("clearAll");
+    const clearing = h.persistence.clearAll();
+    h.engine.cache(config());
+    const opening = h.persistence.open("persist");
+    h.release();
+    await finish(opening);
+    await gate.entered;
+    gate.release();
+    await clearing;
+
+    expect(h.store.log.filter((c) => c.kind === "read")).toEqual([]);
+    expect(h.engine.get("persist", all).timestamps).toHaveLength(0);
+    expect(h.store.records("persist")).toEqual({ cache: undefined, pages: [] });
+  });
+
+  it.each([
+    { source: "local", clearId: undefined },
+    { source: "channel", clearId: "X" },
+  ])(
+    "an open after a $source clear has settled still starts cold",
+    async ({ clearId }) => {
+      const h = hosted();
+      h.store.seed("persist", fixture({}, [7]));
+      const clearing = h.persistence.clearAll(undefined, clearId);
+      h.release();
+      await tick();
+      await clearing;
+
+      h.store.seed("persist", fixture({}, [8]));
+      h.engine.cache(config());
+      await h.persistence.open("persist");
+
+      expect(h.store.log.filter((c) => c.kind === "read")).toEqual([]);
+      expect(h.engine.get("persist", all).timestamps).toHaveLength(0);
+    },
+  );
+
+  it("a clear queued after an open abandons the load before it can restore any points", async () => {
+    const store = new MemoryStore();
+    store.seed("persist", fixture({}, [7]));
+    const engine = new Engine();
+    const chunk = deferred<typeof lazy>();
+    const openStore = vi.fn(async (_options?: { ifExists?: boolean }) => store);
+    const persistence = new HostedPersistence(
+      engine,
+      () => chunk.promise,
+      openStore,
+    );
+    engine.cache(config());
+    const opening = persistence.open("persist");
+    const clearing = persistence.clearAll();
+    chunk.resolve(lazy);
+    await finish(opening);
+    await clearing;
+
+    // The load requested the store before the clear, but never read it.
+    expect(openStore).toHaveBeenCalledTimes(1);
+    expect(openStore.mock.calls[0]?.[0]).toBeUndefined();
+    expect(store.log.map((c) => c.kind)).toEqual(["clearAll"]);
+    expect(engine.get("persist", all).timestamps).toHaveLength(0);
+
+    engine.put("persist", batch([1], [42]));
+    persistence.flush();
+    await tick();
+    expect(writes(store)).toHaveLength(1);
+    // The clear already deleted the old records and absorbed the rewrite.
+    expect(writes(store)[0]?.plan.deletePages).toEqual([{ start: 0, end: 0 }]);
+    expectRecords(store.records("persist"), engine);
+  });
 });

@@ -126,7 +126,9 @@ export interface CacheConfig {
   warnOnOverlapDiff?: boolean;
   /**
    * Keep this cache in IndexedDB across sessions, so a reload or a new tab
-   * starts from what earlier sessions fetched (docs/architecture.md §4.10).
+   * starts from what earlier sessions fetched (docs/architecture.md §4.10);
+   * a SharedWorker that has run a `clearAll` loads nothing more (§4.10.5
+   * rule 3).
    * Default false. Structural (N20): every tab must pass the same value.
    *
    * Acts only when the client's mode is 'shared' and the browser has
