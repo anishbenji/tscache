@@ -32,7 +32,7 @@ export interface Hosting {
 /** The worker-like globals, looked up at call time so tests can stub them. */
 interface WorkerGlobals {
   SharedWorker?: new (
-    url: string | URL,
+    url: string | object,
     options?: { type?: "module"; extendedLifetime?: boolean; name?: string },
   ) => { port: MessagePortLike } & ErrorSource;
   Worker?: new (
@@ -120,16 +120,21 @@ function withFetcher(fetcher: FetcherConfig | undefined): {
  * (security lane 1 of step 158); the anchor is made in the XHTML namespace,
  * so it is one in an SVG or other XML document too (round 1). Without a
  * document, `new URL` against `location.href`. Undefined when the URL does
- * not parse, a relative one without a base included, when a Trusted Types
- * default policy exists, since it may rewrite the URL the constructor uses
- * (round 1), and when an https page resolves an http URL, since a browser
- * that upgrades insecure requests opens the worker on the https URL
- * (round 2): the worker then announces the URL it was served from.
+ * not parse, a relative one without a base included, when `url` is a
+ * TrustedScriptURL, which the constructor reads without converting it, so
+ * a conversion here may differ (round 3), when a Trusted Types default
+ * policy exists, since it may rewrite the URL the constructor uses
+ * (round 1), and when a page whose origin is https (a frame that inherits
+ * it counts, round 3) resolves an http URL, since a browser that upgrades
+ * insecure requests opens the worker on the https URL (round 2): the worker
+ * then announces the URL it was served from.
  */
-function constructorUrl(url: string | URL): string | undefined {
+function constructorUrl(url: string | object): string | undefined {
+  if (typeof url !== "string") return undefined;
   const page = globalThis as {
     document?: { baseURI?: unknown; createElementNS?: unknown };
     location?: { href?: unknown; protocol?: unknown };
+    origin?: unknown;
     trustedTypes?: { defaultPolicy?: unknown };
   };
   if (page.trustedTypes?.defaultPolicy) return undefined;
@@ -143,21 +148,23 @@ function constructorUrl(url: string | URL): string | undefined {
           tag: "a",
         ) => { href: string }
       ).call(document, "http://www.w3.org/1999/xhtml", "a");
-      anchor.href = String(url);
+      anchor.href = url;
       // An anchor whose URL does not parse returns the string unchanged.
       href = anchor.href;
       new URL(href);
     } else {
       const base = document?.baseURI ?? page.location?.href;
-      href = new URL(String(url), typeof base === "string" ? base : undefined)
-        .href;
+      href = new URL(url, typeof base === "string" ? base : undefined).href;
     }
   } catch {
     return undefined;
   }
-  const upgraded =
-    page.location?.protocol === "https:" && href.startsWith("http:");
-  return upgraded ? undefined : href;
+  // An about:blank, srcdoc or blob: frame has its own protocol but its
+  // creator's origin, and with it the creator's upgrade of insecure requests.
+  const secure =
+    page.location?.protocol === "https:" ||
+    (typeof page.origin === "string" && page.origin.startsWith("https:"));
+  return secure && href.startsWith("http:") ? undefined : href;
 }
 
 /**
@@ -173,22 +180,45 @@ function generationKey(fetcher: FetcherConfig | undefined): string {
 
 /**
  * A SharedWorker on `url` under `name`, the running one when a page already
- * created it with both; HostingError when none can be created.
+ * created it with both, and the value it was constructed with; HostingError
+ * when none can be created.
+ *
+ * `url` is converted here once, as the constructor would convert it, and
+ * the result is the only form of it used after (round 3 of step 158): a
+ * string and a genuine TrustedScriptURL as given, anything else through
+ * `String()`, so `toString()` decides, as it does for the constructor, and
+ * a URL from another realm is converted the same way. A conversion that
+ * throws fails this hosting like a constructor that throws.
  */
 function createSharedWorker(
   url: string | URL,
   name: string,
-): InstanceType<NonNullable<WorkerGlobals["SharedWorker"]>> {
+): {
+  worker: InstanceType<NonNullable<WorkerGlobals["SharedWorker"]>>;
+  opened: string | object;
+} {
   const Ctor = globals().SharedWorker;
   if (typeof Ctor !== "function") {
     throw new HostingError("SharedWorker is not available");
   }
   try {
+    const trustedTypes = (
+      globalThis as { trustedTypes?: { isScriptURL?: (v: unknown) => boolean } }
+    ).trustedTypes;
+    const opened: string | object =
+      typeof url === "string" || trustedTypes?.isScriptURL?.(url)
+        ? url
+        : String(url);
     // extendedLifetime keeps the worker about 30 s after its last tab, so the
     // final flush can land (§4.10.8, N50); a browser without the option
     // ignores it. Every tab of a generation passes the same options and the
     // same name, so they reach one worker.
-    return new Ctor(url, { type: "module", extendedLifetime: true, name });
+    const worker = new Ctor(opened, {
+      type: "module",
+      extendedLifetime: true,
+      name,
+    });
+    return { worker, opened };
   } catch (error) {
     throw new HostingError(
       `SharedWorker could not be created: ${String(error)}`,
@@ -201,12 +231,10 @@ export async function openShared(
   fetcher: FetcherConfig | undefined,
   timeoutMs: number,
 ): Promise<Hosting> {
-  // One conversion of a URL object for both uses (round 2 of step 158): the
-  // constructor and the identity name the same URL. Any other value reaches
-  // the constructor as given, so a TrustedScriptURL stays an object.
-  const href = url instanceof URL ? url.href : url;
-  const worker = createSharedWorker(href, generationKey(fetcher));
-  const script = constructorUrl(href);
+  // The constructor and the identity use one conversion of `url` (round 3 of
+  // step 158), so the worker opened and the URL announced cannot differ.
+  const { worker, opened } = createSharedWorker(url, generationKey(fetcher));
+  const script = constructorUrl(opened);
   // The worker can die with the tab hosting it and nothing else would tell
   // this one (N32): queue on its lifetime lock, granted only once it is gone.
   // The watch starts at hello, because the time to init-ok (the fetcher

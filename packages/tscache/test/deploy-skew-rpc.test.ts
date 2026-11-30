@@ -1447,24 +1447,34 @@ describe("40: the page resolves the constructor URL", () => {
   // insecure requests opens an http worker URL on an https page as https, so
   // the page cannot know the constructor URL; the worker announces the URL
   // it was served from.
+  // Implementer test (round 3 of step 158, R3-2): an about:blank or srcdoc
+  // frame inherits its parent's https origin (and, in WebKit, its upgrade of
+  // insecure requests) while its own protocol is about:, so the page counts
+  // as secure by its effective origin too.
   it.each([
     [
       "40k: omits script when an https page resolves an http worker URL",
-      "https:",
+      { href: "https://app.example/app/page", protocol: "https:" },
+      undefined,
       undefined,
     ],
     [
       "40m: keeps script when an http page resolves an http worker URL",
-      "http:",
+      { href: "http://app.example/app/page", protocol: "http:" },
+      undefined,
       "http://app.example/w.js",
     ],
-  ] as const)("%s", async (_title, protocol, script) => {
-    vi.stubGlobal("location", {
-      href: `${protocol}//app.example/app/page`,
-      protocol,
-    });
+    [
+      "40q: omits script when a frame of an https origin resolves an http worker URL",
+      { href: "about:blank", protocol: "about:" },
+      "https://app.example",
+      undefined,
+    ],
+  ] as const)("%s", async (_title, location, origin, script) => {
+    vi.stubGlobal("location", location);
+    if (origin !== undefined) vi.stubGlobal("origin", origin);
     vi.stubGlobal("document", {
-      baseURI: `${protocol}//app.example/app/page`,
+      baseURI: location.href,
       createElementNS: () => ({
         get href() {
           return "http://app.example/w.js";
@@ -1510,6 +1520,103 @@ describe("40: the page resolves the constructor URL", () => {
     expect(inits).toEqual([
       { t: "init", protocol: PROTOCOL_VERSION, script: urls[0] },
     ]);
+  });
+
+  // Implementer tests (round 3 of step 158, R3-1): the page converts
+  // workerUrl once, as the constructor would (String(), so toString()
+  // decides, and an object from another realm is converted the same way),
+  // inside the try that turns a constructor failure into a HostingError.
+  it("40n: opens and announces the toString() of a URL subclass, not its href", async () => {
+    class SplitUrl extends URL {
+      override get href(): string {
+        return "https://app.example/fallback.js";
+      }
+      override toString(): string {
+        return "https://app.example/chosen.js";
+      }
+    }
+    vi.stubGlobal("document", { baseURI: "https://app.example/app/page" });
+    const inits: Init[] = [];
+    const urls: string[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits, urls);
+    const workerUrl = new SplitUrl("https://app.example/worker.js");
+    expect((await make({ workerUrl })).mode).toBe("shared");
+    expect(urls).toEqual(["https://app.example/chosen.js"]);
+    expect(inits).toEqual([
+      {
+        t: "init",
+        protocol: PROTOCOL_VERSION,
+        script: "https://app.example/chosen.js",
+      },
+    ]);
+  });
+
+  it("40o: converts an object that is not a URL here once for the constructor and the script", async () => {
+    // A URL from another realm fails `instanceof URL` in this one.
+    let conversions = 0;
+    const foreign = {
+      toString(): string {
+        conversions += 1;
+        return `https://app.example/worker-v${conversions}.js`;
+      },
+    };
+    vi.stubGlobal("document", { baseURI: "https://app.example/app/page" });
+    const inits: Init[] = [];
+    const urls: string[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits, urls);
+    expect((await make({ workerUrl: foreign as unknown as URL })).mode).toBe(
+      "shared",
+    );
+    expect(urls).toHaveLength(1);
+    expect(inits).toEqual([
+      { t: "init", protocol: PROTOCOL_VERSION, script: urls[0] },
+    ]);
+  });
+
+  it("40p: falls back to another mode when workerUrl cannot be converted", async () => {
+    class BrokenUrl extends URL {
+      override get href(): string {
+        throw new Error("no href");
+      }
+      override toString(): string {
+        throw new Error("no string");
+      }
+    }
+    vi.stubGlobal("document", { baseURI: "https://app.example/app/page" });
+    vi.stubGlobal("Worker", undefined);
+    const urls: string[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), [], urls);
+    const workerUrl = new BrokenUrl("https://app.example/worker.js");
+    expect((await make({ workerUrl })).mode).toBe("in-process");
+    expect(urls).toEqual([]);
+  });
+
+  // Implementer test (round 3 of step 158): the constructor reads a
+  // TrustedScriptURL's value without converting it, so the page cannot
+  // convert it to the same string; the object reaches the constructor as
+  // given and no script is sent.
+  it("40r: passes a TrustedScriptURL as given and omits script", async () => {
+    let conversions = 0;
+    const trusted = {
+      toString(): string {
+        conversions += 1;
+        return "https://app.example/w.js";
+      },
+    };
+    vi.stubGlobal("document", { baseURI: "https://app.example/app/page" });
+    vi.stubGlobal("trustedTypes", {
+      isScriptURL: (value: unknown) => value === trusted,
+    });
+    const inits: Init[] = [];
+    const urls: string[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits, urls);
+    expect((await make({ workerUrl: trusted as unknown as URL })).mode).toBe(
+      "shared",
+    );
+    // The one conversion is the stub constructor's own.
+    expect(conversions).toBe(1);
+    expect(urls).toEqual(["https://app.example/w.js"]);
+    expect(inits).toEqual([{ t: "init", protocol: PROTOCOL_VERSION }]);
   });
 
   it("40d: omits script in the dedicated worker handshake", async () => {
