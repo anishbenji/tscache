@@ -386,6 +386,7 @@ No Codex round 4 was run (director, to save the weekly Codex budget; no P0 or P1
 
 - `bunx vitest run packages/tscache/test/deploy-skew-rpc.test.ts -t "^40"` against the round 2 `hosting.ts` with the new tests: 40n, 40o, 40p, 40q and 40r failed (5 failures; 40p with the raw `Error: no href`); after the fix, the file's 69 tests pass. With `hosting.test.ts` and `hosting-handshake.test.ts`: 85 tests pass.
 - `bun scripts/test-clocks.ts`: exit 0. `./node_modules/.bin/tsc --noEmit -p packages/tscache`: exit 0.
+- `~/code/tscache-reports/bin/heavy-run.sh "158 r3 fix ci" bun run ci` at `15a1abef`: exit 0. Vitest 193 files, 3958 tests; Playwright 230 passed; size, bench smoke and e2e bench smoke ok.
 - Sizes (brotli, `bun run size` after `bun run build`): `worker` 21.46 kB against its 22.13 kB budget (unchanged), `index` 6.54 kB against 6.81 kB (6.48 kB before), `index (lazy)` 18.66 kB against 19.05 kB; every other entry within budget. No budget changed.
 
 Not verified: WebKit or Safari with `upgrade-insecure-requests` in an `about:blank` frame (not installed; 40q stubs `location` and `origin`); a real `TrustedScriptURL` or a `URL` from another realm in a browser (40o and 40r use plain objects).
