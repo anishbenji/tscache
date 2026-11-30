@@ -1,5 +1,13 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type CliffResult, release, run, versionOf } from "./changelog";
+import {
+  type CliffResult,
+  cliffCommand,
+  release,
+  run,
+  versionOf,
+} from "./changelog";
 
 const HEADER = `# Changelog
 
@@ -90,6 +98,44 @@ describe("release", () => {
     );
   });
 
+  it("ends a fence only at a line holding nothing but the fence", () => {
+    // A backtick line with an info string opens a fence but never closes one.
+    const entries =
+      "- A fence:\n\n  ```md\n  ```ts\n## [0.3.0] - 2026-12-05\n  ```\n\n- After.";
+    const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n\n${OLDER}`,
+    );
+  });
+
+  it("does not take a code span at the start of a line for a fence", () => {
+    // ```code``` is an inline code span, so the 0.2.0 heading below it is a section.
+    const before = `${HEADER}\n## [Unreleased]\n\n\`\`\`code\`\`\` in an entry.\n\n${OLDER}`;
+    expect(() => release(before, "## [0.2.0] - 2026-12-05", "0.2.0")).toThrow(
+      "already has a section for 0.2.0",
+    );
+  });
+
+  it("keeps a CRLF file's line endings", () => {
+    const crlf = (text: string) => text.replaceAll("\n", "\r\n");
+    const before = crlf(`${HEADER}\n${UNRELEASED}\n${OLDER}`);
+    const after = release(before, HEADING, "0.3.0");
+    expect(after).toBe(
+      crlf(release(before.replaceAll("\r\n", "\n"), HEADING, "0.3.0")),
+    );
+    expect(after.replaceAll("\r\n", "")).not.toContain("\n");
+  });
+
+  it("refuses a version a CRLF file already has", () => {
+    const before = `${HEADER}\n${UNRELEASED}\n${OLDER}`.replaceAll(
+      "\n",
+      "\r\n",
+    );
+    expect(() => release(before, "## [0.2.0] - 2026-12-05", "0.2.0")).toThrow(
+      "already has a section for 0.2.0",
+    );
+  });
+
   it("refuses a file with no unreleased section", () => {
     expect(() => release(`${HEADER}\n${OLDER}`, HEADING, "0.3.0")).toThrow(
       "no ## [Unreleased] section",
@@ -123,7 +169,8 @@ describe("release", () => {
 
   it("refuses a heading for another version or of another shape", () => {
     const before = `${HEADER}\n${UNRELEASED}\n${OLDER}`;
-    // git-cliff prints the last release when no commit follows its tag.
+    // git-cliff printed an older release's heading as well in a scratch repository whose
+    // tags were dated out of order.
     expect(() => release(before, "## [0.2.0] - 2026-11-17", "0.3.0")).toThrow(
       'git-cliff printed "## [0.2.0] - 2026-11-17"',
     );
@@ -132,6 +179,24 @@ describe("release", () => {
     expect(() =>
       release(before, `${HEADING}\n\n### Features`, "0.3.0"),
     ).toThrow("not a");
+  });
+});
+
+describe("cliffCommand", () => {
+  it("runs the workspace's own git-cliff with this runtime, not one on PATH", () => {
+    const [command, args] = cliffCommand();
+    expect(command).toBe(process.execPath);
+    expect(args).toHaveLength(1);
+    expect(args[0]).toBe(
+      join(process.cwd(), "node_modules", "git-cliff", "lib", "cli", "cli.js"),
+    );
+    expect(existsSync(args[0] ?? "")).toBe(true);
+  });
+
+  it("says how to install git-cliff when the workspace lacks it", () => {
+    expect(() => cliffCommand("/nonexistent-tscache-root/")).toThrow(
+      /^git-cliff is not installed in this workspace \(no \/nonexistent-tscache-root\/.*cli\.js\): run bun install --frozen-lockfile$/,
+    );
   });
 });
 

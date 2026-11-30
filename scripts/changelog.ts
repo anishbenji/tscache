@@ -13,7 +13,8 @@
 //   bun run changelog --tag vX.Y.Z
 
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -21,7 +22,10 @@ const FILE = `${ROOT}CHANGELOG.md`;
 
 const UNRELEASED = /^## \[unreleased\]\s*$/i;
 const RELEASE = /^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$/;
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+// CommonMark fences: a backtick fence's info string holds no backtick (so ```code``` is a code
+// span, not a fence), and a closing fence carries nothing but spaces after its marker.
+const OPEN_FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/;
+const CLOSE_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
 /** The version a `--tag vX.Y.Z` argument names, as `X.Y.Z`; throws on anything else. */
 export function versionOf(args: readonly string[]): string {
@@ -45,8 +49,8 @@ function sectionStarts(lines: readonly string[]): number[] {
   const starts: number[] = [];
   let fence: string | undefined;
   lines.forEach((line, i) => {
-    const marker = FENCE.exec(line)?.[1];
     if (fence !== undefined) {
+      const marker = CLOSE_FENCE.exec(line)?.[1];
       if (
         marker !== undefined &&
         marker[0] === fence[0] &&
@@ -54,8 +58,11 @@ function sectionStarts(lines: readonly string[]): number[] {
       ) {
         fence = undefined;
       }
-    } else if (marker !== undefined) {
-      fence = marker;
+      return;
+    }
+    const open = OPEN_FENCE.exec(line);
+    if (open !== null) {
+      fence = open[1] ?? open[2];
     } else if (line.startsWith("## ")) {
       starts.push(i);
     }
@@ -67,7 +74,8 @@ function sectionStarts(lines: readonly string[]): number[] {
  * Moves the entries under `## [Unreleased]` below `heading`, the release's `## [X.Y.Z] - date`
  * line, and puts an empty `## [Unreleased]` above it. Throws, changing nothing, unless the file's
  * first section is its only `## [Unreleased]` and holds an entry, and `heading` names `version`,
- * which the file does not name yet.
+ * which the file does not name yet. A file with CRLF line endings is returned with CRLF on every
+ * line, the added ones included.
  */
 export function release(
   changelog: string,
@@ -80,7 +88,8 @@ export function release(
       `git-cliff printed ${JSON.stringify(heading)}, not a "## [${version}] - YYYY-MM-DD" heading`,
     );
   }
-  const lines = changelog.split("\n");
+  const eol = changelog.includes("\r\n") ? "\r\n" : "\n";
+  const lines = changelog.replaceAll("\r\n", "\n").split("\n");
   const starts = sectionStarts(lines);
   const unreleased = starts.filter((i) => UNRELEASED.test(lines[i] ?? ""));
   const at = unreleased[0];
@@ -108,7 +117,8 @@ export function release(
   const before = lines.slice(0, at).join("\n");
   const rest = lines.slice(next).join("\n");
   const head = `${before}\n## [Unreleased]\n\n${heading}\n\n${entries}\n`;
-  return rest === "" ? head : `${head}\n${rest}`;
+  const text = rest === "" ? head : `${head}\n${rest}`;
+  return eol === "\n" ? text : text.replaceAll("\n", eol);
 }
 
 /** What a run of git-cliff printed, and its exit status. */
@@ -125,8 +135,32 @@ export interface ReleaseIo {
   write: (text: string) => void;
 }
 
+/**
+ * The command that runs the workspace's own git-cliff, the version `bun.lock` pins: the
+ * package's launcher script, run by this runtime. Neither a git-cliff on `PATH` nor the
+ * launcher's `#!/usr/bin/env node` line is used, so a direct `bun scripts/changelog.ts` works
+ * as `bun run changelog` does. Throws when the workspace has no git-cliff installed.
+ */
+export function cliffCommand(root: string = ROOT): [string, string[]] {
+  const launcher = join(
+    root,
+    "node_modules",
+    "git-cliff",
+    "lib",
+    "cli",
+    "cli.js",
+  );
+  if (!existsSync(launcher)) {
+    throw new Error(
+      `git-cliff is not installed in this workspace (no ${launcher}): run bun install --frozen-lockfile`,
+    );
+  }
+  return [process.execPath, [launcher]];
+}
+
 function cliff(tag: string): CliffResult {
-  const out = spawnSync("git-cliff", ["--unreleased", "--tag", tag], {
+  const [command, args] = cliffCommand();
+  const out = spawnSync(command, [...args, "--unreleased", "--tag", tag], {
     cwd: ROOT,
     encoding: "utf8",
   });
