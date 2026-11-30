@@ -1,0 +1,200 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type CliffResult, release, run, versionOf } from "./changelog";
+
+const HEADER = `# Changelog
+
+All notable changes.
+`;
+
+const OLDER = `## [0.2.0] - 2026-11-17
+
+Change events.
+
+### 🚀 Features
+
+- _(engine)_ Report each mutating call's reader change
+
+## [0.1.0] - 2026-11-13
+
+The first release.
+`;
+
+const UNRELEASED = `## [Unreleased]
+
+### Added
+
+- A new option.
+
+### Fixed
+
+- A fix.
+`;
+
+const HEADING = "## [0.3.0] - 2026-12-05";
+
+describe("versionOf", () => {
+  it("reads a plain vX.Y.Z tag in either form", () => {
+    expect(versionOf(["--tag", "v0.3.0"])).toBe("0.3.0");
+    expect(versionOf(["--tag=v10.20.30"])).toBe("10.20.30");
+  });
+
+  it("refuses a missing, unprefixed or prerelease tag, and extra arguments", () => {
+    for (const args of [
+      [],
+      ["--tag"],
+      ["--tag", "0.3.0"],
+      ["--tag", "v0.3.0-rc.1"],
+      ["--tag", "v0.3"],
+      ["v0.3.0"],
+      ["--tag", "v0.3.0", "--prepend"],
+    ]) {
+      expect(() => versionOf(args)).toThrow(/usage: bun run changelog/);
+    }
+  });
+});
+
+describe("release", () => {
+  it("moves the unreleased entries under the release and keeps an empty unreleased above", () => {
+    const before = `${HEADER}\n${UNRELEASED}\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n### Added\n\n- A new option.\n\n### Fixed\n\n- A fix.\n\n${OLDER}`,
+    );
+  });
+
+  it("keeps every older line byte for byte", () => {
+    const before = `${HEADER}\n${UNRELEASED}\n${OLDER}`;
+    const after = release(before, HEADING, "0.3.0");
+    expect(after.endsWith(`\n${OLDER}`)).toBe(true);
+    expect(after.startsWith(`${HEADER}\n`)).toBe(true);
+  });
+
+  it("releases a file whose only section is unreleased", () => {
+    expect(release(`${HEADER}\n${UNRELEASED}`, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n### Added\n\n- A new option.\n\n### Fixed\n\n- A fix.\n`,
+    );
+  });
+
+  it("writes the heading as [Unreleased] whatever its case was", () => {
+    const before = `${HEADER}\n## [unreleased]\n\n- An entry.\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n- An entry.\n\n${OLDER}`,
+    );
+  });
+
+  it("does not take a heading inside fenced code for a section", () => {
+    const entries =
+      "- Headings in a fence:\n\n  ```md\n## [0.3.0] - 2026-12-05\n  ```\n\n~~~~\n## [Unreleased]\n~~~\n~~~~";
+    const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n\n${OLDER}`,
+    );
+  });
+
+  it("refuses a file with no unreleased section", () => {
+    expect(() => release(`${HEADER}\n${OLDER}`, HEADING, "0.3.0")).toThrow(
+      "no ## [Unreleased] section",
+    );
+  });
+
+  it("refuses an unreleased section below a release, or two of them", () => {
+    expect(() =>
+      release(`${HEADER}\n${OLDER}\n${UNRELEASED}`, HEADING, "0.3.0"),
+    ).toThrow("one ## [Unreleased] section, above every release");
+    expect(() =>
+      release(`${HEADER}\n${UNRELEASED}\n${UNRELEASED}`, HEADING, "0.3.0"),
+    ).toThrow("one ## [Unreleased] section, above every release");
+  });
+
+  it("refuses an unreleased section with no entry", () => {
+    expect(() =>
+      release(`${HEADER}\n## [Unreleased]\n\n\n${OLDER}`, HEADING, "0.3.0"),
+    ).toThrow("nothing under ## [Unreleased] to release");
+  });
+
+  it("refuses a version the file already has", () => {
+    expect(() =>
+      release(
+        `${HEADER}\n${UNRELEASED}\n${OLDER}`,
+        "## [0.2.0] - 2026-12-05",
+        "0.2.0",
+      ),
+    ).toThrow("already has a section for 0.2.0");
+  });
+
+  it("refuses a heading for another version or of another shape", () => {
+    const before = `${HEADER}\n${UNRELEASED}\n${OLDER}`;
+    // git-cliff prints the last release when no commit follows its tag.
+    expect(() => release(before, "## [0.2.0] - 2026-11-17", "0.3.0")).toThrow(
+      'git-cliff printed "## [0.2.0] - 2026-11-17"',
+    );
+    expect(() => release(before, "## [Unreleased]", "0.3.0")).toThrow("not a");
+    expect(() => release(before, "", "0.3.0")).toThrow("not a");
+    expect(() =>
+      release(before, `${HEADING}\n\n### Features`, "0.3.0"),
+    ).toThrow("not a");
+  });
+});
+
+describe("run", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function io(cliff: CliffResult, text = `${HEADER}\n${UNRELEASED}\n${OLDER}`) {
+    const written: string[] = [];
+    const tags: string[] = [];
+    return {
+      written,
+      tags,
+      io: {
+        cliff: (tag: string) => {
+          tags.push(tag);
+          return cliff;
+        },
+        read: () => text,
+        write: (t: string) => {
+          written.push(t);
+        },
+      },
+    };
+  }
+
+  it("asks git-cliff for the tag's heading and writes the release", () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const t = io({ status: 0, stdout: `${HEADING}\n`, stderr: "" });
+    expect(run(["--tag", "v0.3.0"], t.io)).toBe(0);
+    expect(t.tags).toEqual(["v0.3.0"]);
+    expect(t.written).toEqual([
+      release(`${HEADER}\n${UNRELEASED}\n${OLDER}`, HEADING, "0.3.0"),
+    ]);
+  });
+
+  it("writes nothing and fails when git-cliff fails", () => {
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const t = io({ status: 1, stdout: "", stderr: "no tag\n" });
+    expect(run(["--tag", "v0.3.0"], t.io)).toBe(1);
+    expect(t.written).toEqual([]);
+    expect(error).toHaveBeenCalledWith("changelog: git-cliff failed: no tag");
+  });
+
+  it("writes nothing and fails on a bad tag or a file it cannot release", () => {
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const bad = io({ status: 0, stdout: HEADING, stderr: "" });
+    expect(run([], bad.io)).toBe(1);
+    expect(bad.tags).toEqual([]);
+    const empty = io(
+      { status: 0, stdout: HEADING, stderr: "" },
+      `${HEADER}\n## [Unreleased]\n\n${OLDER}`,
+    );
+    expect(run(["--tag", "v0.3.0"], empty.io)).toBe(1);
+    expect(bad.written).toEqual([]);
+    expect(empty.written).toEqual([]);
+    expect(error).toHaveBeenLastCalledWith(
+      "changelog: CHANGELOG.md has nothing under ## [Unreleased] to release",
+    );
+  });
+});

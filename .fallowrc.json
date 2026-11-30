@@ -43,9 +43,11 @@
   },
   // Consumed by tsdown's publint/attw integration, not imported anywhere.
   // The bench bundle's revisions, resolved by scripts/bench.ts. TypeDoc's
-  // plugins, named by site/typedoc.json.
+  // plugins, named by site/typedoc.json. git-cliff, which
+  // scripts/changelog.ts runs as a command.
   "ignoreDependencies": [
     "@arethetypeswrong/cli",
+    "git-cliff",
     "publint",
     "typedoc-plugin-markdown",
     "typedoc-vitepress-theme",

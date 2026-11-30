@@ -26,7 +26,7 @@
     "knip": "knip",
     "fallow": "fallow audit",
     "fallow:health": "fallow health --min-score 95",
-    "changelog": "git-cliff --unreleased --prepend CHANGELOG.md",
+    "changelog": "bun scripts/changelog.ts",
     "ci": "bash scripts/ci.sh",
     "demo": "bun scripts/demo.ts",
     "size": "bun scripts/size.ts",

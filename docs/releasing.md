@@ -31,7 +31,8 @@ provenance statement. No npm token is ever created or stored, and the workflow r
 - Since 13 November 2026 the `npm-publish` environment has the maintainer as required reviewer, so
   the `stage` job waits for an approval on GitHub before it runs. With the 2FA approval of the staged
   version on npm, a release has two human approvals.
-- `main` now carries the 0.3.0 work in preparation, collected in `docs/releases/0.3.0.md`. The
+- `main` now carries the 0.3.0 work in preparation, collected in `docs/releases/0.3.0.md` and,
+  in plain language, under `## [Unreleased]` in `CHANGELOG.md`. The
   package version on `main` stays 0.2.0 until a release-preparation step bumps it (step 1 of
   [Cutting a release](#cutting-a-release)).
 
@@ -117,13 +118,14 @@ that each protection on the path from `main` to npm is still in place.
    - run `bun install`, so that `bun.lock` records the workspace package at the same `X.Y.Z`, and
      check that `bun install --frozen-lockfile` still exits 0. The version, `LIB_VERSION` and the
      lockfile are the three places that name it;
-   - add the new release to the changelog with `bun run changelog --tag vX.Y.Z`. It runs git-cliff
-     with `--unreleased --prepend`, so only the commits since the last tag become the `X.Y.Z` section,
-     above the older ones, which stay as they are with their hand-written summaries. Do not run
-     `git-cliff -o CHANGELOG.md`: it rebuilds every section and loses those summaries. Then write the
-     new section's summary by hand, above its generated list, and rewrite git-cliff's scope markers in
-     that section from `*(scope)*` to `_(scope)_`, the style the file uses (`cliff.toml` still emits
-     `*(scope)*`);
+   - read the `## [Unreleased]` entries in `CHANGELOG.md` once more as a whole (see
+     [The changelog](#the-changelog)), then turn them into the release with
+     `bun run changelog --tag vX.Y.Z`. It moves them, unchanged, under a new `## [X.Y.Z] - <date>`
+     heading, with today's date, and leaves an empty `## [Unreleased]` above it; every older section
+     stays as it is. It refuses, changing nothing, when `## [Unreleased]` is missing, empty or not the
+     first section, or when the file already has an `X.Y.Z` section. Do not run git-cliff on
+     `CHANGELOG.md` directly: `--prepend` puts the new heading above `## [Unreleased]`, away from the
+     entries, and `-o` rewrites the whole file;
    - write the release notes in `docs/releases/X.Y.Z.md`; this file becomes the GitHub release text.
 2. Open a pull request, let CI pass and merge it.
 3. Run a dry run on `main` (see [Dry run](#dry-run)) and check that it passes with no warning: with the
@@ -183,6 +185,31 @@ that each protection on the path from `main` to npm is still in place.
 If the tag does not match the package version, the `plan` job fails before anything is built. Delete
 the tag (`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`), fix the version, and tag again.
 Nothing has been staged at that point.
+
+## The changelog
+
+`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and is written by
+hand for the people who use the package or read the documentation site, which shows it as its
+[Changelog](https://anishbenji.github.io/tscache/changelog) page. Its first section is always
+`## [Unreleased]`, above every release.
+
+- **Every pull request that changes something a user can see** (the package's behaviour or API, the
+  documentation site, the examples, the demo, the framework integrations) adds a plain-language
+  entry under `## [Unreleased]`, in the same pull request. An entry says what changed for a user and
+  why it matters. It names no step, review round, decision number, internal tool or agent.
+- Entries go under the group that fits: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, or
+  `Documentation` for a change to the documentation site alone. A breaking change says so at the
+  start of its entry. A fix to something added since the last release changes that entry instead
+  of adding a `Fixed` one: the release has never been out with the bug.
+- **A pull request that changes only internal things** (tests, CI, review files, tooling, the
+  repository's own docs) adds no entry.
+- **At a release**, the `## [Unreleased]` entries become the version's section through
+  `bun run changelog --tag vX.Y.Z` (step 1 of [Cutting a release](#cutting-a-release)), which keeps
+  the hand-written text as it is. `docs/releases/X.Y.Z.md`, the GitHub release text, is written
+  separately and may say more.
+
+The 0.1.0 and 0.2.0 sections predate this rule: each has a hand-written summary followed by the
+commits git-cliff listed then, and they stay as they were released.
 
 ## Dry run
 
