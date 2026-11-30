@@ -4,7 +4,7 @@ pre-commit:
   parallel: true
   jobs:
     - name: biome
-      run: bunx --no-install biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      run: bunx --no-install -p @biomejs/biome biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
       stage_fixed: true
     - name: gitleaks
       run: gitleaks git --staged --pre-commit --redact
@@ -12,7 +12,7 @@ pre-commit:
 commit-msg:
   jobs:
     - name: commitlint
-      run: bunx commitlint --edit {1}
+      run: bunx --no-install -p @commitlint/cli commitlint --edit {1}
 
 # Script jobs live in <source_dir>/<hook>/; the one script job,
 # scripts/check-push-email.ts, is named relative to scripts/pre-push/.
@@ -48,9 +48,9 @@ pre-push:
                 - name: build
                   run: bun run build >/dev/null
                 - name: biome-full
-                  run: bunx --no-install biome check .
+                  run: bunx --no-install -p @biomejs/biome biome check .
                 - name: knip
-                  run: bunx knip
+                  run: bunx --no-install knip
                 - name: integrations
                   run: bun run check:integrations
           - name: fallow
@@ -59,4 +59,4 @@ pre-push:
           - name: fallow-health
             run: bun run fallow:health
           - name: tests
-            run: bunx vitest run --passWithNoTests
+            run: bunx --no-install vitest run --passWithNoTests
