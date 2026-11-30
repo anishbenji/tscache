@@ -8,6 +8,10 @@ does.
 
 ### Fixed
 
+- SharedWorkers that have run `clearAll()` no longer reload stored records from
+  IndexedDB for the rest of their lifetime, closing a multi-worker logout race
+  where an older worker's late flush could bring pre-logout data back into a
+  cleared worker.
 - **Persistence removals wait for cleanup after a stop.** When a persisted
   cache stops on a write failure, quota error or timeout while a removal
   (`invalidate`, `clear`, a moved watermark or a version change) is pending,

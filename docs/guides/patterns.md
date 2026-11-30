@@ -185,9 +185,8 @@ below where an application meets it.
   its own; the workers find each other, the older one stops persisting and tells its tabs with a
   `superseded` event, and `clearAll` reaches every worker of 0.3.0 or later (architecture §2.7, Deploy
   skew; `site/guides/workers.md`, Stale scripts after a deploy). What remains: a worker of 0.1.0 or
-  0.2.0 takes no part, one chain of late workers is not covered by the `clearAll` relay until step 152,
-  a fetcher changed behind an unchanged URL is not seen, and a stale worker script still rejects with
-  `ProtocolMismatchError`.
+  0.2.0 takes no part, a fetcher changed behind an unchanged URL is not seen, and a stale worker
+  script still rejects with `ProtocolMismatchError`.
 - **Change notifications reach one cache's readers only.** `cacheChanged` (architecture §2.7, N71–N84,
   step 114) tells every listening tab of a SharedWorker where the cache changed, and a view re-reads by
   the read rule (N84). With a dedicated worker or in-process, each tab has a cache of its own and hears
