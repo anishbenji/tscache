@@ -38,6 +38,7 @@ describe("keepClient", () => {
     // As createClient does for a tab that connects while credentials are
     // invalid: the replay comes on a zero timer after it resolves.
     const connect = async () => {
+      // clock-ok: a fake timer, standing in for createClient's own.
       setTimeout(() => emit("authInvalid", startup), 0);
       return client;
     };
