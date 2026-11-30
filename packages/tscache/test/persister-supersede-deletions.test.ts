@@ -793,6 +793,31 @@ it("a final rejected deletion keeps its deadline during a later clearAll", async
   expect(writes(h.store)).toHaveLength(1);
 });
 
+// Step 150 Codex round 3b, R3b-1: property (j), a deletion running at the clearAll call is the
+// call's final attempt, and when it commits its removals answer then, not at the clear or the
+// deadline.
+it("a final deletion that commits answers its removal while a later clearAll is pending", async () => {
+  const h = seeded();
+  await h.persister.open(id);
+  h.persister.supersede();
+  const deletion = h.store.gate("write");
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick(5);
+  expect(writes(h.store)).toHaveLength(1);
+  const clear = h.store.gate("clearAll");
+  const clearing = tracked(clearAll(h));
+  await tick();
+  expect(answer.done).toBe(false);
+  deletion.release();
+  await tick();
+  expect(answer.done).toBe(true);
+  expect(clearing.done).toBe(false);
+  clear.release();
+  await tick();
+  expect(clearing.done).toBe(true);
+  expect(writes(h.store)).toHaveLength(1);
+});
+
 it("a carried removal keeps the earliest deadline of the flushes supersede replaces", async () => {
   const h = seeded();
   await h.persister.open(id);
