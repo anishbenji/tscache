@@ -338,3 +338,29 @@ Run at head `0ffdf405` (`.reviews/step-147/round-2.md`): 1 P0, 1 P1, 1 P2, verdi
 | R2-3 | P2  | §4.7 still said an absolute string is immune, which fails when tscache's bundle is served from another origin than the worker script (`docs/architecture.md:1555`)    | Valid, P2 docs: a root-relative path resolves against the chunk in `import()` but against the worker URL on the fallback path; the release note already words it right                                                                                                                                                        | `fd48e724`: the release note's wording, an absolute path is immune while tscache's file is served from the worker script's origin, otherwise a full URL. Guides unchanged. Spec text items 4 and 19                                                                                                                                                                                  |
 
 Checks after the fixes: `bun run docs:check` and `bun run docs:build` exit 0; `bun scripts/test-clocks.ts` 243 files clean; `bunx tsc --noEmit -p e2e` and `-p packages/tscache` clean; `bunx playwright test e2e/deploy-skew.spec.ts` (under the heavy-job lock) exit 0, 12 passed, 37b among them.
+
+## Merge of main after steps 150 and 158
+
+Steps 161 (PR #184), 150 (PR #185) and 158 (PR #186) merged into `main` first, up to `7366ca1e`. The merge of `origin/main` into this branch is `60c517b8`. `bun.lock` did not change. Three files conflicted; both features are kept, step 158's constructor URL as the announced `url` and step 147's fetcher identity recorded at the import:
+
+- `packages/tscache/src/rpc/generations.ts`: comments only on this branch's side, so the code is main's: `resolved(fetcher, base)`, the `served` field and `Generations.#base`. The comments combine both: `fetcher` is the URL the import requested, or the string resolved against the URL the worker's script was served from where `import.meta.resolve` is missing or hidden; `resolved` leaves an already absolute URL unchanged, whatever `base`. Step 158 already resolves against `self.location.href` (`#base`), never against the announced constructor URL, which is what Interactions asked of whichever step merged second. `rpc/server.ts` merged without conflict: `#init` records the URL `load()` returns (`#installed(url)`), and `onFirstInit` passes it with the constructor URL (`onFirstInit(this.#module, this.#script)`).
+- `docs/architecture.md` §3.1 and §4.7: the `Announce` sketch keeps main's `url` and `served` comments and this branch's `fetcher` comment. The Generations bullet is main's, with "each `fetcher` the URL its worker's import of the module requests" in place of main's resolution clause. "The fetcher's identity" stays and replaces main's updated "A relative fetcher string" bullet, as it replaced the earlier one; its fallback now names the served URL as the base (the announced `served`, or the `url` of an announcement without one), not the constructor URL. "A redirected worker URL" is main's (step 158 fixes it), and "An unnamed worker's later fetcher" keeps this branch's ending (step 147 kept #130 A).
+- `docs/decisions/N140-same-generation.md`: both sections kept, step 147's amendment and then step 158's note. The amendment's fallback names the served URL (`self.location.href`), and the note says that step 158 changes neither the resolution nor the amendment, and that a string the import did not resolve is resolved against the served URL.
+
+Outside the conflicts, the merge edits `docs/releases/0.3.0.md` (the fallback base is "the URL the worker script was served from", not "the worker script's URL") and re-measures `docs/INDEX.md` with `wc -c` on the merged tree: `docs/architecture.md` 411.7 KB, `docs/decisions/` 246.7 KB (149 files).
+
+Entry sizes of the merged build (brotli, `bun run build && bun run size`), against `main`'s `packages/tscache/bench/budgets.json`, which the merge keeps unchanged: every entry fits, so the budget rule sets no new figure.
+
+| Entry                  |   merged | budget on `main` |
+| ---------------------- | -------: | ---------------: |
+| `index`                |  6.55 kB |          6.81 kB |
+| `index (lazy)`         | 18.72 kB |         19.05 kB |
+| `index (lazy, nested)` |  6.75 kB |          6.98 kB |
+| `worker`               | 21.53 kB |         22.08 kB |
+| `worker (lazy)`        |  6.70 kB |          6.88 kB |
+| `engine`               | 15.39 kB |         15.64 kB |
+| `fetcher`              |  0.17 kB |          0.64 kB |
+| `grid`                 |  3.66 kB |          4.14 kB |
+| `vite`                 |  1.24 kB |          1.45 kB |
+
+Checks on the merge: `./node_modules/.bin/tsc --noEmit -p packages/tscache` clean; `bunx vitest run` over `generations`, `deploy-skew-*`, `fetcher-identity`, `orchestrator-deploy-skew`, `orchestrator`, `vite-worker`, `hosting*` and `persist-deploy-skew` 12 files, 311 tests passed; `bun run knip` exit 0; `bun scripts/test-clocks.ts` 246 files clean; `bun run docs:check` and `bun run docs:build` exit 0; `bun run build && bun run size` exit 0. `bun run ci` on the merge commit, under the heavy-job lock: exit 0 (Vitest 197 files, 4,038 tests; Playwright 232 passed; bench smoke ok).
