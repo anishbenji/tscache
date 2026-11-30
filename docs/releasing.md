@@ -121,8 +121,8 @@ that each protection on the path from `main` to npm is still in place.
    - read the `## [Unreleased]` entries in `CHANGELOG.md` once more as a whole (see
      [The changelog](#the-changelog)), then turn them into the release with
      `bun run changelog --tag vX.Y.Z`. It moves them, unchanged, under a new `## [X.Y.Z] - <date>`
-     heading, with today's date, and leaves an empty `## [Unreleased]` above it; every older section
-     stays as it is. It refuses, changing nothing, when `## [Unreleased]` is missing, empty or not the
+     heading, with the date of the run in UTC, and leaves an empty `## [Unreleased]` above it; every
+     older section stays as it is. It refuses, changing nothing, when `## [Unreleased]` is missing, empty or not the
      first section, or when the file already has an `X.Y.Z` section. Do not run git-cliff on
      `CHANGELOG.md` directly: `--prepend` puts the new heading above `## [Unreleased]`, away from the
      entries, and `-o` rewrites the whole file;
@@ -196,7 +196,9 @@ hand for the people who use the package or read the documentation site, which sh
 - **Every pull request that changes something a user can see** (the package's behaviour or API, the
   documentation site, the examples, the demo, the framework integrations) adds a plain-language
   entry under `## [Unreleased]`, in the same pull request. An entry says what changed for a user and
-  why it matters. It names no step, review round, decision number, internal tool or agent.
+  why it matters. It names no step, review round, decision number, internal tool or agent. It holds
+  no raw HTML and no `{{ ... }}` outside code spans: the site compiles the file as a VitePress page,
+  where both are read as Vue template.
 - Entries go under the group that fits: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, or
   `Documentation` for a change to the documentation site alone. A breaking change says so at the
   start of its entry. A fix to something added since the last release changes that entry instead

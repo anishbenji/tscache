@@ -5,7 +5,7 @@
 # (docs/releasing.md). git-cliff prints only the new release's heading:
 # `bun run changelog --tag vX.Y.Z` (scripts/changelog.ts) runs
 # `git-cliff --unreleased --tag vX.Y.Z`, which prints
-# `## [X.Y.Z] - <the date of the run>`, and moves the hand-written entries
+# `## [X.Y.Z] - <the date of the run, in UTC>`, and moves the hand-written entries
 # under it. The commits themselves are not listed: their subjects are written
 # for the repository's history, not for a user of the package.
 

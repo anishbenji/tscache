@@ -3,8 +3,8 @@
 // Every user-visible pull request adds a plain-language entry under `## [Unreleased]`
 // (docs/releasing.md). At a release this script moves those entries, unchanged, under a new
 // `## [X.Y.Z] - YYYY-MM-DD` heading and leaves an empty `## [Unreleased]` above it. git-cliff
-// prints that heading (cliff.toml): the version from `--tag`, the date of the run. Every other
-// line of the file stays as it is.
+// prints that heading (cliff.toml): the version from `--tag`, the date of the run in UTC. Every
+// other line of the file stays as it is.
 //
 // `git-cliff --prepend` alone cannot do this: it inserts the new release directly below the
 // file's header, above `## [Unreleased]`, so the hand-written entries would stay under
