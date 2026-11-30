@@ -89,6 +89,10 @@ Run 4 at `f187e666` (`~/code/tscache-reports/reviews/step-156/security-4.md`), o
 | ------ | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | SEC4-1 | P3  | The new tests run the hook's `bunx biome` in a repository with no `node_modules`; only the PATH entry finds the repository's Biome, and without it bunx installs and runs the unrelated npm package `biome` | accepted | `hookRepo` now fails with a clear message, before any test runs Lefthook, when `node_modules/.bin/biome` is missing, as the `bun` check does; it never skips. Shown failing first in a scratch copy outside the worktree with the path pointed at a missing file: the 10 tests that call `hookRepo` failed with the message, 70 passed; the unchanged copy passed 80. The hook-wide `bunx --no-install` in `lefthook.yml` and `scripts/ci.sh` goes to step 157 (director decision, 2026-11-30, option A). | this commit |
 
+## Security lane 5 (Claude Opus 5.5), not the gate
+
+Run 5 at `ce3f0fa7` (`~/code/tscache-reports/reviews/step-156/security-5.md`), on the SEC4-1 fix. Verdict: no findings, P0 to P3. Every test that runs Lefthook calls `hookRepo` first, so all ten get the check; the shared `.git/hooks` files had the same hashes before and after, and Bun's cache shows no new fetch of the npm package `biome`.
+
 ## Codex round 2
 
 On head `51984f6c`. One P0; every earlier finding confirmed fixed; verdict: block.
