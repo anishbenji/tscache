@@ -1,6 +1,6 @@
 # Step 142 — a join never restores auth, and a tab joining while auth is invalid is told
 
-Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 2 · Status: Codex round 2 fixed; awaiting round 3
+Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 3 · Status: Codex round 3 fixed; awaiting round 4
 
 ## Scope
 
@@ -733,3 +733,7 @@ Merge resolution, no new rule: `packages/tscache/src/client/client.ts` `clearAll
 - `grep -n '^## ' CHANGELOG.md`: one `## [Unreleased]` (line 7), then `[0.2.0]` and `[0.1.0]`.
 - `git merge-tree --write-tree origin/main HEAD` with `origin/main` at `e93f1d30`: exit 0.
 - `heavy-run.sh "142 r3 ci" bun run ci` on `46dae1ab` (tree identical to pre-fold `a70ec245`) with this file uncommitted: exit 0. Vitest 199 files, 4083 tests; the event orders at bound 5, 2 files, 6 tests; Playwright 235 passed; every size entry within its budget (`worker` 21.60 kB of 22.08 kB brotli); the bench smoke passed; publint and attw clean; Knip clean; Fallow's audit gate passed with no issue in the 44 changed files (2 inherited findings excluded, as on `main`); `fallow health` 96 (floor 95); gitleaks found no leaks.
+
+## Security lane 10 (post-round-3)
+
+Run 10 at `f2d24ff4` (`~/code/tscache-reports/reviews/step-142/security-10.md`, base `e93f1d30`): P0 0, P1 0, P2 0, P3 0 (`Verdict: no findings`). Checked the merged `clearAll` path with step 152's logout fence (`#clearMemory` ending the auth episode before engine clear, `#cleared` set before abandoning loading caches, separate state between persister and `AuthState`), late in-flight refusals after clear (test E), join replay delivery, credential handling, refresh/logout lock lifetimes, supply chain, and HTML output. Neon post-r3 review (`f2d24ff4`, advisory): 0 P0/P1/P2 (`Verdict: merge`); two P3 doc items fixed (`CHANGELOG.md` wording accuracy and this file's header status). Ready for Codex round 4.
