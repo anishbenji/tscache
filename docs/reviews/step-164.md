@@ -1,10 +1,10 @@
 # Step 164 — pin the `bunx` entries in the `.claude/settings.json` allow-list
 
-Branch: `chore/164-settings-biome-allowlist` · Status: applied by owner (user decision #177 A, `161e7d58`); ready for pre-review, security lane and Codex round 1 (user merge)
+Branch: `chore/164-settings-biome-allowlist` · Status: applied by owner (user decision #177 A, `161e7d58`); pre-review (Fable + Neon) and security lane 1 settled (0 P0/P1); ready for Codex round 1 (user merge)
 
 ## Scope
 
-Step 157, security lane run 1, finding S1.2 (`docs/reviews/step-157.md` on `chore/157-ci-guard-comments`): `.claude/settings.json` auto-approves bare `bunx` commands. With no local binary, `bunx` installs and runs an unlocked latest package from npm, and for three of the six tools the binary name is a different npm package. This step replaces the six entries with `--no-install` forms that name the project's own packages, following step 157's convention for `lefthook.yml` and `scripts/ci.sh`: `-p <package>` where the binary and package names differ, `--no-install` alone where they match.
+Follow-up from step 157's security lane run 1 (finding S1.2: `.claude/settings.json` auto-approved bare `bunx` commands, which with no local binary fetch and run an unlocked latest package from npm, and for three of the six tools the binary name is an unrelated npm package). This step stands alone regardless of merge order with step 157. It replaces the six entries in `.claude/settings.json` with `--no-install` forms that name the project's own packages: `-p <package>` where the binary and package names differ, `--no-install` alone where they match.
 
 ## Which package provides each binary
 
@@ -58,8 +58,19 @@ The refusal message is `error: Could not find an existing '<bin>' binary to run.
 
 ### What `--no-install` does not stop
 
-`--no-install` stops a fetch. It does not stop a copy that is already there. When the fake cache also held the real package names (`@biomejs/biome`, `typescript`, `@playwright/test`, `vitest`, `knip`, `fallow`), all six pinned forms ran the cached fakes. Without a local `node_modules`, a pinned form can also run a binary of the same name from `PATH`, such as Homebrew's `fallow` above. This is the residual that step 157's security lane run 2 accepted for `knip` and `vitest`. These are the project's own package names, already cached or installed by the user, and in the worktree the local `node_modules` copy always wins. Pinning versions in the allow-list (`-p vitest@5.1.1`) would duplicate `package.json` and break on every upgrade, so it is not proposed.
+`--no-install` stops a fetch. It does not stop a copy that is already there. When the fake cache also held the real package names (`@biomejs/biome`, `typescript`, `@playwright/test`, `vitest`, `knip`, `fallow`), all six pinned forms ran the cached fakes. Without a local `node_modules`, a pinned form can also run a binary of the same name from `PATH`, such as Homebrew's `fallow` above. This residual is accepted here (the project's own package names, already cached or installed by the user): in a worktree with `node_modules`, the local `node_modules` copy wins for unversioned commands. Pinning versions in the allow-list (`-p vitest@5.1.1`) would duplicate `package.json` and break on every upgrade, so it is not proposed.
+
+One further pre-existing residual carried over from `main`: `"Bash(bunx --no-install knip*)"` (like `main`'s `"Bash(bunx knip*)"`) has no space before `*`, so it matches `knip@latest` (which skips local `node_modules/.bin/knip` for a cached `knip@latest`) and any already-cached or `PATH` binary whose name starts with `knip` (`knip-bun`, etc.). Likewise `"Bash(bunx --no-install -p @playwright/test playwright test*)"` matches `playwright test-server`, though `-p @playwright/test` fixes the package. Both entries are strictly narrower than `main` (no npm fetch) and are accepted as pre-existing residuals; tightening them later requires replacing `knip*` with exact `"Bash(bunx --no-install knip)"` + `"Bash(bunx --no-install knip *)"` (and similarly for `playwright test`), an owner edit to `.claude/settings.json`.
 
 ## Other mentions left as they are
 
-No document quotes the allow-list entries themselves; `docs/workflow.md` line 14 describes `.claude/settings.json` only as "Permissions, Bash guard hook, Codex plugin". Bare `bunx` commands do appear as usage examples: `bunx vitest run` in `AGENTS.md` line 35 (step 162 owns that file), `CONTRIBUTING.md` line 34 and `docs/benchmarking.md` line 182; `bunx fallow health` in `docs/workflow.md` line 30; and `bunx tsc` in the Codex prompt in `scripts/codex-review.sh` line 85. Once the edit lands these prompt in Claude Code rather than run unattended; `bun run test` stays auto-approved through `Bash(bun run *)`. `lefthook.yml`, `scripts/ci.sh` and `.claude/hooks/` belong to step 157 and are unchanged here.
+No document quotes the allow-list entries themselves; `docs/workflow.md` line 14 describes `.claude/settings.json` only as "Permissions, Bash guard hook, Codex plugin". Bare `bunx` commands do appear as usage examples: `bunx vitest run` in `AGENTS.md` line 35 (and `.claude/hooks/guard-bash.ts` line 226, `CONTRIBUTING.md` line 34, `docs/benchmarking.md` line 182), `bunx fallow health` in `docs/workflow.md` line 30, `bunx playwright test` in `site/README.md` line 46, and `bunx tsc` in the Codex prompt in `scripts/codex-review.sh` line 85. Once this edit lands those bare forms prompt in Claude Code rather than run unattended; `bun run test` stays auto-approved through `Bash(bun run *)`, and updating `AGENTS.md` line 35 (not changed by step 162) stays for a separate follow-up if wanted. `lefthook.yml`, `scripts/ci.sh` and `.claude/hooks/` belong to step 157 and are unchanged here.
+
+## Pre-review (Claude Fable 5.2 and Neon), not the gate
+
+- **Claude Fable 5.2 (`8f9ae43e`, predicted verdict: merge after fixes):** 0 P0, 0 P1, 3 P2 in this review file and the pre-existing `knip*` wildcard: (1) added `site/README.md:46` and clarified `AGENTS.md:35` follow-up; (2) documented `knip*` missing word boundary as an accepted pre-existing residual; (3) inlined S1.2 and accepted-residual context so step 164 stands alone regardless of merge order with step 157.
+- **Neon reviewer (`8f9ae43e`, advisory):** 0 P0, 0 P1, 1 P2 on the same pre-existing `knip*` / `playwright test*` glob boundary (verified `knip@latest` / `vitest@latest` cache bypass and `playwright test-server`); qualified line 61 and documented the residual above.
+
+## Security lane (Claude), not the gate
+
+- run 1, head `8f9ae43e`: P0 0, P1 0, P2 1 (`~/code/tscache-reports/reviews/step-164/security-1.md`). S1.1 P2: accepted pre-existing residual (narrower than `main`, no npm fetch; documented above; tightening `knip*` to exact + space-delimited wildcard requires a separate owner edit to `.claude/settings.json`). Nothing widens, `-p` cannot be smuggled, no typosquats, JSON and hooks intact.
