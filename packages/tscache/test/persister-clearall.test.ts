@@ -663,7 +663,12 @@ describe("the logout fence (§4.10.5 rule 3, step 152)", () => {
     h.store.seed("C", fixture({ id: "C" }, [7]));
     h.engine.cache(config({ id: "C" }));
     await h.persister.open("C");
-    await tick(1000);
+    // Codex round 4 of step 152, finding 1: nothing is written before the
+    // quiet spell ends.
+    await tick(999);
+    expect(writes(h.store)).toHaveLength(0);
+    expect(h.store.records("C").pages).not.toEqual([]);
+    await tick(1);
 
     expect(writes(h.store)).toHaveLength(1);
     expect(writes(h.store)[0]?.plan.deletePages).toEqual(allPages);
