@@ -20,20 +20,21 @@ With tokens, the flow is:
    attached right after `await createClient(...)` receives it), so its own handler refreshes or adopts
    the current tokens. Opening a tab never makes credentials valid again, whatever context it brings:
    only `updateAuth` does, or a `clearAll`. A `clearAll` while credentials are invalid makes them valid
-   again and forgets the refusal, so a tab opened after it is not sent the earlier session's refused
-   context; the next fetch carries the context still in place. If that fetch is refused, its
-   `authInvalid` names that context to the tabs connected then. A logout therefore replaces the context
-   with `updateAuth` before it clears with `clearAll`, since the context in place is what the next
-   fetch sends: no fetch issued after the switch carries the earlier session's context, and a refusal
-   that arrives after it, of a fetch issued before it, is ignored, as below. A tab that connects
-   afterwards with the earlier context, because it read the stored token before the logout, brings
-   that context back, and so does a refresh that finishes after the switch, since it passes the tokens
-   it saved to `updateAuth`. So log out in every tab, and in each remove the stored credential, call
-   `updateAuth` and then `clearAll` under the refresh's Web Lock, by the same `lockName`
-   ([below](#refreshing-once-across-tabs)): the lock closes the race with a refresh in progress, since
-   the refresh calls `updateAuth` before it releases the lock. The refresh snippet needs Web Locks, so
-   a secure context; without them it reports the session lost instead of refreshing, and the logout's
-   steps run unlocked. A rejected removal or switch is a failed logout: retry it, then call
+   again and forgets the current refusal, so a tab opened after it is not sent that refusal. It keeps
+   the context in place, and the next fetch carries it: a later refusal of that context, by the next
+   fetch or by one in flight at the clear, starts a new episode whose `authInvalid` names it again, to
+   the tabs connected then and to a tab opened during that episode, until `updateAuth` replaces it. A
+   logout therefore replaces the context with `updateAuth` before it clears with `clearAll`, since the
+   context in place is what the next fetch sends: no fetch issued after the switch carries the earlier
+   session's context, and a refusal that arrives after it, of a fetch issued before it, is ignored, as
+   below. A tab that connects afterwards with the earlier context, because it read the stored token
+   before the logout, brings that context back, and so does a refresh that finishes after the switch,
+   since it passes the tokens it saved to `updateAuth`. So log out in every tab, and in each remove the
+   stored credential, call `updateAuth` and then `clearAll` under the refresh's Web Lock, by the same
+   `lockName` ([below](#refreshing-once-across-tabs)): the lock closes the race with a refresh in
+   progress, since the refresh calls `updateAuth` before it releases the lock. The refresh snippet needs
+   Web Locks, so a secure context; without them it reports the session lost instead of refreshing, and
+   the logout's steps run unlocked. A rejected removal or switch is a failed logout: retry it, then call
    `clearAll()` again. A logout waits for a refresh in progress, so the refresh's `load`, `refresh` and
    `save` must each be bounded, for example with `AbortSignal.timeout`
    ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
@@ -70,6 +71,9 @@ event's `context`) and adopts the new tokens instead of refreshing again. It cal
 it releases the lock, so a logout under the same lock overwrites what it installed. Web Locks exist only
 in secure contexts (HTTPS, and `localhost`): without them the snippet refreshes nothing and ends the
 session through `onSessionLost`, since tabs refreshing unlocked would present one refresh token twice.
+It does the same when the browser refuses the lock request before the refresh begins (an opaque
+origin, or a document no longer fully active); a rejected `updateAuth` after the refresh is reported
+instead.
 
 <<< ../../examples/react-lwcharts/src/auth-refresh.ts{ts}
 
@@ -90,7 +94,10 @@ The reference clients use the same scheme, `updateAuth` inside the lock included
 around it
 ([`reference/shared/src/auth.ts`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/auth.ts)),
 under a lock name of their own, `tscache-reference:auth-refresh`, which a logout there must pass as
-`lockName`.
+`lockName`. Their storage-event adoption (`onTokensStored`, which lets a signed-out tab recover when
+another tab stores tokens) calls `updateAuth` outside that lock with the tokens the event carried, so
+an app that adds a logout to them must first re-read the stored tokens under the same lock, and call
+`updateAuth` inside it, or an event queued before the logout can install its tokens after it.
 
 ## Why broadcast
 
