@@ -4,6 +4,15 @@ All notable changes to `@anishbenji/tscache`. The package follows semantic
 versioning within 0.x: a minor release may break the API, a patch release never
 does.
 
+## [Unreleased]
+
+### Fixed
+
+- **One worker for one fetcher module.** A relative `fetcher.module` is now
+  compared by the URL the worker actually imports, so tabs that name the same
+  fetcher module with different relative strings share one SharedWorker
+  instead of one of them being told it was `superseded`.
+
 ## [0.2.0] - 2026-11-17
 
 Change events: a view can follow its cache, in every tab, instead of reading
