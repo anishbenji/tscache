@@ -357,5 +357,7 @@ Head `5739448c`; two P1 and two P2, verdict "merge after fixes" (`.reviews/step-
 
 - `bunx vitest run packages/tscache/test/deploy-skew-rpc.test.ts`, before the fix: 40k and 40l failed (2 failures; 40l's constructor argument was `worker-v1.js` and its `init.script` `worker-v2.js`); after it, 64 tests pass, 40m included. With `hosting.test.ts` and `hosting-handshake.test.ts`: 80 tests pass.
 - `bun scripts/test-clocks.ts`: exit 0. `bun run docs:check`: exit 0. `bun run docs:build`: exit 0. `./node_modules/.bin/tsc --noEmit -p packages/tscache`: exit 0.
+- `~/code/tscache-reports/bin/heavy-run.sh "158 r2 fix ci" bun run ci` at `16384d34`: exit 0. Vitest 193 files, 3953 tests; Playwright 230 passed; size, bench smoke and e2e bench smoke ok. A first run at `e39e8e6c` exited 1 at full Biome, which flagged the triage table, then uncommitted and unformatted, in this file; nothing else had failed by then.
+- Sizes (brotli): `worker` 21.46 kB against its 22.13 kB budget, `index` 6.48 kB against 6.81 kB, `index (lazy)` 18.66 kB against 19.05 kB; every other entry within budget. No budget changed.
 
 Not verified: WebKit or Safari with `upgrade-insecure-requests` (not installed; R2-1 rests on WebKit's `SharedWorker.cpp`, and 40k uses a fake anchor); how Chromium and Firefox treat an `http:` worker URL on an `https:` page.
