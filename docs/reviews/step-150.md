@@ -421,6 +421,9 @@ Correction (Codex round 1, R1-1): run 2 confirmed S1.1 on the premise that with 
 - run 4, head af194a88: P0 0, P1 0, P2 0. The absent-record rule (93fe3e38) deletes more, never less, and reads the
   record inside the deleting transaction; the `#holdBy` dedupe (79f68dc7) is bounded by the tracked caches and reset on
   both ways a clear settles, so S2.1 is fixed.
+- run 5, head 39a2d60a: P0 0, P1 0, P2 0. No `src/` change since run 4; the round 3b test only adds a case, and the
+  property (o) wording matches `idb-store.ts` (an absent record deletes every page; without `databases()` the deletion
+  opens and can create the database).
 
 ## Pre-review 2 (Opus), not the gate
 
