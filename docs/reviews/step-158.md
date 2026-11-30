@@ -249,6 +249,8 @@ Every changed sentence of a spec, decision, design or guide file, before and aft
 23. **`site/guides/workers.md`, Stale scripts after a deploy (Codex round 2, R2-1 and R2-4).** Before: "A page with a Trusted Types default policy sends no URL either, since the policy may rewrite the one the browser uses, so its worker is compared by the URL its script was served from." After: "A page with a Trusted Types default policy sends no URL either, since the policy may rewrite the one the browser uses, and a worker that no tab has sent a URL by the time its first tab finishes connecting is compared by the URL its script was served from. An `https:` page given an `http:` worker URL sends no URL as well: a browser that upgrades insecure requests starts the worker on the `https:` URL, which the page cannot know."
 24. **`docs/architecture.md` §3.1 (locked), introduction (Codex round 3, R3-2).** Before: "An `https:` page that resolves an `http:` worker URL sends no `script` either, since a browser that upgrades insecure requests opens the worker on the `https:` URL, which the page cannot know (step 158, round 2)." After: "A page whose origin is `https:` (a frame that inherits it, such as `about:blank` or `srcdoc`, counts; step 158, round 3) that resolves an `http:` worker URL sends no `script` either, since a browser that upgrades insecure requests opens the worker on the `https:` URL, which the page cannot know (step 158, round 2)."
 25. **`site/guides/workers.md`, Stale scripts after a deploy (Codex round 3, R3-2).** Before: "An `https:` page given an `http:` worker URL sends no URL as well: a browser that upgrades insecure requests starts the worker on the `https:` URL, which the page cannot know." After: "A page whose origin is `https:` (a frame that inherits it counts) given an `http:` worker URL sends no URL as well: a browser that upgrades insecure requests starts the worker on the `https:` URL, which the page cannot know."
+26. **`docs/architecture.md` §3.1 (locked), introduction (security lane, run 5, S5.1).** Before: ends "… which the page cannot know (step 158, round 2)." After: the same, then "A page that passes a `TrustedScriptURL` sends no `script` either, since the constructor reads its value without converting it and a conversion by the page may differ; the worker is compared on the URL its script was served from (step 158, round 3)."
+27. **`site/guides/workers.md`, Stale scripts after a deploy (security lane, run 5, S5.1).** Before: ends "… starts the worker on the `https:` URL, which the page cannot know." After: the same, then "A page that passes a `TrustedScriptURL` as the worker URL sends no URL either: the worker is compared by the URL its script was served from."
 
 ## Results
 
@@ -317,6 +319,22 @@ Run 3 (Claude), base `abd928eb`, head `ebe8314f`: P0 0, P1 0, P2 0, one nit.
 
 Run 4 (Claude), base `3c980969`, head `5844d22b`: P0 0, P1 0, P2 0. It covered the round 2 fix (`e39e8e6c`): the
 https-page guard in `constructorUrl` and the single conversion of a `URL` object in `openShared`.
+
+Run 5 (Claude Opus), base `68d2f1d9`, head `44bec035`: P0 0, P1 0, P2 1, one nit. It covered the round 3 redesign.
+The director kept round 3's choice that a `TrustedScriptURL` workerUrl sends no `script` (the worker compares the
+URL its script was served from, as on `main`), took the fixes below (option A), and did not type `TrustedScriptURL`
+into the public `workerUrl` type, which would widen the public API (`~/code/tscache-reports/decisions-resolved.md`,
+"step 158 round 3 fix: the child's TrustedScriptURL choice, and security lane 5").
+
+- **S5.1 P2: fixed in docs.** §3.1 and the worker guide listed the cases that send no URL (a default policy, an
+  `http:` URL on an `https:` page) but not a `TrustedScriptURL`, so a page under `require-trusted-types-for` with no
+  default policy could read two redirected deploys as covered. One clause each now names it (spec items 26 and 27).
+  The impact is the one N52 and N140 accept, and no worse than `main`.
+- **S5.2 nit: fixed in `fb8eb213`.** Without native Trusted Types, markup such as a form named `trustedTypes` holding
+  an input named `isScriptURL` made the optional call `trustedTypes?.isScriptURL?.(url)` throw for a non-string
+  workerUrl, and the shared hosting stepped down. `createSharedWorker` now calls it only when it is a function. Test
+  40s (a global `trustedTypes` whose `isScriptURL` is an object, a `URL` workerUrl) failed before the fix at
+  `44bec035` (mode `in-process`, expected `shared`) and passes after it, with `init.script` the URL's string.
 
 ### Part 3 results
 

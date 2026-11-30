@@ -194,7 +194,8 @@ rewrite the one the browser uses, and a worker that no tab has sent a URL by the
 finishes connecting is compared by the URL its script was served from. A page whose origin is
 `https:` (a frame that inherits it counts) given an `http:` worker URL sends no URL as well: a
 browser that upgrades insecure requests starts the worker on the `https:` URL, which the page cannot
-know.
+know. A page that passes a `TrustedScriptURL` as the worker URL sends no URL either: the
+worker is compared by the URL its script was served from.
 
 Cache configs and `memoryBudget` are not in the key. A cache opened with another structure is still
 refused with `ConfigError`, and another budget is ignored until the worker restarts
