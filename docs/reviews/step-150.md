@@ -1,6 +1,6 @@
 # Step 150 — a superseded worker still deletes its per-cache removals
 
-Branch: `fix/150-superseded-removals` · Reviewer: Codex · Rounds: 1 · Status: part 2 implemented (layout check, each removal's own deadline, `ifExists`, the security-1 and pre-review-1 fixes; Part 2, below); round 1 (block, 2 P0 and 3 P2) triaged and fixed (Codex round 1, below); awaiting round 2 · Verdict after triage: —
+Branch: `fix/150-superseded-removals` · Reviewer: Codex · Rounds: 1, 3b (2 and 3 refused by the OpenAI filter, no findings) · Status: part 2 implemented (layout check, each removal's own deadline, `ifExists`, the security-1 and pre-review-1 fixes; Part 2, below); round 1 (block, 2 P0 and 3 P2) triaged and fixed (Codex round 1, below); round 3b (merge after fixes, 1 P1 and 1 P2) triaged and fixed (Codex round 3b, below); no further Codex round · Verdict after triage: merge
 
 Spec amendments: the N57 amendment of 2026-11-28 and the 2026-11-28 addition to the N58 amendment (Part 2, Spec text, items 1 and 2) were taken by the director, full decision authority, 2026-11-28; for the user's approval at merge. So were the round 1 amendments of §4.10.6, N57, N58 and checklist §12 (director's decision "step 150 Codex round 1", option C, full decision authority, 2026-11-28; Codex round 1, Spec text).
 
@@ -552,3 +552,37 @@ Node from the newest `~/.nvm` install.
 - `bunx vitest run packages/tscache/test/persist*` (bound 3, the default, on the four event-order files): 26 files, 436 of 436, exit 0. One earlier run of the same command at load 19 (another job on the machine) timed out at 30 s on "starting with openA" in both supersede order files, and the next case of each failed after the timed-out one; run again at load 14 alone and in the whole set, both passed (8 of 8, 4.3 s; 436 of 436, 5.3 s). The R1-1 commit was checked on its own with `persister.ts` at 48ca5d1b: 436 of 436.
 - `bun scripts/test-clocks.ts`: 242 files clean, exit 0. `bun run docs:check`: exit 0. `bunx tsc --noEmit -p packages/tscache`: exit 0.
 - `~/code/tscache-reports/bin/heavy-run.sh "150 r1 ci" bun run ci` on cd2807a6 with this file's round 1 text uncommitted: exit 0 (Vitest 196 files, 3,978 of 3,978; Playwright 229 passed). A first run stopped at its Biome stage on this file's table padding, which `biome format` fixed before the second.
+
+## Codex round 3b
+
+Rounds 2 and 3 produced no findings: the OpenAI cyber filter refused both, each time right after a probe script of Codex's own that patched `Array.prototype[Symbol.iterator]` (`.reviews/step-150/round-2.md` and `round-3.md` are empty). The parent then ordered one narrowed read, round 3b: the round 1 fix diff only (`48ca5d1b..c26e4b3d`), against the round 1 finding check and its two P0s, read-only, with the existing tests and repository scripts only and no probe scripts (never override, monkeypatch or proxy built-ins). It ran without a refusal: merge after fixes, 1 P1 and 1 P2 (`.reviews/step-150/round-3b.md`). Finding check (Claude Fable 5.2, `~/code/tscache-reports/reviews/step-150/check-3b.md`): 1 valid, 1 partly, 0 invalid, 0 decisions. The director's choice, "step 150 Codex round 3b" (option A, full decision authority, 2026-11-28): check-3b's test, shown red on its mutant, plus the two documentation edits; no further Codex round.
+
+Round 3b's disposition of round 1:
+
+| Finding | Round 3b result                                                                                                                    |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| R1-1    | Closed: both stores delete the cache's pages when its record is absent; the two adapter cases and the multi-worker regression pass |
+| R1-2    | Partly: the main text and N58 state the no-`databases()` fallback; the two review criteria did not (R3b-2)                         |
+| R1-3    | Closed for duplicate held entries; joins can still rescan the deadline list, with no change to any response deadline               |
+| R1-4    | Partly: §4.10.6 matches the code; the answer of a committed final deletion had no test (R3b-1)                                     |
+| R1-5    | Closed: both passages qualify the deletion attempt and link to the failure limits                                                  |
+
+| ID    | Gate | Check verdict | Fix                                                                                                                                                                                                                                                                                                                     | Commit   |
+| ----- | ---- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| R3b-1 | P1   | valid (P1)    | Test only, `persister-supersede-deletions.test.ts`, "a final deletion that commits answers its removal while a later clearAll is pending": supersede, gate the deletion, invalidate, gate the clear, `clearAll()`; release only the deletion and the removal answers while the clear is pending; then release the clear | 40ce95f7 |
+| R3b-2 | P2   | partly (P2)   | Property (o) adds the absent record and the no-`databases()` exception, linking §4.10.7; checklist §12 :107 adds the same exception. Spec text below                                                                                                                                                                    | 397d8083 |
+
+R3b-1 red run: in a scratch copy outside the worktree, `persister.ts` was changed to skip `cache.durable = …` and `this.#release(cache)` after a committed write when `job.final && this.#superseded` (the mutant of check-3b). `bunx vitest run packages/tscache/test/persister-supersede-deletions.test.ts` there: 1 failed, 48 passed; the new test failed at its `expect(answer.done).toBe(true)` after the deletion's release (`expected false to be true`). On the branch, unmutated: 49 of 49. No `src/` file changed in this round.
+
+### Spec text, Codex round 3b (for approval at merge)
+
+1. **§4.10.6, property (o).** Before: "…which deletes every page of a cache whose stored record names another layout, and its call answers…; with no database the deletion opens none and the call answers at once;" After: "…which deletes every page of a cache whose stored record names another layout or is absent, and its call answers…; with no database the deletion opens none and the call answers at once, except on a browser without `IDBFactory.databases()` (Firefox before 126), where it opens the database and creates it empty when there was none (§4.10.7);"
+2. **`docs/review-checklist.md` §12 :107.** Before: "it opens only an existing database (none: durable at once)". After: "it opens only an existing database (none: durable at once), except on a browser without `IDBFactory.databases()`, where it opens the database and creates it empty when there was none (A§4.10.7)". The checklist is a protected path: this edit is the director's decision under the full grant of 2026-11-28 and needs the user's merge.
+
+### Results, Codex round 3b
+
+Node from the newest `~/.nvm` install.
+
+- `bunx vitest run packages/tscache/test/persister-supersede-deletions.test.ts`: 49 of 49, exit 0; on the mutant copy, 1 failed and 48 passed (above).
+- `bun scripts/test-clocks.ts`: 242 files clean, exit 0. `bun run docs:check`: exit 0. `bun run docs:build`: exit 0. `tsc --noEmit -p packages/tscache`: exit 0.
+- `~/code/tscache-reports/bin/heavy-run.sh "150 r3b fix ci" bun run ci` on 397d8083 with this file's round 3b text uncommitted: exit 0 (Vitest 196 files, 3,979 of 3,979; Playwright 229 passed).
