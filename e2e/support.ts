@@ -650,6 +650,21 @@ export function knowsExtendedLifetime(page: Page): Promise<boolean> {
   }, workerUrl);
 }
 
+/** Invalidates a range in the page's cache. */
+export async function invalidate(
+  page: Page,
+  config: CacheConfig,
+  range: Range,
+): Promise<void> {
+  await page.evaluate(
+    async ({ config, range }) => {
+      const cache = await (window as unknown as E2EWindow).client.cache(config);
+      await cache.invalidate(range);
+    },
+    { config, range },
+  );
+}
+
 /** Clears the cache, for every tab of a SharedWorker. */
 export async function clear(page: Page, config: CacheConfig): Promise<void> {
   await page.evaluate(async (cfg) => {

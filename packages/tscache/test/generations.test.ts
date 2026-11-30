@@ -431,6 +431,9 @@ describe("14: announce and present (N127)", () => {
         { name: ["tscache:9.0.0:"] },
         { name: null },
         { name: undefined },
+        { served: 7 },
+        { served: null },
+        { served: undefined },
       ].map((malformed) => ({ t, malformed })),
     ),
   )("ignores a $t with $malformed", ({ t, malformed }) => {
@@ -565,5 +568,172 @@ describe("16: clearAll on the channel (N135)", () => {
 
   it("there is no poster in a realm without BroadcastChannel", () => {
     expect(clearPoster()).toBeUndefined();
+  });
+});
+
+describe("39: fetchers resolve against the served URL", () => {
+  const served = "https://app.example/assets/worker.js";
+  const script = "https://app.example/v1/worker.js";
+
+  // Accept the optional constructor URL while exercising the current method on main.
+  const announce: (
+    this: Generations,
+    fetcher: string | undefined,
+    script?: string,
+  ) => void = Generations.prototype.announce;
+
+  it("39a: announces the constructor URL and resolves the fetcher against the served URL", () => {
+    const bus = fakeChannels();
+    const a = joined(bus, worker({ url: served }));
+    announce.call(a.generations, "./fetcher.js", script);
+    expect(bus.posts).toMatchObject([
+      {
+        t: "announce",
+        url: script,
+        fetcher: "https://app.example/assets/fetcher.js",
+      },
+    ]);
+  });
+
+  it("39b: answers a peer with the constructor URL and the late fetcher resolved against the served URL", () => {
+    const bus = fakeChannels();
+    const a = joined(bus, worker({ id: "a", url: served }));
+    announce.call(a.generations, undefined, script);
+    a.generations.fetcherLoaded("./late.js");
+    bus.open().postMessage({ ...worker({ id: "b" }), t: "announce", v: 1 });
+
+    expect(bus.posts.map(({ t }) => t)).toEqual([
+      "announce",
+      "announce",
+      "present",
+    ]);
+    expect(bus.posts[2]).toMatchObject({
+      t: "present",
+      url: script,
+      fetcher: "https://app.example/assets/late.js",
+    });
+  });
+
+  it("39c: uses the served URL for both when no constructor URL is given", () => {
+    const bus = fakeChannels();
+    joined(bus, worker({ url: served })).generations.announce("./fetcher.js");
+    expect(bus.posts).toMatchObject([
+      {
+        t: "announce",
+        url: served,
+        fetcher: "https://app.example/assets/fetcher.js",
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      label:
+        "supersedes across different constructor URLs of the same served script",
+      otherServed: served,
+      otherScript: "https://app.example/v2/worker.js",
+      superseded: ["0.3.0"],
+    },
+    {
+      label:
+        "keeps both workers of one constructor URL with different served scripts",
+      otherServed: "https://app.example/assets/worker-b.js",
+      otherScript: script,
+      superseded: [],
+    },
+  ])("39d: $label", ({ otherServed, otherScript, superseded }) => {
+    const bus = fakeChannels();
+    const a = joined(bus, worker({ id: "a", url: served, startedAt: 1 }));
+    const b = joined(bus, worker({ id: "b", url: otherServed, startedAt: 2 }));
+    announce.call(a.generations, undefined, script);
+    announce.call(b.generations, undefined, otherScript);
+    expect([a.superseded, b.superseded]).toEqual([superseded, []]);
+  });
+});
+
+describe("step 158, pre-review 1: pages with and without a constructor URL", () => {
+  // A page of 0.2.0 (or an unnamed worker of the same script) sends no
+  // `script`, so its worker knows only its served URL; a page of 0.3.0 at a
+  // redirected constructor URL sends one. The browser routes both by the
+  // constructor URL, but only one of the two announcements can name it, so
+  // they compare on the served URL, as main does.
+  const served = "https://app.example/assets/worker.js";
+  const script = "https://app.example/worker.js";
+
+  it("announces the served URL beside the constructor URL, and only with one", () => {
+    const bus = fakeChannels();
+    joined(bus, worker({ id: "a", url: served })).generations.announce(
+      "./fetcher.js",
+      script,
+    );
+    joined(bus, worker({ id: "b", url: served })).generations.announce(
+      "./fetcher.js",
+    );
+    expect(bus.posts).toMatchObject([
+      { t: "announce", id: "a", url: script, served },
+      { t: "announce", id: "b", url: served },
+      { t: "present", id: "a", url: script, served },
+    ]);
+    expect(bus.posts[1]).not.toHaveProperty("served");
+  });
+
+  it("compares on the constructor URL when both carry one, else on the served URL", () => {
+    const withScript = worker({ id: "a", url: script, served });
+    const without = worker({ id: "b", url: served });
+    expect(sameGeneration(withScript, without)).toBe(true);
+    expect(sameGeneration(without, withScript)).toBe(true);
+    // Both name a constructor URL: two of them are two generations (R11-2).
+    const other = worker({ id: "c", url: `${script}?v=2`, served });
+    expect(sameGeneration(withScript, other)).toBe(false);
+    // One constructor URL of two served scripts stays one generation.
+    const moved = worker({ id: "d", url: script, served: `${served}?b` });
+    expect(sameGeneration(withScript, moved)).toBe(true);
+    // Without a constructor URL on one side, another served URL is another.
+    expect(sameGeneration(moved, without)).toBe(false);
+  });
+
+  it("resolves an announced relative fetcher against the served URL", () => {
+    const a = worker({ id: "a", url: script, served, fetcher: "./f.js" });
+    const b = worker({ id: "b", url: served, fetcher: "/assets/f.js" });
+    expect(sameGeneration(a, b)).toBe(true);
+  });
+
+  it.each([
+    { label: "the script worker first", scriptFirst: true },
+    { label: "the script-less worker first", scriptFirst: false },
+  ])(
+    "keeps both workers at one redirected URL with equal lib ($label)",
+    ({ scriptFirst }) => {
+      const bus = fakeChannels();
+      const a = joined(bus, worker({ id: "a", url: served, startedAt: 1 }));
+      const b = joined(bus, worker({ id: "b", url: served, startedAt: 2 }));
+      const withScript = () => a.generations.announce("/fetcher.js", script);
+      const without = () => b.generations.announce("/fetcher.js");
+      if (scriptFirst) {
+        withScript();
+        without();
+      } else {
+        without();
+        withScript();
+      }
+      expect([a.superseded, b.superseded]).toEqual([[], []]);
+    },
+  );
+
+  it("keeps a worker beside an announcement that has only a url (a build before step 158)", () => {
+    const bus = fakeChannels();
+    const a = joined(bus, worker({ id: "a", url: served, startedAt: 1 }));
+    a.generations.announce("/fetcher.js", script);
+    bus.open().postMessage({
+      t: "announce",
+      v: 1,
+      id: "old",
+      lib: "0.3.0",
+      url: served,
+      fetcher: "https://app.example/fetcher.js",
+      startedAt: 9,
+    });
+    expect(bus.posts.at(-1)).toMatchObject({ t: "present", id: "a" });
+    expect(a.superseded).toEqual([]);
   });
 });
