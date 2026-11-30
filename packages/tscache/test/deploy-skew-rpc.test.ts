@@ -1619,6 +1619,24 @@ describe("40: the page resolves the constructor URL", () => {
     expect(inits).toEqual([{ t: "init", protocol: PROTOCOL_VERSION }]);
   });
 
+  // Implementer test (security lane 5 of step 158): without native Trusted
+  // Types, markup such as a form named "trustedTypes" holding an input named
+  // "isScriptURL" makes the global's isScriptURL an object; calling it would
+  // throw and step down from the shared hosting.
+  it("40s: opens the shared hosting when trustedTypes.isScriptURL is not a function", async () => {
+    vi.stubGlobal("document", { baseURI: "https://app.example/app/page" });
+    vi.stubGlobal("trustedTypes", { isScriptURL: {} });
+    const inits: Init[] = [];
+    const urls: string[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits, urls);
+    const workerUrl = new URL("https://app.example/worker.js");
+    expect((await make({ workerUrl })).mode).toBe("shared");
+    expect(urls).toEqual([workerUrl.toString()]);
+    expect(inits).toEqual([
+      { t: "init", protocol: PROTOCOL_VERSION, script: workerUrl.toString() },
+    ]);
+  });
+
   it("40d: omits script in the dedicated worker handshake", async () => {
     const inits: Init[] = [];
     installDedicatedWorker(inits);

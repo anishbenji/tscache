@@ -202,11 +202,16 @@ function createSharedWorker(
     throw new HostingError("SharedWorker is not available");
   }
   try {
+    // Markup can clobber the global without native Trusted Types (a form
+    // named "trustedTypes"), so isScriptURL is called only when it is a
+    // function (security lane 5 of step 158).
     const trustedTypes = (
-      globalThis as { trustedTypes?: { isScriptURL?: (v: unknown) => boolean } }
+      globalThis as { trustedTypes?: { isScriptURL?: unknown } }
     ).trustedTypes;
     const opened: string | object =
-      typeof url === "string" || trustedTypes?.isScriptURL?.(url)
+      typeof url === "string" ||
+      (typeof trustedTypes?.isScriptURL === "function" &&
+        trustedTypes.isScriptURL(url))
         ? url
         : String(url);
     // extendedLifetime keeps the worker about 30 s after its last tab, so the
