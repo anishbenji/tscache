@@ -336,6 +336,20 @@ into the public `workerUrl` type, which would widen the public API (`~/code/tsca
   40s (a global `trustedTypes` whose `isScriptURL` is an object, a `URL` workerUrl) failed before the fix at
   `44bec035` (mode `in-process`, expected `shared`) and passes after it, with `init.script` the URL's string.
 
+Run 5 fix results:
+
+- `bunx vitest run packages/tscache/test/deploy-skew-rpc.test.ts packages/tscache/test/hosting*.test.ts`: 40s failed
+  before `fb8eb213` (1 failure); after it, 86 tests pass. `bunx tsc --noEmit -p packages/tscache`: exit 0.
+- `bun scripts/test-clocks.ts`, `bun run docs:check`, `bun run docs:build`, `bun run build`: each exit 0.
+- `bun run size`: `worker` 21.46 kB against its 22.13 kB budget (unchanged), `index` 6.55 kB against 6.81 kB (6.54 kB
+  before), `index (lazy)` 18.66 kB against 19.05 kB; every other entry within budget. No budget changed.
+- `~/code/tscache-reports/bin/heavy-run.sh "158 lane5 ci" bun run ci` at `b2f67c04`: exit 1, two Vitest timeouts at
+  5 s in files this step does not touch (`merge-failures.test.ts`, `check-push-email.test.ts`) while the machine's
+  load average was about 88; both files pass alone (74 tests). A second run at the same head: exit 0, Vitest 193
+  files, 3959 tests; Playwright 230 passed; size, bench smoke and e2e bench smoke ok.
+
+Not verified: a page whose `trustedTypes` is clobbered by real markup in a browser (40s stubs the global).
+
 ### Part 3 results
 
 - `bunx vitest run` on the changed test files, from the repository root, before each commit: the new tests of finding 1 failed before `1574eb04` (13 failures) and pass after it; 40g failed before `6205deee` and passes after it; `bunx tsc --noEmit -p packages/tscache` clean before each commit.
