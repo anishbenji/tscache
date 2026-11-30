@@ -114,7 +114,9 @@ text. `f0dde997` adds a line to `site/README.md` saying why pages carry no front
 inserts a blank line after the opening `---`, checked with `biome format` on a sample page), and
 `docs/INDEX.md` re-measures `site/` at 309.1 KB.
 
-**Run 2:** pending at the time of writing; the result is in the report to the director.
+**Run 2, at `5c2312db`: passed, exit 0.** Vitest 197 files and 4048 tests; `docs:check`
+(`249 anchors in 44 pages resolve`, `12 diagrams in 107 pages parse`); `docs:build`; Playwright 230
+passed; every size within its budget; the bench smoke and the e2e bench smoke ok.
 
 ## Decisions taken
 
