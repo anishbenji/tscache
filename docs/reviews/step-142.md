@@ -671,3 +671,7 @@ P53. **`site/guides/auth.md:97-100`, the reference clients (PR3-1).** Before: "â
 - `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams parse). `bun run docs:build`: exit 0.
 - `bun run build && bun run size`: exit 0, every entry within its budget.
 - `heavy-run.sh "142 merge ci" bun run ci` on `788951e6`: exit 0 (Vitest 197 files, 4051 tests; Playwright 235 passed; the size gate and the bench smoke passed). Fallow's audit gate passed with no issue in the 41 changed files; it excludes two inherited unresolved imports in `e2e/support.ts`, as on `main`.
+
+## Security lane 9 (post-merge)
+
+Run 9 at `9ddd8245` (`~/code/tscache-reports/reviews/step-142/security-9.md`, base `7366ca1e`): P0 0, P1 0, P2 0, P3 0. Checked merged `rpc/server.ts`, `orchestrator/auth.ts`, `orchestrator/orchestrator.ts`, `auth-refresh.ts`, `keepClient`, and guides: join path order (`#script` capture, `load()`/`settled()`, synchronous `ready`/`init-ok`/`#afterInit`), superseded worker `clearAll` ending auth episodes, no dropped queued auth update, refused lock handling. Post-merge Neon reviewer (`9ddd8245`, advisory): 0 P0/P1/P2 (`merge`). Ready for Codex round 3.
