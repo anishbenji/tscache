@@ -53,6 +53,15 @@ Object.defineProperty(callableQuotaWithUnreadableMessage, "message", {
   },
 });
 
+function supersedingRejection({ persister }: ReturnType<typeof harness>) {
+  const readMessage = vi.fn(() => {
+    persister.supersede();
+    return "store call failed";
+  });
+  const rejection = Object.defineProperty({}, "message", { get: readMessage });
+  return { rejection, readMessage };
+}
+
 describe("a quota error stops the cache at once (§4.10.6, N47)", () => {
   it("a flush rejected with QuotaExceededError stops with 'quota-exceeded', no retry, one cleanup", async () => {
     const h = await opened();
@@ -368,6 +377,53 @@ describe("other rejections and the clearAll barrier keep their rules", () => {
     },
   );
 
+  it("R10-1, §4.10.5 rule 2: a late rejection from an abandoned read cannot stop its rewrite", async () => {
+    const h = harness();
+    h.engine.cache(config());
+    const read = h.store.gate("read");
+    const opening = h.persister.open("persist");
+    await read.entered;
+    h.engine.put("persist", batch([0]));
+    await opening;
+
+    const { rejection, readMessage } = supersedingRejection(h);
+    read.reject(rejection);
+    await tick();
+    await finish(h.persister.flush());
+
+    expect.soft(readMessage).not.toHaveBeenCalled();
+    expect.soft(h.stopped).toEqual([]);
+    expect
+      .soft(writes(h.store).map((call) => call.plan.deletePages))
+      .toEqual([allPages]);
+  });
+
+  it("R10-1, §4.10.6: a late rejection from an expired flush cannot stop another cache or retry the write", async () => {
+    const timeoutMs = 5000;
+    const h = await opened({}, { timeoutMs });
+    h.engine.cache(config({ id: "other" }));
+    await h.persister.open("other");
+    const write = h.store.gate("write");
+    h.engine.put("persist", batch([0]));
+    const flushing = h.persister.flush();
+    await tick();
+    await write.entered;
+    await tick(timeoutMs);
+    await flushing;
+    const expired = [{ cacheId: "persist", reason: "unavailable" }];
+    expect(h.stopped).toEqual(expired);
+
+    const { rejection, readMessage } = supersedingRejection(h);
+    write.reject(rejection);
+    await tick(timeoutMs);
+    await h.persister.durable("persist");
+
+    expect.soft(readMessage).not.toHaveBeenCalled();
+    expect.soft(h.stopped).toEqual(expired);
+    expect.soft(writes(h.store)).toHaveLength(2);
+    expect(writes(h.store)[1]?.plan).toEqual(cleanupPlan);
+  });
+
   it.each(["store opening", "store clear"])(
     "§4.10.6, N129: superseding in an expired %s rejection leaves the next clear barrier intact",
     async (site) => {
@@ -418,6 +474,46 @@ describe("other rejections and the clearAll barrier keep their rules", () => {
       expect(joining.done).toBe(true);
       expect(clearCalls()).toHaveLength(attempts);
       expect(h.stopped).toEqual([{ cacheId: "persist", reason: "superseded" }]);
+    },
+  );
+
+  it.each(["store opening", "store clear"])(
+    "R10-1, §4.10.6: a late %s rejection leaves the expired clear's outcome intact",
+    async (site) => {
+      const timeoutMs = 5000;
+      const h = harness({ timeoutMs });
+      const opening = deferred<MemoryStore>();
+      const clear =
+        site === "store clear" ? h.store.gate("clearAll") : undefined;
+      if (clear === undefined) h.openStore.mockReturnValueOnce(opening.promise);
+      const clearing = tracked(clearAll(h));
+      h.engine.cache(config());
+      await h.persister.open("persist");
+      await tick();
+      await clear?.entered;
+      expect(h.openStore).toHaveBeenCalledExactlyOnceWith({ ifExists: true });
+      expect(clearing.done).toBe(false);
+      await tick(timeoutMs);
+      await clearing.promise;
+      const expired = [{ cacheId: "persist", reason: "unavailable" }];
+      expect(h.stopped).toEqual(expired);
+
+      const { rejection, readMessage } = supersedingRejection(h);
+      (clear ?? opening).reject(rejection);
+      await tick(timeoutMs);
+
+      expect.soft(readMessage).not.toHaveBeenCalled();
+      expect.soft(h.stopped).toEqual(expired);
+      expect(h.openStore).toHaveBeenCalledTimes(1);
+      expect(h.store.log.map((call) => call.kind)).toEqual(
+        clear === undefined ? [] : ["clearAll"],
+      );
+      h.engine.cache(config({ id: "later" }));
+      await h.persister.open("later");
+      expect(h.stopped.at(-1)).toEqual({
+        cacheId: "later",
+        reason: "unavailable",
+      });
     },
   );
 

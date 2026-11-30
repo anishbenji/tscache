@@ -606,7 +606,9 @@ export class Persister {
     try {
       stored = await store.read(cache.id);
     } catch (error) {
-      // Read first: the rejection's getters can abandon the load (R9-2).
+      // Guard, read, guard: an abandoned load's rejection is ignored, its
+      // getters included (§4.10.3, R10-1); the getters can abandon it (R9-2).
+      if (cache.status !== "loading") return;
       const failure = failureOf(error);
       // As after the load deadline (user decisions 95 and 113 A, N59).
       if (cache.status === "loading") {
@@ -1105,6 +1107,9 @@ export class Persister {
     try {
       await store.write(cache.id, plan);
     } catch (error) {
+      // Guard, read, guard (R10-1): a job abandoned at its deadline ignores
+      // the rejection, getters included; #rejected checks again after them.
+      if (this.#current !== job) return;
       this.#rejected(job, cache, taken, failureOf(error));
       return;
     }
@@ -1145,8 +1150,9 @@ export class Persister {
   /**
    * A rejected attempt: put the state back and retry after debounceMs, under
    * the same deadline. A quota error stops the cache at once instead (N47).
-   * The caller reads the rejection first; its getters can supersede the
-   * worker, and then the job is gone and no state comes back (N129).
+   * The caller reads the rejection only while the job is current; its
+   * getters can supersede the worker, and then the job is gone and no state
+   * comes back (N129).
    */
   #rejected(job: Job, cache: Tracked, taken: Taken, failure: Failure): void {
     if (this.#current !== job) return;
@@ -1210,7 +1216,9 @@ export class Persister {
     try {
       store = await this.#storeFor(true);
     } catch (error) {
-      // Read first: the rejection's getters can step the writer (N129).
+      // Guard, read, guard (R10-1): an expired clear ignores the rejection,
+      // getters included; the getters can step the writer (N129).
+      if (this.#current !== job) return;
       const failure = failureOf(error);
       if (this.#current === job) {
         this.#clearFailed(job, "unavailable", failure);
@@ -1223,6 +1231,8 @@ export class Persister {
       try {
         await store.clearAll();
       } catch (error) {
+        // Guard, read, guard, as for the opening above (R10-1, R8-1).
+        if (this.#current !== job) return;
         const failure = failureOf(error);
         if (this.#current !== job) return;
         job.error = failure;
