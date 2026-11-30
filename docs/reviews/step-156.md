@@ -1,6 +1,6 @@
 # Step 156 — type check in pre-commit
 
-Branch: `chore/156-precommit-typecheck` · Reviewers: Claude Fable 5.2 pre-review 1, Claude Opus 5.5 security lanes 1 to 5 and pre-review before round 5, Codex rounds 1, 2, 3 and 4, Neon lane 2 and pre-round-5 Neon review (advisory) (all triaged below) · Rounds: 4 · Status: round 4 triaged
+Branch: `chore/156-precommit-typecheck` · Reviewers: Claude Fable 5.2 pre-review 1 and finding check of round 5, Claude Opus 5.5 security lanes 1 to 5 and pre-review before round 5, Codex rounds 1 to 5, Neon lane 2 and pre-round-5 Neon review (advisory) (all triaged below) · Rounds: 5 · Status: round 5 triaged
 
 ## Scope
 
@@ -188,6 +188,37 @@ Path (g) has no setting in `lefthook.yml` that turns the hiding off, so its cont
 
 - Claude Opus 5.5 pre-review (`ffc022c0`, predicted verdict: merge): 0 P0, 0 P1, 2 review-file P2 (header omitted security lanes 4–5 and Scope omitted the test file and backstop docs; no in-worktree Vitest/test-clocks run recorded after `ce3f0fa7`). Both fixed in this commit.
 - Neon reviewer (`ffc022c0`, advisory, verdict: merge): 0 P0, 0 P1, 0 P2. All nine `fixed`-group paths and the SEC4-1 guard verified.
+
+## Finding check (Claude Fable 5.2), round 5
+
+On head `dfde396d` (`~/code/tscache-reports/reviews/step-156/check-5.md`), by reading only. Summary: 0 valid, 1 partly, 0 invalid, 0 decision. R5-1 is PARTLY, P2 rather than the gate's P1: both configuration changes the gate names would leave the two tests green, but on the `notes.txt` path the commit's outcome is the same whether Biome runs or is skipped, and the empty-commit half needs an edit to the Biome job's file template and would refuse an empty commit rather than let a bad one through. Recommended fix, taken here: a recording Biome wrapper first on `PATH`, an assertion that Biome ran on `notes.txt`, and an empty commit over a tracked `a.ts` with an unstaged lint error, with a gitleaks stub that fails when run.
+
+## Codex round 5
+
+On head `dfde396d`. One P1; the earlier deletion-only and Biome-to-type-check findings confirmed fixed; host `bun run ci` exit 0; verdict: merge after fixes. This is the third round running with a finding on the pre-commit hook tests (R3-1, R4-1, R5-1); this one concerns what the tests assert about Biome's path, not a path without a test.
+
+| #    | Sev | Finding                                                                                                                                                                                                                                                                                                                                 | Validation                                                                                                                                                                                                                                                                                                                   | Fix                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Commit                 |
+| ---- | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| R5-1 | P1  | Two pre-commit tests can pass when Biome takes the wrong path: with `glob: "*.ts"` on the Biome job, path (f) (`notes.txt`) still sees the type-check marker and a non-zero status; with Biome on `{all_files}`, path (h) (empty commit) stays green because its only tracked file is `seed.txt`; the gitleaks stub exits 0 even if run | Partly valid, P2 (finding check above): both changes leave the tests green, by the gate's and the check's reading, and rows (f) and (h) of the path table claimed more than the tests asserted ("Biome runs", "every job is skipped"). No hook behaviour is wrong: the fix is in the tests only, `lefthook.yml` is unchanged | `scripts/check-push-email.test.ts`: `stubBin` makes a stub directory, passed first on `PATH` through `runPreCommit`'s `path` parameter. Its `biome` appends its arguments to `biome.log`, then `exec`s the repository's Biome (`BIOME`; the `existsSync(BIOME)` guard in `hookRepo` is unchanged); `bunx biome` takes the first `biome` on `PATH`, checked by hand before the change and by the path (f) assertion. Its `gitleaks` appends to `gitleaks.log` and exits 1. Path (f) also asserts that `biome.log` names `notes.txt`. Path (h) commits a clean `a.ts` with the seed, overwrites it unstaged with the `debugger;` body of path (c), and asserts that `biome.log` and `gitleaks.log` are empty, `ran.log` is empty and the status is 0. Every earlier assertion is kept | `91491e13`, `a5ccdac4` |
+
+`a5ccdac4` only rewraps a comment that `91491e13` added; the director may fold it into `91491e13`.
+
+### Fail-first
+
+In a scratch copy outside the worktree (`lefthook.yml`, `biome.json`, `package.json`, the test file and `scripts/check-push-email.ts` copied, `node_modules` linked), the two cases were run on their own (`vitest run -t <name>`) with one change to the copied `lefthook.yml` at a time. With the file unchanged, both passed; after the last change the copy was restored and compared equal to the tracked file (`cmp`).
+
+| Change to the copied `lefthook.yml`                                     | Case | Result                                                                                                                                          |
+| ----------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Biome job `glob: "*.ts"` added                                          | (f)  | fails: `expected [] to include 'notes.txt'` (Lefthook logged `biome (skip) no files for inspection`)                                            |
+| Biome `{staged_files}` → `{all_files}`                                  | (h)  | fails: `biome.log` holds Biome's arguments and the tracked files; Biome refused `a.ts` (`This is an unexpected use of the debugger statement.`) |
+| gitleaks `run: gitleaks git --staged --pre-commit --redact {all_files}` | (h)  | fails: `gitleaks.log` holds `ran`                                                                                                               |
+
+### Checks
+
+- `./node_modules/.bin/tsc --noEmit -p .` and `-p packages/tscache`: exit 0 on both.
+- `bunx --no-install vitest run scripts/check-push-email.test.ts`: 1 file, 80 tests passed.
+- `bun scripts/test-clocks.ts`: "239 files clean".
+- `bun run knip`: exit 0 (two configuration hints only).
 
 ## Contract-test changes
 
