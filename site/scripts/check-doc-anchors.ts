@@ -18,7 +18,12 @@
 //     HTML blocks hold no inline code token, so they hold no anchor. A
 //     Markdown file that a page includes (`<!--@include: …-->`), such as the
 //     repository's CHANGELOG.md on the changelog page, is shown as part of
-//     that page, so the no-argument run checks it as a page of its own.
+//     that page, so the no-argument run checks it as a page of its own,
+//     where a problem is reported on the file's own line. Each page is then
+//     also read with its includes expanded by VitePress, as the site shows
+//     it: an anchor only that text holds (a line range or a region can take
+//     a line out of a fence, so it renders as prose) is checked too, and a
+//     problem with it names its line on the expanded page.
 //   - Sources are parsed by TypeScript 6's compiler API (the site's TypeDoc
 //     pins it; TypeScript 7 has no JS API). A symbol resolves when the file
 //     declares it at top level (a function, class, variable, type,
@@ -56,7 +61,13 @@ const ANCHOR_LIKE =
 
 export interface Anchor {
   file: string;
+  /**
+   * The 1-based line the anchor is on: a line of `file`, or, when `expanded`, a line of the page
+   * with its includes expanded.
+   */
   line: number;
+  /** Set when the anchor came in with an include and is shown only on the expanded page. */
+  expanded?: true;
   path: string;
   symbol: string;
   /**
@@ -73,6 +84,7 @@ export interface Anchor {
 export interface Problem {
   file: string;
   line: number;
+  expanded?: true;
   anchor: string;
   message: string;
 }
@@ -388,7 +400,13 @@ export function checkAnchors(
   for (const a of anchors) {
     const anchor = `${a.path}#${a.symbol}`;
     const report = (message: string) =>
-      problems.push({ file: a.file, line: a.line, anchor, message });
+      problems.push({
+        file: a.file,
+        line: a.line,
+        ...(a.expanded && { expanded: a.expanded }),
+        anchor,
+        message,
+      });
     if (a.malformed) {
       report("not a checkable anchor: name a symbol as `name` or `Top.member`");
       continue;
@@ -453,7 +471,9 @@ const CODE_SPAN = /(?<!`)(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?(?<!`)\1(?!`)/g;
 /** `text` with its fenced code and code spans removed, so a directive shown as code is not read. */
 function outsideCode(text: string): string {
   let fence: string | undefined;
-  const prose = text.split("\n").map((line) => {
+  // A CRLF line keeps its `\r` after a split on `\n`, and a closing fence then never matches.
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const prose = lines.map((line) => {
     if (fence !== undefined) {
       const marker = CLOSE_FENCE.exec(line)?.[1];
       if (
@@ -506,6 +526,88 @@ export function includedPages(
   return found;
 }
 
+/** Expands a page's includes as VitePress does; `path` is the page's path on disk. */
+type ExpandIncludes = (markdown: string, path: string) => Promise<string>;
+
+/**
+ * An expander built on VitePress's Markdown renderer. VitePress expands a page's includes only when
+ * it renders the page (`renderAsync`, given the page's path), and leaves the expanded text in
+ * `env.src`: a line range or a region is sliced out there, so a line that is fenced code in the
+ * included file can be prose on the page.
+ */
+async function includeExpander(): Promise<ExpandIncludes> {
+  const md = await createMarkdownRenderer(join(ROOT, "site"));
+  return async (markdown, path) => {
+    const env: { path: string; src?: string } = { path };
+    await md.renderAsync(markdown, env);
+    return env.src ?? markdown;
+  };
+}
+
+/** What decides an anchor's problems: its text and its link's target. */
+const verdictOf = (a: Anchor) => `${a.path}#${a.symbol}\n${a.target}`;
+
+/**
+ * The anchors that only the `pages` with their includes expanded show, such as one a line range
+ * takes out of a fence. An anchor whose text and target one of the `own` anchors (those of the
+ * pages and included files read on their own) already has is left out: it has the same problems,
+ * which are reported on that file's own line. An anchor on a line the expansion leaves as the
+ * page wrote it keeps the page's line; any other is `expanded`.
+ */
+async function expandedAnchors(
+  pages: readonly string[],
+  texts: readonly string[],
+  own: readonly Anchor[],
+  find: FindAnchors,
+  expand: ExpandIncludes,
+): Promise<Anchor[]> {
+  const seen = new Set(own.map(verdictOf));
+  const found: Anchor[] = [];
+  for (const [i, page] of pages.entries()) {
+    const markdown = texts[i] ?? "";
+    const src = await expand(markdown, resolve(ROOT, page));
+    if (src === markdown) continue;
+    const toPage = pageLines(markdown, src);
+    for (const a of find(page, src)) {
+      if (seen.has(verdictOf(a))) continue;
+      seen.add(verdictOf(a));
+      const line = toPage(a.line);
+      found.push(
+        line === undefined ? { ...a, expanded: true } : { ...a, line },
+      );
+    }
+  }
+  return found;
+}
+
+/**
+ * Maps a 1-based line of the expanded text to the page's line, for the lines before the first
+ * include and after the last; a line in between came in with an include, or sits between two, and
+ * maps to undefined.
+ */
+function pageLines(
+  markdown: string,
+  src: string,
+): (line: number) => number | undefined {
+  const page = markdown.split("\n");
+  const expanded = src.split("\n");
+  const shorter = Math.min(page.length, expanded.length);
+  let before = 0;
+  while (before < shorter && page[before] === expanded[before]) before++;
+  let after = 0;
+  while (
+    after < shorter - before &&
+    page[page.length - 1 - after] === expanded[expanded.length - 1 - after]
+  )
+    after++;
+  return (line) => {
+    if (line <= before) return line;
+    if (line > expanded.length - after)
+      return line - (expanded.length - page.length);
+    return undefined;
+  };
+}
+
 /** What `git ls-files` printed, and its exit code. */
 export interface Listing {
   exitCode: number;
@@ -551,15 +653,19 @@ export async function run(
     return 1;
   }
   const find = await anchorReader();
-  const cache = new Map<string, Declarations | undefined>();
-  let count = 0;
-  const problems = pages.flatMap((page) => {
-    const anchors = find(page, readFileSync(resolve(ROOT, page), "utf8"));
-    count += anchors.length;
-    return checkAnchors(anchors, read, cache);
-  });
+  const expand = await includeExpander();
+  const texts = pages.map((page) => readFileSync(resolve(ROOT, page), "utf8"));
+  const own = pages.flatMap((page, i) => find(page, texts[i] ?? ""));
+  const anchors = [
+    ...own,
+    ...(await expandedAnchors(pages, texts, own, find, expand)),
+  ];
+  const problems = checkAnchors(anchors, read);
   for (const p of problems) {
-    console.error(`${p.file}:${p.line}: ${p.anchor}: ${p.message}`);
+    const where = p.expanded
+      ? `${p.file}, line ${p.line} of the page with its includes expanded`
+      : `${p.file}:${p.line}`;
+    console.error(`${where}: ${p.anchor}: ${p.message}`);
   }
   if (problems.length > 0) {
     console.error(
@@ -567,7 +673,9 @@ export async function run(
     );
     return 1;
   }
-  console.log(`doc-anchors: ${count} anchors in ${pages.length} pages resolve`);
+  console.log(
+    `doc-anchors: ${anchors.length} anchors in ${pages.length} pages resolve`,
+  );
   return 0;
 }
 

@@ -582,6 +582,18 @@ describe("check-doc-anchors: included pages", () => {
     });
     expect(includedPages(["site/a.md"], read)).toEqual(["site/real.md"]);
   });
+  it("closes a CRLF fence, so a directive after it is found and one inside it is not", () => {
+    const read = reader({
+      "site/a.md": "```md\r\ncode\r\n```\r\n<!--@include: ./real.md-->\r\n",
+      "site/b.md":
+        "~~~\r\n<!--@include: ./fenced.md-->\r\n~~~\r\n<!--@include: ./after.md-->\r\n",
+      "site/real.md": "",
+      "site/fenced.md": "",
+      "site/after.md": "",
+    });
+    expect(includedPages(["site/a.md"], read)).toEqual(["site/real.md"]);
+    expect(includedPages(["site/b.md"], read)).toEqual(["site/after.md"]);
+  });
 });
 
 describe("check-doc-anchors: the command", () => {
@@ -612,6 +624,59 @@ describe("check-doc-anchors: the command", () => {
     expect(error).toHaveBeenCalledWith(
       `${page}:1: ${own}#gone: ${own} declares no gone`,
     );
+  });
+
+  /** Writes `files` to a new temporary folder and returns its path. */
+  const folder = (files: Record<string, string>): string => {
+    const dir = mkdtempSync(join(tmpdir(), "doc-anchors-"));
+    for (const [name, text] of Object.entries(files)) {
+      writeFileSync(join(dir, name), text);
+    }
+    return dir;
+  };
+
+  it("checks an anchor that a line-range include takes out of a fence, as the page shows it", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const own = "site/scripts/check-doc-anchors.test.ts";
+    // The middle line is code in part.md, but the page includes only that line, so the site
+    // renders it as a paragraph with a link.
+    const dir = folder({
+      "page.md": "Intro.\n\n<!--@include: ./part.md{2,2}-->\n",
+      "part.md": `\`\`\`md\n[\`${own}#gone\`](${BLOB}${own})\n\`\`\`\n`,
+    });
+    const page = join(dir, "page.md");
+    const listed = () => ({ exitCode: 0, stdout: `${own}\n`, stderr: "" });
+    try {
+      expect(await run([page], listed)).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+    expect(error).toHaveBeenCalledWith(
+      `${page}, line 5 of the page with its includes expanded: ${own}#gone: ${own} declares no gone`,
+    );
+  });
+
+  it("reports an anchor a page includes whole once, on the included file's own line", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const own = "site/scripts/check-doc-anchors.test.ts";
+    const dir = folder({
+      "page.md": "Intro.\n\n<!--@include: ./part.md-->\n",
+      "part.md": `Part.\n\n[\`${own}#gone\`](${BLOB}${own})\n`,
+    });
+    const page = join(dir, "page.md");
+    const part = join(dir, "part.md");
+    const listed = () => ({ exitCode: 0, stdout: `${own}\n`, stderr: "" });
+    try {
+      expect(await run([page, part], listed)).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [`${part}:3: ${own}#gone: ${own} declares no gone`],
+    ]);
   });
 
   it("checks the Markdown files the pages include when given no page", async () => {
