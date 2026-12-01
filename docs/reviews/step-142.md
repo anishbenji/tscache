@@ -779,3 +779,23 @@ Not normative: the React example's README bullet (R4-5), which now matches `src/
 - `git diff 92e39d56 -- packages/tscache/src examples/react-lwcharts/src site/snippets`: empty.
 - `git merge-tree --write-tree origin/main HEAD` with `origin/main` at `e93f1d30`: exit 0.
 - `heavy-run.sh "142 r4 ci" bun run ci` on `a2a2c4e9` with this file uncommitted: the first run stopped at Biome's format check on this file's new tables (uncommitted; formatted with `biome check --write`); the second exited 0. Vitest 199 files, 4086 tests; the event orders at bound 5, 2 files, 6 tests; Playwright 235 passed; every size entry within its budget (`worker` 21.60 kB of 22.08 kB brotli); the bench smoke passed; publint and attw clean; Knip clean; Fallow's audit gate passed with no issue in the 44 changed files (2 inherited findings excluded, as on `main`); `fallow health` 96 (floor 95); gitleaks found no leaks.
+
+## Merge of `origin/main` (`78fed13b`)
+
+`626038e1` merges `origin/main` at `78fed13b` (step 147, #193: the fetcher's identity at the import) on top of `7d8472a3`, which merged #192 and #188. `bun.lock` did not change. Four files conflicted; each resolution keeps both steps:
+
+- `packages/tscache/src/rpc/server.ts`, `#init`: step 147's `url = await this.#orchestrator.load(fetcher)` and `this.#installed(url)`, so the identity is the URL `load()` resolves with, and step 142's `else` branch, where an `init` that names no fetcher awaits `this.#orchestrator.settled()`. The order is unchanged: `load()` or `settled()`, then `ready = true`, `init-ok` and `#afterInit` in the same step; `#afterInit` sends the `superseded` replay, then the `authInvalid` replay, then calls `onFirstInit(this.#module, this.#script)` with the imported URL. `#installed` and `#afterInit` merged without conflict and keep both steps' comments.
+- `packages/tscache/src/orchestrator/orchestrator.ts` merged without conflict and was checked by hand: `load()` returns `Promise<string>`. The first load returns the URL `#import` gives (`importedUrl(module)`); a joining load awaits `#loading` for the URL, then runs step 142's `#update(context, true)` for other material or awaits `#authUpdate`, and returns the URL after it. `settled()` still returns `#authUpdate`, and `#update`'s `joining` path still never restores auth.
+- `docs/architecture.md`, §4.7 Loading (N30): step 142's text on joins, `settled()` and the unbounded wait, with step 147's sentence on `load()`'s identity added after N141's. Step 147's "The fetcher's identity" bullet and step 142's handshake replay text merged without conflict.
+- `CHANGELOG.md`: one `## [Unreleased]` with one `### Fixed`, in merge order: #191 (step 152), #188 (step 144), #193 (step 147), then step 142's bullet.
+- `docs/INDEX.md`, re-measured on the merged tree (`wc -c`, 1 KB = 1,000 bytes): `docs/architecture.md` 426.2 KB (426,229 bytes), `docs/decisions/` 257.3 KB (257,292 bytes), 150 files, N1 to N142, `docs/releases/` 30.7 KB (30,725 bytes). `site/` stays 318.6 KB of Markdown in 42 pages, `site/api/` excluded (step 147 changed no page). Every other sized row measured as listed.
+
+### Results (merge of `78fed13b`)
+
+- `./node_modules/.bin/tsc --noEmit -p packages/tscache` (`bunx tsc`): clean. `bun run knip`: clean.
+- `bunx vitest run packages/tscache/test/orchestrator.test.ts packages/tscache/test/fetcher-identity.test.ts packages/tscache/test/deploy-skew-rpc.test.ts packages/tscache/test/orchestrator-deploy-skew.test.ts`: 4 files, 164 tests passed.
+- `bun scripts/test-clocks.ts`: 250 files clean.
+- `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams in 106 pages parse).
+- `bun run build && bun run size`: exit 0, every entry within `main`'s budgets, which this merge does not change (`worker` 21.67 kB of 22.08 kB brotli).
+- `heavy-run.sh "142 merge 147 ci" bun run ci` on `626038e1` with this file uncommitted: exit 0. Vitest 200 files, 4134 tests; the event orders at bound 5, 2 files, 6 tests; Playwright 237 passed; every size entry within its budget; the bench smoke passed; publint and attw clean; Knip clean; Fallow's audit gate passed with no issue in the 44 changed files (2 inherited unresolved imports in `e2e/support.ts` excluded, as on `main`); `fallow health` 96 (floor 95); gitleaks found no leaks.
+- `git merge-tree --write-tree origin/main HEAD` with `origin/main` at `78fed13b`: exit 0.
