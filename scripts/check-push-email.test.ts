@@ -879,7 +879,9 @@ describe("lefthook.yml pre-push", () => {
 // not fetch an unlocked latest. Biome and commitlint name their package too
 // (`-p`): their bin names belong to unrelated npm packages, which bunx would
 // otherwise run from its cache (step 157, security lane run 1, S1.1 and S1.2;
-// Codex round 1, R1-1).
+// Codex round 1, R1-1). Any `bunx` or `bun x` in a command counts, not only a
+// leading one, so a new command such as `FOO=1 bunx …` is checked too, and
+// `scripts/ci.sh` runs Biome the same way (security lane run 5, S5.2).
 describe("lefthook.yml bunx commands", () => {
   type Job = { run?: string; group?: { jobs: Job[] } };
 
@@ -898,10 +900,11 @@ describe("lefthook.yml bunx commands", () => {
           typeof hook === "object" && hook !== null && "jobs" in hook,
       )
       .flatMap((hook) => runs(hook.jobs))
-      .filter((run) => run.startsWith("bunx"));
+      .filter((run) => /\bbun\s*x\b/.test(run));
     expect(commands).toHaveLength(5);
     for (const command of commands) {
       expect(command.startsWith("bunx --no-install "), command).toBe(true);
+      expect(command.match(/\bbun\s*x\b/g), command).toHaveLength(1);
       if (/ biome /.test(command)) {
         expect(command, command).toContain("-p @biomejs/biome biome ");
       }
@@ -915,6 +918,13 @@ describe("lefthook.yml bunx commands", () => {
     expect(
       commands.filter((c) => c.includes(" -p @commitlint/cli commitlint ")),
     ).toHaveLength(1);
+  });
+
+  it("runs Biome in scripts/ci.sh with --no-install, by package", () => {
+    const lines = readFileSync(join(ROOT, "scripts", "ci.sh"), "utf8")
+      .split("\n")
+      .filter((line) => /\bbiome\b/.test(line) && !line.startsWith("#"));
+    expect(lines).toEqual(["bunx --no-install -p @biomejs/biome biome ci ."]);
   });
 });
 
@@ -1215,7 +1225,9 @@ describe("lefthook.yml pre-commit", () => {
   // install cache is empty, so the hook's `bunx --no-install -p @biomejs/biome`
   // finds nothing to run. It must stop there, before the type check, and
   // install nothing, rather than fetch an unlocked Biome (Codex round 1, R1-1).
-  // No network: --no-install never contacts the registry.
+  // The registry is pinned to an unreachable address (http://127.0.0.1:9/), so
+  // even a regression that drops --no-install fails fast, offline, without
+  // contacting npm (security lane run 5, S5.1).
   it("refuses the commit without installing anything when Biome is missing", () => {
     hookRepo(0);
     rmSync(repoBiome());
@@ -1224,6 +1236,8 @@ describe("lefthook.yml pre-commit", () => {
     stage("a.ts", "export const x = 1;\n");
     const result = runPreCommit(["--job", "fixed"], [], {
       BUN_INSTALL_CACHE_DIR: cache,
+      BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/",
+      NPM_CONFIG_REGISTRY: "http://127.0.0.1:9/",
     });
     const output = result.stdout + result.stderr;
     expect(output).toContain("Stopping because --no-install was passed");

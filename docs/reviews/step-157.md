@@ -1,6 +1,6 @@
 # Step 157 — `bunx --no-install -p @biomejs/biome`, and what `bun run ci` re-checks per commit
 
-Branch: `chore/157-ci-guard-comments` · Reviewers: Claude security lanes 1 to 4, pre-reviews 1 to 3 (Claude and Neon, advisory), Codex round 1 · Rounds: 1 · Status: round 1 fixed, awaiting round 2 · Verdict after triage: merge after fixes (round 1)
+Branch: `chore/157-ci-guard-comments` · Reviewers: Claude security lanes 1 to 5, pre-reviews 1 to 3 (Claude and Neon, advisory), Codex round 1 · Rounds: 1 · Status: round 1 fixed, awaiting round 2 · Verdict after triage: merge after fixes (round 1)
 
 Changelog: none (internal)
 
@@ -8,7 +8,7 @@ Changelog: none (internal)
 
 Two P3 findings from step 156's security reviews (outside the repository, `~/code/tscache-reports/reviews/step-156/`):
 
-- **Round 4, S4.1.** `bunx biome` resolves the binary name, not `@biomejs/biome`. With no local Biome it installs the unrelated npm package `biome` (0.3.3, an environment-variable manager) and runs it. The parent thread inspected the cached copy: no install scripts, and its preflight only creates an empty `~/.biome`. Benign today, but an unknown package fetched by a hook is a supply-chain hole. The three Biome commands now run as `bunx --no-install biome`: the pre-commit and pre-push jobs in `lefthook.yml` (lines 23 and 77 since the merge of `origin/main`; see "Merge of `origin/main`") and `scripts/ci.sh` line 59; security lane run 1 tightened them to `bunx --no-install -p @biomejs/biome biome`. The parent thread put this change first, in its own commit, on 2026-11-30.
+- **Round 4, S4.1.** `bunx biome` resolves the binary name, not `@biomejs/biome`. With no local Biome it installs the unrelated npm package `biome` (0.3.3, an environment-variable manager) and runs it. The parent thread inspected the cached copy: no install scripts, and its preflight only creates an empty `~/.biome`. Benign today, but an unknown package fetched by a hook is a supply-chain hole. The three Biome commands now run as `bunx --no-install biome`: the pre-commit and pre-push jobs in `lefthook.yml` (lines 23 and 77 since the merge of `origin/main`; see "Merge of `origin/main`") and `scripts/ci.sh` line 60; security lane run 1 tightened them to `bunx --no-install -p @biomejs/biome biome`. The parent thread put this change first, in its own commit, on 2026-11-30.
 - **Round 1, P3-2.** Two comments claimed more than `bun run ci` does. `scripts/ci.sh` said it re-runs "the commit-time checks over every commit"; `.claude/hooks/guard-bash.ts` said a hook bypass "is caught before merge however it was done". `bun run ci` re-checks gitleaks and commitlint over every commit of the branch; the type check, Biome, Knip and the tests run once, on the checked-out tree (Codex round 1, R1-2; before that the comments said "on the head only"). Both comments now say that; the guard's header adds that a commit that skipped the other checks is caught only if that tree still fails them or review notices. `.claude/hooks/guard-bash.sh` and `.claude/hooks/guard-bash.test.sh` (lines 187–189, pre-review 1) carried shorter forms of the same claim and are corrected the same way.
 
 `scripts/ci.sh` and `.claude/hooks/` are protected paths. User decision 168 A (2026-11-27) authorizes the `scripts/ci.sh` and `guard-bash.ts` comment edits; the `--no-install` line is the parent thread's instruction of 2026-11-30; the matching comment-only edits in `guard-bash.sh` and `guard-bash.test.sh` (zero logic or test-case changes) were approved by the director under the standing full decision authority (2026-11-28), and the PR stays user-merge only (`Never` paths). The guard is frozen (decision of 2026-10-03): its behaviour and tests do not change, only comment lines.
@@ -17,11 +17,12 @@ The other statements P3-2 lists (`AGENTS.md` line 37, `CLAUDE.md` line 5, `docs/
 
 ## Changed lines
 
-- `scripts/ci.sh`: line 59, `bunx biome ci .` to `bunx --no-install -p @biomejs/biome biome ci .` (security lane run 1, S1.1), is the one non-comment change. Every other changed line is a comment. The other `bunx` calls in `scripts/ci.sh` are unchanged: they run after `bun install --frozen-lockfile`.
+- `scripts/ci.sh`: line 60, `bunx biome ci .` to `bunx --no-install -p @biomejs/biome biome ci .` (security lane run 1, S1.1), is the one non-comment change. Every other changed line is a comment. The other `bunx` calls in `scripts/ci.sh` are unchanged: they run after `bun install --frozen-lockfile`.
 - `.claude/hooks/guard-bash.ts`, `.claude/hooks/guard-bash.sh` and `.claude/hooks/guard-bash.test.sh` (lines 187–189, PR1-2): comment lines only.
 - `lefthook.yml` (line numbers of the merged file): the two Biome `run:` commands (lines 23 and 77, `bunx --no-install -p @biomejs/biome biome`; line 23 is now inside step 156's piped `fixed` group), and after security lane run 1 (S1.2) commitlint (line 40, `bunx --no-install -p @commitlint/cli commitlint`), Knip (line 79) and Vitest (line 88), which gain `--no-install`.
 - `scripts/check-push-email.test.ts` (merge of `origin/main`): the pre-commit runtime tests' set-up, so that the pinned Biome command finds Biome in the throwaway repository. See "Merge of `origin/main`".
 - `scripts/check-push-email.test.ts` (Codex round 1, R1-1): two regression tests for `--no-install`, and an optional environment parameter on `runPreCommit`. See "Codex round 1".
+- `scripts/check-push-email.test.ts` (security lane run 5, S5.1 and S5.2): the Biome-missing test pins an unreachable registry, the static test matches `bunx` or `bun x` anywhere in a command, and a new static test checks the `scripts/ci.sh` Biome line. See "Post-round-1 security lane 5 and Neon review".
 
 The comment-only claim was checked on `c29af285..7529a7e1`: `git diff -U0 c29af285..7529a7e1 -- scripts/ci.sh .claude/hooks | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | grep -vE '^[+-](#|//)'` prints nothing (and the same check on `f892650b..257e4a53 -- .claude/hooks` under Verification below prints nothing).
 
@@ -33,7 +34,7 @@ The comment-only claim was checked on `c29af285..7529a7e1`: `git diff -U0 c29af2
 
 Run 1 (Claude), base `68d2f1d9`, head `7529a7e1`: P0 0, P1 0, P2 0, P3 2. The director took option A for both (`~/code/tscache-reports/decisions-resolved.md`, "step 157 security lane 1").
 
-- **S1.1 P3: fixed in `5fcf7a44`.** `--no-install` skips installing, not running an existing cached bunx install: after a plain `bunx biome` with no local Biome, the unrelated npm `biome` stays in Bun's cache (`.bunx-<uid>/biome@latest/`), and a later hook in a checkout without `node_modules` runs it with `check --write`. The three Biome commands (`lefthook.yml` lines 23 and 77 of the merged file, `scripts/ci.sh` line 59) now run `bunx --no-install -p @biomejs/biome biome …`, which looks for a cached `@biomejs/biome`, not `biome`, and stops when there is neither a local copy nor a cached bunx copy of `@biomejs/biome@latest`. Such a cached copy is the real Biome package, at whatever version was latest when it was fetched rather than the locked one; the same holds for `@commitlint/cli@latest` (S1.2), as Run 2 notes for Knip and Vitest. That case was not probed separately. `scripts/commitlint-config.test.sh` line 8 still runs a plain `bunx commitlint`; `scripts/ci.sh` runs it after `bun install --frozen-lockfile`, so the local copy wins.
+- **S1.1 P3: fixed in `5fcf7a44`.** `--no-install` skips installing, not running an existing cached bunx install: after a plain `bunx biome` with no local Biome, the unrelated npm `biome` stays in Bun's cache (`.bunx-<uid>/biome@latest/`), and a later hook in a checkout without `node_modules` runs it with `check --write`. The three Biome commands (`lefthook.yml` lines 23 and 77 of the merged file, `scripts/ci.sh` line 60) now run `bunx --no-install -p @biomejs/biome biome …`, which looks for a cached `@biomejs/biome`, not `biome`, and stops when there is neither a local copy nor a cached bunx copy of `@biomejs/biome@latest`. Such a cached copy is the real Biome package, at whatever version was latest when it was fetched rather than the locked one; the same holds for `@commitlint/cli@latest` (S1.2), as Run 2 notes for Knip and Vitest. That case was not probed separately. `scripts/commitlint-config.test.sh` line 8 still runs a plain `bunx commitlint`; `scripts/ci.sh` runs it after `bun install --frozen-lockfile`, so the local copy wins.
 - **S1.2 P3: fixed in `5fcf7a44`.** `bunx commitlint`, `bunx knip` and `bunx vitest run` in `lefthook.yml` fetched an unlocked latest when the local binary was missing. Commitlint's bin name differs from its package (`@commitlint/cli`), so it runs as `bunx --no-install -p @commitlint/cli commitlint`; `knip` and `vitest` are both package and bin names (`node_modules/<package>/package.json` `bin`), so they gain `--no-install` only. The `.claude/settings.json` allow-list goes to a later tooling step (see "Other `bunx biome` hits").
 
 Scratch runs (Bun 1.4.5), in an empty directory outside the worktree, `PATH` reduced to Bun's directory, `/usr/bin` and `/bin`. For S1.1, `BUN_INSTALL_CACHE_DIR` pointed at a scratch cache holding a fake `.bunx-501/biome@latest/` entry (a `package.json`, `node_modules/biome/` with a shell script that prints a marker, the `node_modules/.bin/biome` link, the directory mode 700 and an empty `biome@latest.lock`, as Bun writes them; Bun ignored the entry until the mode and lock matched). The real `~/.bun/install/cache` was not touched.
@@ -138,6 +139,21 @@ Checks on the fix commit `f055fbb7`, with the newest `~/.nvm` Node first on `PAT
 - `bun run typecheck`: exit 0.
 - `~/code/tscache-reports/bin/heavy-run.sh "157 r1 ci" bun run ci`: exit 0. Vitest ran 196 files and 4042 tests, all passed. The event orders at bound 5 passed (2 files, 6 tests). Playwright passed 230 tests, and the bench smoke passed.
 - `git merge-tree --write-tree origin/main HEAD` against `origin/main` at `e93f1d30`: exit 0, no conflicts.
+
+### Post-round-1 security lane 5 and Neon review
+
+Security lane run 5 (Claude Opus 5.5, `~/code/tscache-reports/reviews/step-157/security-5.md`), base `e93f1d30`, head `b72e0722`: P0 0, P1 0, P2 2, P3 0. The Neon post-r1 review found the same two items. Both found zero issues in `lefthook.yml`, `scripts/ci.sh` and `.claude/hooks/`, which this fix leaves unchanged; only `scripts/check-push-email.test.ts` and this file change.
+
+- **S5.1 P2: fixed.** The Biome-missing runtime test passed only `BUN_INSTALL_CACHE_DIR`, so a regression that dropped `--no-install` would fetch from the real registry, and with `-p` dropped too, install and run the unrelated npm `biome`. The test now also sets `BUN_CONFIG_REGISTRY` and `NPM_CONFIG_REGISTRY` to `http://127.0.0.1:9/`, and its comment says so.
+- **S5.2 P2: fixed.** The static test counted only commands starting with `bunx`, so a new hook command written as `FOO=1 bunx …` or `bun x …` was not checked, and nothing tested the Biome command in `scripts/ci.sh` (line 60). The static test now counts every command matching `/\bbun\s*x\b/` (still exactly five, each with one such call, starting `bunx --no-install `). A new test reads `scripts/ci.sh` and asserts its only non-comment Biome line is `bunx --no-install -p @biomejs/biome biome ci .`.
+- **Note: fixed.** Scope, Changed lines and S1.1 cited `scripts/ci.sh` line 59; the command is on line 60 since round 1 added a comment line.
+
+Red, then green (`vitest run scripts/check-push-email.test.ts` in a scratch copy of `scripts/`, `lefthook.yml` and the configs under `/tmp`, with the worktree's `node_modules` linked, so the worktree's `lefthook.yml` and `scripts/ci.sh` were never edited):
+
+- `scripts/ci.sh` line 60 reverted to `bunx biome ci .`: the new test fails, `expected [ 'bunx biome ci .' ] to deeply equal [ Array(1) ]`.
+- A sixth hook command `FOO=1 bunx fallow-health`, and separately `bun x --no-install fallow-health`: the static test fails, `expected [ …(6) ] to have a length of 5 but got 6`.
+- The pre-commit Biome line without `--no-install`: the runtime test fails offline with `error: ConnectionRefused downloading package manifest @biomejs/biome`; no environment had to be added by hand.
+- The unchanged copy, and the worktree: 83 tests pass (82 before plus the `scripts/ci.sh` test).
 
 ## Contract-test changes
 
