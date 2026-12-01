@@ -132,6 +132,13 @@ Red, then green (Bun 1.4.5, `bunx --no-install vitest run scripts/check-push-ema
 
 Comment-only proof on the working tree against `db071b41`: `git diff -U0 db071b41 -- scripts/ci.sh .claude/hooks | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | grep -vE '^[+-](#|//)'` prints nothing (exit 1). `bash -n` on `scripts/ci.sh`, `.claude/hooks/guard-bash.sh` and `.claude/hooks/guard-bash.test.sh`: no errors. `bash .claude/hooks/guard-bash.test.sh`: `guard-bash: all cases pass`. `bun scripts/test-clocks.ts`: `test-clocks: 242 files clean`.
 
+Checks on the fix commit `f055fbb7`, with the newest `~/.nvm` Node first on `PATH`:
+
+- The commit passed its own pre-commit hook (gitleaks, then the `fixed` group: the pinned Biome, then the type check) and its commit-msg hook (commitlint).
+- `bun run typecheck`: exit 0.
+- `~/code/tscache-reports/bin/heavy-run.sh "157 r1 ci" bun run ci`: exit 0. Vitest ran 196 files and 4042 tests, all passed. The event orders at bound 5 passed (2 files, 6 tests). Playwright passed 230 tests, and the bench smoke passed.
+- `git merge-tree --write-tree origin/main HEAD` against `origin/main` at `e93f1d30`: exit 0, no conflicts.
+
 ## Contract-test changes
 
 None.
