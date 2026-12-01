@@ -1,6 +1,6 @@
 # Step 165 — the changelog on the site, the Unreleased workflow, and the backfill since 0.2.0
 
-Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Rounds: 0 · Status: pre-review 1 fixed, awaiting review
+Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Rounds: 1 · Status: Codex round 1 fixed; awaiting round 2
 
 ## Scope
 
@@ -32,11 +32,12 @@ pull request is for the user's merge.
 
 ### The backfill
 
-`git log --merges --oneline v0.2.0..HEAD`, re-run at `1fbce632` in pre-review 1, lists pull requests
-#143 to #186, merged on `main` before this branch left it, and #190, which arrived with the merge of
-`origin/main` at `1fbce632`. Each one was sorted by what a user of the package, of an example or
+`git log --merges --oneline v0.2.0..HEAD`, re-run at `da42d2f1` in round 1, lists 40 merged pull
+requests: #143 to #186, merged on `main` before this branch left it; #190, which arrived with the
+merge of `origin/main` at `1fbce632`; and #187, #189 and #191, which arrived with the merge at
+`da42d2f1`. Each one was sorted by what a user of the package, of an example or
 integration, or a reader of the site sees, from the pull request's subject, its review file and
-`docs/releases/0.3.0.md`. Every number from #143 to #190 is in one of three groups:
+`docs/releases/0.3.0.md`. Every number from #143 to #191 is in one of three groups:
 
 - **User-visible, with an entry:** memory budgets (#150) and the restore fix inside them (#159);
   calendar intervals and the `grid` entry (#161); deploy-skew detection (#180), with the superseded
@@ -46,17 +47,20 @@ integration, or a reader of the site sees, from the pull request's subject, its 
   (#173); the error messages that no longer print snapshot values (#174, #177); the Solid 2.0.3
   upgrade of the integration and examples (#151); the site's diagrams (#170, #171, #172, #179) and
   its guides for each feature, with the READMEs and site pages brought up to date after memory
-  budgets (#156).
+  budgets (#156); the logout fence for the relayed `clearAll` (#191), whose `Fixed` entry it brought
+  with it from `main`.
 - **Internal, without an entry:** review checklists, workflow and agent rules, CI and hook changes,
   dev-dependency and Dependabot updates (the examples' chart library among them), mutation and size
   budgets, design and review-update documents, and the `docs/INDEX.md` re-measure (#143, #145, #152
-  to #155, #157, #158, #163, #165, #167, #169, #176, #178, #181 to #184, #190).
+  to #155, #157, #158, #163, #165, #167, #169, #176, #178, #181 to #184, #190); the director row of
+  `AGENTS.md` (#187) and the pre-commit type check (#189).
 - **Not in `v0.2.0..HEAD`, so without an entry:** #144 and #146 to #149, merged before `v0.2.0`
-  and already part of 0.2.0; #162, #164 and #168, Dependabot pull requests closed without a merge; #187,
-  #188 and #189, open on GitHub on 2026-11-30 (`gh pr view`). Whichever of these open PRs merges later adds
-  its own entry if it changes something a user can see.
+  and already part of 0.2.0; #162, #164 and #168, Dependabot pull requests closed without a merge;
+  #188, open on GitHub on 2026-12-01 (`gh pr view 188`). If it merges later, it adds its own entry
+  when it changes something a user can see.
 
-That is 18 user-visible, 19 internal and 11 outside `v0.2.0..HEAD`: the 48 numbers from #143 to #190.
+That is 19 user-visible, 21 internal and 9 outside `v0.2.0..HEAD`: the 49 numbers from #143 to #191,
+and the 40 merges are the 19 plus the 21.
 
 A fix to a feature added since 0.2.0 changes that feature's entry rather than adding a `Fixed` one,
 as the new rule in `docs/releasing.md` says. The entries name no step, review round, decision
@@ -204,3 +208,55 @@ rewritten.
 - **Security lane 2 (Claude Opus 5.5, `~/code/tscache-reports/reviews/step-165/security-2.md`):** 0 findings (`Verdict: no findings`). Verified pinned `git-cliff` launcher path, `spawnSync` safety, CRLF and fence regex linearity, `repoReader` boundary enforcement, `knip.jsonc`/`.fallowrc.json` scope, and clean `CHANGELOG.md` content.
 - **Neon advisory re-check:** 0 P0, 0 P1, 0 P2 (`Verdict: merge`; 1 Windows-CRLF P3 in `outsideCode` noted).
 - **Pre-review 2 (Claude Opus 5.5):** 0 P0, 0 P1, 1 P2 (`CHANGELOG.md:94-96` `Changed` entry still said "every SharedWorker"), 2 P3s (list-indented fences and multiline `CODE_SPAN` across `<!--`, deferred), 2 nits (`CHANGELOG.md:124-126` "or what was expected" for `decodeSnapshot`; `docs/reviews/step-165.md:54-59` "Not in `v0.2.0..HEAD`" wording). The P2 and both nits are fixed in this commit, and `bun run docs:check` passed. Step 165 is settled internally and ready for Codex round 1.
+
+## Round 1 (Codex, head da42d2f1)
+
+Codex round 1 (`.reviews/step-165/round-1.md`): 0 P0, 8 P1, 3 P2, `Verdict: merge after fixes`. The
+finding check (Claude Fable 5.2, `~/code/tscache-reports/reviews/step-165/check-1.md`): 5 valid,
+5 partly, 1 invalid, 0 decision. Every finding is acted on; R1-8, found invalid as a failure
+scenario, still gets the two-word parity qualifier.
+
+| #     | Finding (Codex)                                                                 | Check   | Action                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----- | ------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1-1  | P1. The fallback `clearAll` entry promised deletion                             | valid   | `aa283e1c`: it "now tries to empty the whole store, including caches no tab opened in that session, within the limits in" Sensitive data and logout, with the same link as the other two `clearAll` entries                                                                                                                                                                                               |
+| R1-2  | P1. `release` trimmed the entries and rewrote a mixed file with one line ending | partly  | `68971fc2`: the heading is spliced in after the `## [Unreleased]` line, with that line's ending; every other byte stays. A body that starts right below the heading gets a blank line after the release heading, as before                                                                                                                                                                                |
+| R1-3  | P1. A heading-only `## [Unreleased]` passed the release guard                   | valid   | `68971fc2`: the section needs a line that is neither blank nor an ATX heading (`^ {0,3}#{1,6}(?:[ \t]\|$)`); `#123 is fixed.` still counts as an entry                                                                                                                                                                                                                                                    |
+| R1-4  | P1. A zero-padded tag could consume the entries                                 | partly  | `68971fc2`: each number of the tag is `0\|[1-9]\d*`; `v0.03.0`, `v00.3.0` and `v0.3.00` print the usage line before git-cliff runs                                                                                                                                                                                                                                                                        |
+| R1-5  | P1. A ranged include could publish an anchor the check never read               | partly  | `7e198d3e`: each page is also read with its includes expanded by VitePress (`renderAsync`, then `env.src`, as `check-mermaid.ts` does). An anchor only that text holds is checked and named by its line on the expanded page; one whose text and target the pages or included files already hold is not checked twice, so `CHANGELOG.md` problems keep naming `CHANGELOG.md` and its line                 |
+| R1-6  | P1. A CRLF fence hid the includes after it                                      | partly  | `7e198d3e`: `outsideCode` replaces `\r\n` and `\r` with `\n` before scanning; this also stops a `~~~\r` line from failing to open a fence                                                                                                                                                                                                                                                                 |
+| R1-7  | P1. The memory budget entry promised a hard memory and disk cap                 | partly  | `aa283e1c`: a soft budget for the cached points, "so the budget can be exceeded while they are held", and "so storage holds no more than memory did, as a successful flush deletes evicted pages' records"                                                                                                                                                                                                |
+| R1-8  | P1. The logout entry omitted the `cacheChanged` subscription                    | invalid | The check found no failure: the first `cacheChanged` listener subscribes the client by itself (`packages/tscache/src/client/changes.ts:4-7`, `:31`). `aa283e1c` adds "where subscribed" anyway, for parity with `docs/releases/0.3.0.md:128`                                                                                                                                                              |
+| R1-9  | P2. The auth entry implied that pending reads resume                            | valid   | `aa283e1c`: "reads keep returning `auth-pending` for what is not cached until `updateAuth` supplies new ones, and the application reads those ranges again"                                                                                                                                                                                                                                               |
+| R1-10 | P2. The bundle sizes predated the final merge                                   | valid   | `aa283e1c`: the entry names the entries that grow and says each stays within its brotli size budget, with the sizes left to the 0.3.0 release notes, so a later merge cannot make it stale. The brief's word "trimmed" is not used: history since `v0.2.0` raised budgets (`48ca012b`, `58e96340`) rather than trimmed the bundles. `docs/releases/0.3.0.md`'s figures are not refreshed here (see below) |
+| R1-11 | P2. The backfill audit was stale at the head                                    | valid   | This commit: [The backfill](#the-backfill) re-run at `da42d2f1`, 40 merges: #187 and #189 internal, #191 user-visible with its entry from `main`, #188 still open; 19, 21 and 9 for #143 to #191                                                                                                                                                                                                          |
+
+### Fail-first runs
+
+Each new test was written before its fix and run red, then green after it.
+
+| Command                                                  | Before the fix                                                                                                                                                                                                                                                                                                                            | After     |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `bunx vitest run scripts/changelog.test.ts`              | 5 failed, 23 passed: the refusal list (`v0.03.0`, `v00.3.0`, `v0.3.00` accepted), an LF file with a CRLF entry line (older sections came back CRLF), the leading and trailing whitespace of the entries (trimmed), a `### Fixed`-only section (no throw), and `run` with `v0.03.0` on a temporary `CHANGELOG.md` (exit 0, file rewritten) | 28 passed |
+| `bunx vitest run site/scripts/check-doc-anchors.test.ts` | 2 failed, 87 passed: the CRLF fences (`[]` in place of `["site/real.md"]`) and a page including `{2,2}` of a three-line fence whose middle line is a dead anchor (exit 0 in place of 1)                                                                                                                                                   | 89 passed |
+
+Four guard tests passed before and after, as they should: a release with an entry right below the
+heading, `#123 is fixed.` as an entry, zero components (`v0.0.0`, `v1.0.10`), and an anchor in a
+whole include reported once, on the included file's line.
+
+### Not changed
+
+- `docs/releases/0.3.0.md` still gives the step 135 sizes (6.09, 18.48, 20.68, 15.22 and 3.65 kB),
+  which `docs/benchmarking.md:28` already shows as stale. The release notes are written at the
+  release (`docs/releasing.md`, step 1), when the sizes are measured on the release build.
+
+### Verification after the fixes
+
+| Command                                                                                              | Result                                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bunx vitest run scripts/changelog.test.ts site/scripts/check-doc-anchors.test.ts`                   | 2 files, 117 passed (28 and 89)                                                                                                                                                                                                |
+| `bun scripts/test-clocks.ts`                                                                         | 242 files clean                                                                                                                                                                                                                |
+| `tsc --noEmit -p .`, `tsc -p site/scripts`, `bun run knip`                                           | exit 0; Knip no issues (the two configuration hints)                                                                                                                                                                           |
+| `bun run docs:check`                                                                                 | `doc-anchors: 249 anchors in 44 pages resolve` (the count is unchanged: the expanded changelog page adds no anchor that `CHANGELOG.md` does not hold); `mermaid: 12 diagrams in 107 pages parse`                               |
+| `grep -n '^## ' CHANGELOG.md`; the file from `## [0.2.0]` on, compared with `origin/main`'s by `cmp` | one `## [Unreleased]` (line 8), `## [0.2.0] - 2026-11-17` (157), `## [0.1.0] - 2026-11-13` (355); the 0.2.0 and 0.1.0 sections byte for byte identical; #191's entry kept                                                      |
+| `~/code/tscache-reports/bin/heavy-run.sh "165 r1 ci" bun run ci` at `aa283e1c`                       | passed, exit 0: Vitest 197 files and 4092 tests; `docs:check` as above; `docs:build` complete; Playwright 230 passed; every size within its budget (`worker` 21.53 kB of 22.08 kB); the bench smoke and the e2e bench smoke ok |
+| `git merge-tree --write-tree origin/main HEAD` (`origin/main` at `e93f1d30`)                         | exit 0                                                                                                                                                                                                                         |
