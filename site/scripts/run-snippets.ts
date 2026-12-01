@@ -920,18 +920,49 @@ const RUNS: Record<string, Run> = {
     );
     delete holds.updateAuth;
     delete holds.clearAll;
-    // A removal that rejects skips the switch, still clears, and rejects.
+    // A removal that rejects skips the switch, still clears under the lock,
+    // and rejects.
     steps = [];
+    free = [];
     const failure = new Error("the store refused");
-    const outcome = await logout(recorded, () => {
-      steps.push("remove");
-      return Promise.reject(failure);
+    const outcome = await logout(recorded, async () => {
+      await step("remove");
+      throw failure;
     }).then(
       () => "resolved",
       (error: unknown) => error,
     );
     check(outcome === failure, `the failed logout settled with ${outcome}`);
     check(steps.join() === "remove,clearAll", `the logout ran ${steps.join()}`);
+    check(
+      free.every((granted) => !granted),
+      `the logout released its lock before a step: ${JSON.stringify(free)}`,
+    );
+    // A switch that rejects still clears under the lock, and the logout
+    // rejects with it: the earlier context may still be in place.
+    steps = [];
+    free = [];
+    const switchFailure = new Error("the switch failed");
+    const refusingSwitch = {
+      updateAuth: async () => {
+        await step("updateAuth");
+        throw switchFailure;
+      },
+      clearAll: recorded.clearAll,
+    } as unknown as TscacheClient;
+    const switched = await logout(refusingSwitch, remove).then(
+      () => "resolved",
+      (error: unknown) => error,
+    );
+    check(
+      switched === switchFailure,
+      `the logout whose switch failed settled with ${switched}`,
+    );
+    check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+    check(
+      free.every((granted) => !granted),
+      `the logout released its lock before a step: ${JSON.stringify(free)}`,
+    );
     // Without Web Locks (an insecure context) the same steps run unlocked.
     const taken = locks.requested.length;
     Reflect.deleteProperty(navigator, "locks");

@@ -22,6 +22,36 @@ function stubClient(updateAuth: (context: unknown) => Promise<void>) {
   return { client: client as unknown as TscacheClient, refuse };
 }
 
+/**
+ * A stand-in for `navigator.locks`: exclusive locks, granted in request
+ * order, each released as its callback settles. It settles on microtasks
+ * only.
+ */
+function exclusiveLocks() {
+  const tails = new Map<string, Promise<unknown>>();
+  return {
+    request<T>(name: string, callback: () => T | Promise<T>): Promise<T> {
+      const result = (tails.get(name) ?? Promise.resolve()).then(() =>
+        callback(),
+      );
+      tails.set(
+        name,
+        result.then(
+          () => undefined,
+          () => undefined,
+        ),
+      );
+      return result;
+    },
+  };
+}
+
+// Node's, which Vitest runs under; this package's types are the browser's.
+declare function setImmediate(callback: () => void): unknown;
+
+/** Lets every microtask run: the stand-ins here settle on nothing else. */
+const drained = () => new Promise<void>((resolve) => setImmediate(resolve));
+
 /** The refresh's options over one stored pair of tokens. */
 function options(onSessionLost: (error: unknown) => void) {
   let stored: StoredTokens = { access: "at-0", refresh: "rt-0" };
@@ -93,5 +123,65 @@ describe("refreshOnAuthInvalid (the snippet the React example and the auth guide
     expect(reportError).toHaveBeenCalledWith(rejected);
     expect(updateAuth).toHaveBeenCalledWith({ token: "at-1" });
     expect(onSessionLost).not.toHaveBeenCalled();
+  });
+
+  it("ends the session without Web Locks (an insecure context), and reports nothing", () => {
+    vi.stubGlobal("navigator", {});
+    const reportError = vi.fn();
+    vi.stubGlobal("reportError", reportError);
+    const updateAuth = vi.fn(async () => {});
+    const { client, refuse } = stubClient(updateAuth);
+    const onSessionLost = vi.fn();
+    refreshOnAuthInvalid(client, options(onSessionLost));
+
+    refuse({ token: "at-0" });
+
+    expect(onSessionLost).toHaveBeenCalledOnce();
+    expect(onSessionLost.mock.calls[0]?.[0]).toBeInstanceOf(Error);
+    expect(reportError).not.toHaveBeenCalled();
+    expect(updateAuth).not.toHaveBeenCalled();
+  });
+
+  it("holds the refresh lock until updateAuth settles, so a logout under it waits", async () => {
+    const locks = exclusiveLocks();
+    vi.stubGlobal("navigator", { locks });
+    const reportError = vi.fn();
+    vi.stubGlobal("reportError", reportError);
+    let releaseUpdate = () => {};
+    let updated = false;
+    const updateAuth = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseUpdate = () => {
+            updated = true;
+            resolve();
+          };
+        }),
+    );
+    const { client, refuse } = stubClient(updateAuth);
+    const onSessionLost = vi.fn();
+    refreshOnAuthInvalid(client, options(onSessionLost));
+
+    refuse({ token: "at-0" });
+    await vi.waitFor(() => expect(updateAuth).toHaveBeenCalledOnce(), {
+      timeout: 4000,
+      interval: 1,
+    });
+    expect(updateAuth).toHaveBeenCalledWith({ token: "at-1" });
+
+    // A second request for the lock, as a logout under it makes, waits
+    // while updateAuth is held open.
+    let competedAfterUpdate: boolean | undefined;
+    const competing = locks.request("tscache-auth-refresh", () => {
+      competedAfterUpdate = updated;
+    });
+    await drained();
+    expect(competedAfterUpdate).toBeUndefined();
+
+    releaseUpdate();
+    await competing;
+    expect(competedAfterUpdate).toBe(true);
+    expect(onSessionLost).not.toHaveBeenCalled();
+    expect(reportError).not.toHaveBeenCalled();
   });
 });
