@@ -1,6 +1,6 @@
 # Step 142 — a join never restores auth, and a tab joining while auth is invalid is told
 
-Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 5 · Status: Codex round 5 fixed; awaiting the next gate round
+Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 6 · Status: Codex round 6 fixed; awaiting the next gate round
 
 ## Scope
 
@@ -848,3 +848,49 @@ Not changed, checked for the same wording: `docs/architecture.md:2432` (a Playwr
 - `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams in 106 pages parse).
 - `git diff --name-only 7ed3560d..HEAD`: test, guide, release-note, `docs/INDEX.md` and this file only; no `src/` file.
 - `heavy-run.sh "142 r5-fixes ci" bun run ci` on `fd6abcc5` with this file uncommitted: exit 0. Vitest 200 files, 4138 tests; the event orders at bound 5, 2 files, 6 tests; Playwright 237 passed; every size entry within its budget (`worker` 21.67 kB of 22.08 kB brotli); the bench smoke passed (every case `ok`); publint and attw clean; Knip clean; Fallow's audit gate passed with no issue in the 44 changed files (2 inherited findings excluded, as on `main`); `fallow health` 96 (floor 95); gitleaks found no leaks.
+
+## Round 6 (Codex, head 0664ddf9)
+
+Run on `0664ddf9` (`.reviews/step-142/round-6.md`): no P0, one P1 and three P2 findings, verdict "merge after fixes". The director's finding check (Claude Fable 5.2, `~/code/tscache-reports/reviews/step-142/check-6.md`): 2 valid, 2 partly, 0 invalid, 0 decision. No change to `packages/tscache/src/`, `reference/shared/src/` or `examples/*/src/`; `site/snippets/persistence.ts` is unchanged, and `site/snippets/client.ts` changes only its `auth` region's last line. `git diff --name-only 0664ddf9..HEAD -- packages/tscache/src reference/shared/src examples/*/src` is empty.
+
+| #    | Sev | Finding                                                     | Check        | Resolution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Commit     |
+| ---- | --- | ----------------------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| R6-1 | P1  | Logout tests do not verify the signed-out context           | valid        | `site/scripts/run-snippets.ts`: both logout stand-ins record the context passed to `updateAuth` (`:815`, `:967`), and `signedOut()` (`:796`) checks it was called exactly once, with `undefined`. It runs after every logout that reaches the switch: the refresh in progress (`:848`), `app-refresh` (`:864`), the held switch and clear (`:933`), the rejected switch (`:982`), no Web Locks (`:996`) and the refused lock (`:1023`). The rejected removal never reaches the switch, and its steps check (`remove,clearAll`) already covers that | `4bb37a2b` |
+| R6-2 | P2  | Post-clear replay still uses tab-open time in two passages  | partly (nit) | `site/guides/auth.md:28` (P64) and `docs/releases/0.3.0.md:142` (P65)                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `0b6629f5` |
+| R6-3 | P2  | The auth guide's example unsubscribes before startup replay | partly (nit) | `site/snippets/client.ts:66-69`: inside `#region auth`, the `stop();` call is replaced by the comment "on() returns the unsubscribe: call stop() at teardown; off(event, fn) works too."; the call moves below `// #endregion auth`, outside every region, so `stop` stays used. The region is shown in `site/guides/auth.md` and `site/usage/client.md`                                                                                                                                                                                           | `0b6629f5` |
+| R6-4 | P2  | Logout guidance omits the credential removal wait           | valid        | `site/guides/persistence.md:166-168` (P66), `docs/decisions/N142-auth-on-join.md:9` (P67, locked text), `site/guides/auth.md:41-43` (P68)                                                                                                                                                                                                                                                                                                                                                                                                          | `0b6629f5` |
+
+### Red runs (round 6)
+
+| #    | Mutant                                                                          | Result                                                                                                                                                                                                                                                                              |
+| ---- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R6-1 | `site/snippets/persistence.ts:53`: `await client.updateAuth({ token: "old" });` | `bun run build && bun run docs:run`: build exit 0, `docs:run` exit 1 with "✗ persistence.ts: the logout switched to {"token":"old"}". Restored with the same one-line edit (`git diff --quiet site/snippets/persistence.ts`: clean); `bun run docs:run` exit 0, "ok persistence.ts" |
+
+### Spec text (for approval at merge)
+
+Every normative sentence round 6 changes, before and after. Line numbers are `0664ddf9`'s.
+
+P64. **`site/guides/auth.md:27-28`, step 4 (R6-2).** Before: "… starts a new episode whose `authInvalid` names it again, to the tabs connected then and to a tab opened during that episode, until `updateAuth` replaces it." After: "… to the tabs connected then and to a tab that connects while that episode is still open, until `updateAuth` replaces it." The paragraph is reflowed.
+
+P65. **`docs/releases/0.3.0.md:141-142` (R6-2).** Before: "… starts a new episode that names it again, also to a tab opened during that episode, until `updateAuth` replaces it." After: "… also to a tab that connects while that episode is still open, until `updateAuth` replaces it."
+
+P66. **`site/guides/persistence.md:161-166`, the logout's waits (R6-4).** Added after "… so bound the hook's own work, with a timeout on any request it makes.": "The logout's own `removeStoredCredential` runs under the same lock, so an asynchronous removal, such as a sign-out request, must also settle within a bound, or it holds up the logout, its `clearAll` and the refreshes of other tabs."
+
+P67. **`docs/decisions/N142-auth-on-join.md:9`, the Cost note of DC5.1 (R6-4; locked text).** Before: "A documented logout waits for the `updateAuth` calls queued before its own and, under the refresh's Web Lock, for a refresh in progress in another tab, so it is bounded only by the app's own bounds on those …" After: "… for a refresh in progress in another tab, and for its own credential removal, so it is bounded only by the app's own bounds on those …". The resolution is unchanged; the index line in architecture §8 is unchanged.
+
+P68. **`site/guides/auth.md:40-42`, step 4 (R6-4).** Before: "A logout waits for a refresh in progress, so the refresh's `load`, `refresh` and `save` must each be bounded, …" After: "A logout waits for a refresh in progress and for its own credential removal, so the refresh's `load`, `refresh` and `save` and an asynchronous removal must each be bounded, …".
+
+Not normative: the `auth` region of `site/snippets/client.ts` (R6-3).
+
+`docs/INDEX.md`, re-measured with this round's edits (`wc -c`, 1 KB = 1,000 bytes): `site/` 319.1 KB (319,140 bytes) of Markdown in 42 tracked pages, `site/api/` excluded. `docs/releases/` 30.9 KB (30,873 bytes) and `docs/decisions/` 257.3 KB (257,328 bytes), 150 files, keep their rounded sizes. The other rows' files this round does not change.
+
+### Results (round 6)
+
+- `bun run build`, then `bun run docs:run`: exit 0, 13 snippets ok, `persistence.ts` and `client.ts` included.
+- `./node_modules/.bin/tsc -p site --noEmit` and `./node_modules/.bin/tsc -p site/scripts --noEmit`: clean. `bun run knip`: exit 0. `bunx biome check site/scripts/run-snippets.ts site/snippets/`: clean.
+- `bun scripts/test-clocks.ts`: 250 files clean.
+- `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams in 106 pages parse).
+- `git grep -n "opened during that episode" -- ':!docs/reviews'`: no match.
+- `git diff --name-only 0664ddf9..HEAD`: `docs/INDEX.md`, `docs/decisions/N142-auth-on-join.md`, `docs/releases/0.3.0.md`, `site/guides/auth.md`, `site/guides/persistence.md`, `site/scripts/run-snippets.ts`, `site/snippets/client.ts` and this file; no `src/` file.
+- `git merge-tree --write-tree origin/main HEAD` with `origin/main` at `741913b6`: exit 0.
+- `heavy-run.sh "142 r6-fixes ci" bun run ci` on `0b6629f5` with this file uncommitted: exit 0. Vitest 200 files, 4138 tests; the event orders at bound 5, 2 files, 6 tests; Playwright 237 passed; every size entry within its budget (`worker` 21.67 kB of 22.08 kB brotli); the bench smoke passed (every case `ok`); publint and attw clean; Knip clean; Fallow's audit gate passed with no issue in the 45 changed files (2 inherited unresolved imports in `e2e/support.ts` excluded, as on `main`); `fallow health` 96 (floor 95); gitleaks found no leaks.
