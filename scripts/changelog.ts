@@ -29,7 +29,8 @@ const FILE = `${ROOT}CHANGELOG.md`;
 
 /** A level-2 ATX heading line, which starts a section. */
 const SECTION = /^ {0,3}##(?:[ \t]|$)/;
-const UNRELEASED = /^ {0,3}##[ \t]+\[unreleased\][ \t]*$/i;
+/** The `## [Unreleased]` heading, with or without a closing sequence (`## [Unreleased] ##`). */
+const UNRELEASED = /^ {0,3}##[ \t]+\[unreleased\](?:[ \t]+#+)?[ \t]*$/i;
 /** The exact heading git-cliff prints for a release (cliff.toml). */
 const RELEASE = /^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$/;
 /**
@@ -43,8 +44,17 @@ const OPEN_FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/;
 const CLOSE_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 /** An ATX heading line, such as a `### Fixed` group heading; `#123` is text, not a heading. */
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
-/** A list item's marker with no text after it, such as a bare `-` or `1.`. */
-const EMPTY_ITEM = /^\s*(?:[-*+]|\d+[.)])\s*$/;
+/** A line's leading list and block-quote markers, nested ones too: `- `, `1. `, `> - `. */
+const CONTAINER_MARKERS = /^(?:\s*(?:[-*+>]|\d+[.)])(?=\s|$))*\s*/;
+/** A letter or a digit, in any script. */
+const WORDY = /[\p{L}\p{N}]/u;
+/**
+ * A line that starts like the text of a release heading (`[Unreleased]` or `[X.Y.Z]`), not a link
+ * reference definition (`[0.2.0]: url`). Under a line of hyphens it is a setext heading.
+ */
+const SETEXT_TEXT = /^ {0,3}\[(?:unreleased|\d+\.\d+\.\d+)\](?!:)/i;
+/** A setext level-2 underline. */
+const SETEXT_UNDERLINE = /^ {0,3}-+[ \t]*$/;
 /** `vX.Y.Z`, each number 0 or digits with no leading zero, as semantic versioning requires. */
 const TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/;
 
@@ -68,7 +78,10 @@ export function versionOf(args: readonly string[]): string {
   return version;
 }
 
-/** The 0-based indexes of the lines that start a `## ` section, outside fenced code. */
+/**
+ * The 0-based indexes of the lines that start a `## ` section, outside fenced code. Throws on a
+ * release or unreleased heading written as a setext heading, a line underlined with hyphens.
+ */
 function sectionStarts(lines: readonly string[]): number[] {
   const starts: number[] = [];
   let fence: string | undefined;
@@ -89,6 +102,13 @@ function sectionStarts(lines: readonly string[]): number[] {
       fence = open[1] ?? open[2];
     } else if (SECTION.test(line)) {
       starts.push(i);
+    } else if (
+      SETEXT_TEXT.test(line) &&
+      SETEXT_UNDERLINE.test(lines[i + 1] ?? "")
+    ) {
+      throw new Error(
+        `CHANGELOG.md line ${i + 1} underlines ${JSON.stringify(line)} as a heading: write it as a "## " heading`,
+      );
     }
   });
   return starts;
@@ -97,11 +117,21 @@ function sectionStarts(lines: readonly string[]): number[] {
 /**
  * Moves the entries under `## [Unreleased]` below `heading`, the release's `## [X.Y.Z] - date`
  * line, and puts an empty `## [Unreleased]` above it. Throws, changing nothing, unless the file's
- * first section is its only `## [Unreleased]` and holds an entry (a line that is neither blank,
- * nor a heading, nor a list marker with no text), and `heading` names `version`, which no heading
- * of the file names yet, however that heading is spaced. The heading is
+ * first section is its only `## [Unreleased]` and holds an entry, and `heading` names `version`,
+ * which no heading of the file names yet, however that heading is spaced. The heading is
  * spliced in after the `## [Unreleased]` line, with that line's ending: every other byte of the
  * file, line endings and whitespace included, is returned as it was.
+ *
+ * Headings it reads, outside fenced code: a level-2 ATX heading (`## `) starts a section, indented
+ * up to three spaces, with any spacing and an optional closing sequence (`## [Unreleased] ##`,
+ * `##  [0.2.0]  -  date`). Headings it refuses: a `[Unreleased]` or `[X.Y.Z]` line underlined with
+ * hyphens (a setext heading) throws, so such a section is never missed. Headings it does not read:
+ * ones inside a block quote or a list item, and HTML headings; the file uses none.
+ *
+ * An entry is a line, not a heading, that still holds a letter or a digit once its leading list
+ * and block-quote markers are removed: `- -`, `> -`, `- 1.` and `---` are not entries. The check
+ * reads lines, not rendered Markdown, so an HTML comment or an entity with a letter in it counts
+ * as an entry.
  */
 export function release(
   changelog: string,
@@ -133,7 +163,7 @@ export function release(
   }
   const body = lines.slice(at + 1, starts[1] ?? lines.length);
   const entry = (line: string) =>
-    line.trim() !== "" && !ATX_HEADING.test(line) && !EMPTY_ITEM.test(line);
+    !ATX_HEADING.test(line) && WORDY.test(line.replace(CONTAINER_MARKERS, ""));
   if (!body.some(entry)) {
     throw new Error(
       "CHANGELOG.md has nothing under ## [Unreleased] to release",

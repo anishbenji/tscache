@@ -206,6 +206,57 @@ describe("release", () => {
     ).toThrow("one ## [Unreleased] section, above every release");
   });
 
+  it("refuses a second unreleased section whose heading has a closing sequence", () => {
+    expect(() =>
+      release(
+        `${HEADER}\n${UNRELEASED}\n## [Unreleased] ##\n\n- Left.\n\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow("one ## [Unreleased] section, above every release");
+  });
+
+  it("takes an unreleased heading with a closing sequence for the unreleased section", () => {
+    const before = `${HEADER}\n## [Unreleased] ##\n\n- A fix.\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n- A fix.\n\n${OLDER}`,
+    );
+  });
+
+  it("refuses a release or unreleased heading underlined as a setext heading", () => {
+    const setext = OLDER.replace(
+      "## [0.2.0] - 2026-11-17",
+      "[0.2.0] - 2026-11-17\n---",
+    );
+    expect(() =>
+      release(
+        `${HEADER}\n${UNRELEASED}\n${setext}`,
+        "## [0.2.0] - 2026-12-05",
+        "0.2.0",
+      ),
+    ).toThrow('underlines "[0.2.0] - 2026-11-17" as a heading');
+    for (const heading of [
+      "[Unreleased]\n-",
+      "  [0.2.0]\n   ---  ",
+      "[0.2.0]\r\n---",
+    ]) {
+      expect(() =>
+        release(
+          `${HEADER}\n${UNRELEASED}\n${heading}\n\n${OLDER}`,
+          HEADING,
+          "0.3.0",
+        ),
+      ).toThrow("as a heading");
+    }
+  });
+
+  it("reads a setext-shaped line inside fenced code, or a link definition above a rule, as no heading", () => {
+    const before = `${HEADER}\n## [Unreleased]\n\n- A fix.\n\n\`\`\`md\n[0.2.0] - 2026-11-17\n---\n\`\`\`\n\n[0.2.0]: https://example.com\n---\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+    );
+  });
+
   it("refuses an unreleased section with no entry", () => {
     expect(() =>
       release(`${HEADER}\n## [Unreleased]\n\n\n${OLDER}`, HEADING, "0.3.0"),
@@ -230,7 +281,19 @@ describe("release", () => {
   });
 
   it("refuses an unreleased section whose only list items are empty", () => {
-    for (const marker of ["-", "*", "+", "1.", "2)", "  -  "]) {
+    for (const marker of [
+      "-",
+      "*",
+      "+",
+      "1.",
+      "2)",
+      "  -  ",
+      "- -",
+      "* -",
+      "- 1.",
+      "> -",
+      "---",
+    ]) {
       expect(() =>
         release(
           `${HEADER}\n## [Unreleased]\n\n### Fixed\n\n${marker}\n\n${OLDER}`,
