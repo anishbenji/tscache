@@ -8,7 +8,7 @@
 import { installRestore } from "../src/engine/cache";
 import { restore } from "../src/engine/restore";
 import {
-  byRule,
+  checkExplored,
   type EventName,
   explore,
   type OrderTimerDriver,
@@ -126,9 +126,9 @@ const fastDriver: OrderTimerDriver = {
     fakeNow = target;
   },
   async advanceTimersToNextTimerAsync(): Promise<void> {
+    await drainMicrotasks();
     const due = nextDue(Number.POSITIVE_INFINITY);
     if (due === undefined) {
-      await drainMicrotasks();
       return;
     }
     timers.delete(due.id);
@@ -164,9 +164,8 @@ if (
 const first: EventName = rawFirst;
 const hosted = mode === "hosted";
 const result = await explore(hosted, bound, first, false);
-const grouped = byRule(result.failures);
+const { grouped, missing131 } = checkExplored(hosted, first, false, result);
 const failedRules = Object.keys(grouped);
-const missing131 = !hosted && first !== "clearAll" && result.reached131 <= 0;
 
 const summary = {
   mode,

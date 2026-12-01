@@ -1532,7 +1532,7 @@ function check(run: Run, final: boolean): void {
 
 // ── running the orders ──────────────────────────────────────────────────
 
-export interface Failure {
+interface Failure {
   rule: string;
   detail: string;
   events: string;
@@ -1541,7 +1541,12 @@ export interface Failure {
 
 export interface Explored {
   orders: number;
-  failures: Failure[];
+  failures: {
+    rule: string;
+    detail: string;
+    events: string;
+    prefix: string;
+  }[];
   /** Orders that reached the pending-removal case with no clear pending. */
   reached131: number;
 }
@@ -1731,7 +1736,7 @@ export async function explore(
  * One entry per rule broken: how many orders broke it, and the shortest of
  * them with its choices (`runOrder` with them as `prefix` replays it).
  */
-export function byRule(
+function byRule(
   failures: readonly Failure[],
 ): Record<string, { orders: number; shortest: string; choices: string }> {
   const out: Record<
@@ -1780,6 +1785,25 @@ const BOUND = Number(env?.TSCACHE_EVENT_ORDERS ?? 3);
  * Below bound 3 the tests pass no timeout, as before step 154, so the
  * configured default applies: the user's exception covers bound 3 only.
  */
+/** Shared post-exploration invariant check used by both Vitest and bound-5 Bun runs. */
+export function checkExplored(
+  hosted: boolean,
+  first: EventName,
+  supersede: boolean,
+  result: Explored,
+): {
+  grouped: Record<
+    string,
+    { orders: number; shortest: string; choices: string }
+  >;
+  missing131: boolean;
+} {
+  const grouped = byRule(result.failures);
+  const missing131 =
+    !supersede && !hosted && first !== "clearAll" && result.reached131 <= 0;
+  return { grouped, missing131 };
+}
+
 /** Declares one harness's order tests, one per first event. */
 export function orderTests(
   hosted: boolean,
@@ -1795,13 +1819,17 @@ export function orderTests(
       "starting with %s",
       async (first) => {
         const result = await explore(hosted, BOUND, first, supersede);
-        expect(byRule(result.failures)).toEqual({});
+        const { grouped, missing131 } = checkExplored(
+          hosted,
+          first,
+          supersede,
+          result,
+        );
+        expect(grouped).toEqual({});
         // Decisions #131 A and #156 A1 reverse the old open131 pin, which
         // accepted an answer at the stop with the records left on disk.
         // The removal now waits for cleanup; the exploration must reach it.
-        if (!supersede && !hosted && first !== "clearAll") {
-          expect(result.reached131).toBeGreaterThan(0);
-        }
+        expect(missing131).toBe(false);
       },
       // Each test enumerates its orders on the CPU and waits on nothing else,
       // so its time grows with the machine's load and Vitest's default 5 s

@@ -33,6 +33,8 @@ tail_file="$git_dir/ci-verified-tail.log"
 ci_capture=""
 start_head=""
 start_clean=""
+ci_completed=0
+ci_signaled=0
 
 if [[ "$phase" == "all" ]]; then
   rm -f "$stamp_file" "$tail_file"
@@ -43,11 +45,29 @@ if [[ "$phase" == "all" ]]; then
   write_stamp() {
     local rc=$?
     set +e
-    # Wait briefly for tee to flush captured lines when stdout/stderr were redirected.
+    # Restore stdout/stderr and give tee up to 2s to flush; kill tee if any
+    # lingering child kept the FIFO open so exit never hangs.
     if [[ -n "${tee_pid:-}" ]]; then
       exec 1>&3 2>&4
       exec 3>&- 4>&-
+      local w=0
+      while kill -0 "$tee_pid" 2>/dev/null && (( w < 10 )); do
+        sleep 0.2
+        w=$((w + 1))
+      done
+      if kill -0 "$tee_pid" 2>/dev/null; then
+        kill "$tee_pid" 2>/dev/null || true
+      fi
       wait "$tee_pid" 2>/dev/null
+    fi
+    # A signal-terminated run (SIGTERM/SIGINT/SIGHUP) must NEVER write a stamp,
+    # and a non-completed run must NEVER stamp exit=0 even if bash's $? was 0.
+    if (( ci_signaled != 0 )); then
+      rm -f "$stamp_file" "$tail_file" "$ci_capture"
+      exit "$ci_signaled"
+    fi
+    if (( rc == 0 && ci_completed != 1 )); then
+      rc=1
     fi
     local end_head end_clean base_sha tmp_stamp tmp_tail
     end_head=$(git rev-parse HEAD 2>/dev/null || true)
@@ -77,6 +97,9 @@ if [[ "$phase" == "all" ]]; then
   tee_pid=$!
   exec >"$fifo" 2>&1
   rm -f "$fifo"
+  trap 'ci_signaled=143; exit 143' TERM
+  trap 'ci_signaled=130; exit 130' INT
+  trap 'ci_signaled=129; exit 129' HUP
   trap write_stamp EXIT
 fi
 
@@ -159,8 +182,7 @@ run_orders() {
   # The persistence event-order tests at bound 5: every order of up to 5 events
   # across persister and hosted (packages/tscache/test/persist-orders.ts; user
   # decisions 135 and 173). Runs all six cases in parallel under Bun with the
-  # lightweight deterministic timer driver and prints each case as it finishes
-  # so review-watch.sh sees live progress.
+  # lightweight deterministic timer driver sharing persist-orders.ts assertions.
   local orders_files=(
     packages/tscache/test/persister-event-orders.test.ts
     packages/tscache/test/persist-hosted-event-orders.test.ts
@@ -176,13 +198,13 @@ run_orders() {
 }
 
 run_e2e() {
-  # Standalone CI `e2e` job starts on a fresh checkout: build the package and
-  # documentation site if missing so playwright.config.ts never silently drops
-  # the `docs` project.
-  if [ ! -d packages/tscache/dist ]; then
+  local rebuild="${1:-false}"
+  # Standalone `ci.sh e2e` always rebuilds dist/ and the docs site from scratch
+  # so a local run never tests stale artifacts and playwright.config.ts never
+  # silently drops the `docs` project. Inside `all`, `run_static` just built both.
+  if [[ "$rebuild" == "true" ]]; then
+    rm -rf packages/tscache/dist
     bun run --filter @anishbenji/tscache build
-  fi
-  if [ ! -f site/.vitepress/dist/index.html ]; then
     bun run --cwd site api
     bun run docs:build
   fi
@@ -200,7 +222,8 @@ case "$phase" in
   all)
     run_static
     run_orders
-    run_e2e
+    run_e2e false
+    ci_completed=1
     ;;
   static)
     run_static
@@ -211,6 +234,6 @@ case "$phase" in
     ;;
   e2e)
     bun install --frozen-lockfile
-    run_e2e
+    run_e2e true
     ;;
 esac
