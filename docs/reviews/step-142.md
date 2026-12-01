@@ -1,6 +1,6 @@
 # Step 142 — a join never restores auth, and a tab joining while auth is invalid is told
 
-Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 4 · Status: Codex round 4 fixed; awaiting round 5
+Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 5 · Status: Codex round 5 fixed; awaiting the next gate round
 
 ## Scope
 
@@ -803,3 +803,48 @@ Not normative: the React example's README bullet (R4-5), which now matches `src/
 ## Security lane 11 (post-merge of step 147)
 
 Run 11 at `7b9f4e28` (`~/code/tscache-reports/reviews/step-142/security-11.md`, base `78fed13b`): P0 0, P1 0, P2 0, P3 0 (`Verdict: no findings`). Checked the merged `rpc/server.ts` and `orchestrator.ts` (single shared `#loading` URL identity across first and joining tabs, joining tab still never restores auth, synchronous `ready`/`init-ok`/`#afterInit` replay order, `settled()` no-fetcher wait, `importedUrl` error isolation, unchanged `package.json`/`bun.lock`/`budgets.json`, and merged docs). Ready for Codex round 5.
+
+## Round 5 (Codex, head 7ed3560d)
+
+Run on `7ed3560d` (`.reviews/step-142/round-5.md`): no P0, three P1 and two P2 findings, verdict "merge after fixes". The director's finding check (Claude Fable 5.2, `~/code/tscache-reports/reviews/step-142/check-5.md`): 3 valid, 2 partly, 0 invalid, 0 decision. No change to `packages/tscache/src/`, `reference/shared/src/` or `examples/*/src/`: the new tests pin existing behaviour, and none showed a bug. Each new test was shown red on the mutant check-5 names, applied with a one-line edit in the worktree and reversed with the same edit; `git diff --name-only 7ed3560d..HEAD -- packages/tscache/src reference/shared/src examples/*/src` is empty.
+
+| #    | Sev | Finding                                                       | Check        | Resolution                                                                                                                                                                                                                                                                                                                                                                                                   | Commit     |
+| ---- | --- | ------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| R5-1 | P1  | Auth episode closure is untested when a clear listener throws | partly (P2)  | `packages/tscache/test/orchestrator.test.ts:1899`, B2 in "clearAll ends the auth episode": `invalidated()` (`:1283`) takes an optional `Engine`; with auth invalid and a `cacheCleared` listener that throws, `a.request("clearAll", {})` rejects with the listener's error, and a tab `c` joining next has no kept `authInvalid` after a barrier                                                            | `595ce525` |
+| R5-2 | P1  | The reference refresh's two rejection paths are untested      | valid        | `reference/shared/test/auth.test.ts:170` and `:202`. A rejected lock request: `onSessionLost` once with that error; `reportError`, `updateAuth`, `onRefreshed` and the refresh `fetch` not called; tokens still `at-0`/`rt-0`. Lock granted, `updateAuth` rejects: `reportError` with that error; `updateAuth` once with `token: "at-1"`; `onSessionLost` and `onRefreshed` not called; tokens `at-1`/`rt-1` | `595ce525` |
+| R5-3 | P1  | React reconnect tests miss detaching the lost client          | valid        | `examples/react-lwcharts/test/keep-client.test.ts:63`: `connect` resolves client 1, then a promise the test holds. After `workerLost` on client 1 the steps are `attach 1, set client 1, detach 1, set undefined` with `connect` called twice; after the second connection resolves, `attach 2, set client 2`; `stop()` adds only `detach 2`                                                                 | `595ce525` |
+| R5-4 | P2  | The guides promise a replay based on when the tab opens       | valid        | `site/guides/auth.md:18-22` (P60), `site/guides/fetcher.md:71` (P61); the same wording in `docs/releases/0.3.0.md:132-135` (P62, beyond the finding's two files)                                                                                                                                                                                                                                             | `fd6abcc5` |
+| R5-5 | P2  | The auth walkthrough's `clearAll` rule reads unqualified      | partly (nit) | `site/how-it-works/auth.md:63` (P63)                                                                                                                                                                                                                                                                                                                                                                         | `fd6abcc5` |
+
+### Red runs (round 5)
+
+| #    | Mutant                                                                                                                            | Result                                                                                                                                                                                         |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R5-1 | `packages/tscache/src/rpc/server.ts:633-634`: `endAuthEpisode()` and the `#caused(…, () => this.#engine.clearAll())` line swapped | B2 fails: "expected [ { …(2) } ] to deeply equal []" (`c` was replayed the refusal); 1 failed, 7 passed of the block. Restored: `orchestrator.test.ts` 76 passed                               |
+| R5-2 | `reference/shared/src/auth.ts:173-174`: the branches swapped (`if (started) onSessionLost(error); else reportError(error);`)      | Both new tests fail: "expected "vi.fn()" to be called once, but got 0 times" (`onSessionLost` and `reportError` respectively, after the 4 s `waitFor`); 2 failed, 1 passed. Restored: 3 passed |
+| R5-3 | `examples/react-lwcharts/src/keep-client.ts:39-40` (`detach?.()` and `detach = undefined`) commented out                          | The new test fails: "expected [ 'attach 1', 'set client 1', …(1) ] to deeply equal [ 'attach 1', 'set client 1', …(2) ]" (no `detach 1`); 1 failed, 1 passed. Restored: 2 passed               |
+
+### Spec text (for approval at merge)
+
+Every normative sentence round 5 changes, before and after. Line numbers are `7ed3560d`'s.
+
+P60. **`site/guides/auth.md:18-21`, step 4 (R5-4).** Before: "A tab opened while credentials are invalid gets `'auth-pending'` too, and hears the same `authInvalid` once, right after it connects …" After: "A tab that connects while credentials are still invalid gets `'auth-pending'` too, and hears the same `authInvalid` once, right after it connects … A tab opened while an `updateAuth` is pending waits for it, and hears nothing if that update restores the credentials." The paragraph is reflowed.
+
+P61. **`site/guides/fetcher.md:71`, the Errors table (R5-4; the remainder of P55).** Before: "every tab hears `authInvalid`, one opened while credentials are still invalid too; …". After: "every tab hears `authInvalid`, one that connects while credentials are still invalid too; …". The table's last column is widened to fit.
+
+P62. **`docs/releases/0.3.0.md:132-133` (R5-4, beyond the finding's two files).** Before: "A tab that opens while credentials are invalid now hears `authInvalid` once, right after it connects, …" After: "A tab that connects while credentials are still invalid now hears `authInvalid` once, right after it connects (one opened during a pending `updateAuth` waits for it, and hears nothing if that update restores the credentials), …".
+
+P63. **`site/how-it-works/auth.md:63` (R5-5).** Before: "… or a `clearAll`, which ends the episode and forgets the refusal." After: "… or a `clearAll` while auth is invalid, which ends the episode and forgets the refusal."
+
+Not changed, checked for the same wording: `docs/architecture.md:2432` (a Playwright test-plan item, locked text) and `docs/decisions/N142-auth-on-join.md:13` (a rejected alternative's description).
+
+`docs/INDEX.md`, re-measured with this round's edits (`wc -c`, 1 KB = 1,000 bytes): `docs/releases/` 30.9 KB (30,853 bytes); `site/` 318.8 KB (318,819 bytes) of Markdown in 42 tracked pages, `site/api/` excluded. The other rows' files this round does not change.
+
+### Results (round 5)
+
+- `bunx vitest run examples/react-lwcharts/test/keep-client.test.ts reference/shared/test/auth.test.ts packages/tscache/test/orchestrator.test.ts`: 3 files, 81 tests passed (2, 3 and 76).
+- `bun run typecheck`, `./node_modules/.bin/tsc -p examples/react-lwcharts --noEmit` and `./node_modules/.bin/tsc -p reference/shared --noEmit`: clean. `bun run knip`: clean.
+- `bun scripts/test-clocks.ts`: 250 files clean.
+- `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams in 106 pages parse).
+- `git diff --name-only 7ed3560d..HEAD`: test, guide, release-note, `docs/INDEX.md` and this file only; no `src/` file.
+- `heavy-run.sh "142 r5-fixes ci" bun run ci` on `fd6abcc5` with this file uncommitted: exit 0. Vitest 200 files, 4138 tests; the event orders at bound 5, 2 files, 6 tests; Playwright 237 passed; every size entry within its budget (`worker` 21.67 kB of 22.08 kB brotli); the bench smoke passed (every case `ok`); publint and attw clean; Knip clean; Fallow's audit gate passed with no issue in the 44 changed files (2 inherited findings excluded, as on `main`); `fallow health` 96 (floor 95); gitleaks found no leaks.
