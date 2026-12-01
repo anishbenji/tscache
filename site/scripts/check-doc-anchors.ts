@@ -565,9 +565,11 @@ interface Included {
  * reference an included file uses resolves by the page's definition, and a line an include's range
  * or region leaves out is not read. An anchor on a line the expansion leaves as the page wrote it
  * keeps the page's line. One that came in with an include is reported on the included file's own
- * line when exactly one line of the files the page includes holds the same text and, read on its
- * own, an anchor with the same file and symbol; any other is `expanded`. An anchor two pages show
- * at the same place with the same target is listed once.
+ * line when exactly one raw line of the page and the files it includes reads the same, and that
+ * line, its file read on its own, holds an anchor with the same file and symbol; any other is
+ * `expanded`. An included file whose own parse throws (a range can leave out frontmatter that does
+ * not parse) attributes nothing: its anchors are reported on the expanded page. An anchor two pages
+ * show at the same place with the same target is listed once.
  */
 async function shownAnchors(
   pages: readonly string[],
@@ -583,7 +585,13 @@ async function shownAnchors(
     const rel = relative(root, path);
     const name = names.get(path) ?? (rel.startsWith("..") ? path : rel);
     const text = readFileSync(path, "utf8");
-    const file = { name, lines: text.split("\n"), anchors: find(name, text) };
+    let anchors: Anchor[] = [];
+    try {
+      anchors = find(name, text);
+    } catch {
+      // The page's own expansion decides the check; only attribution is lost.
+    }
+    const file = { name, lines: text.split("\n"), anchors };
     read.set(path, file);
     return file;
   };
@@ -593,13 +601,14 @@ async function shownAnchors(
     const markdown = readFileSync(path, "utf8");
     const { src, includes } = await expand(markdown, path);
     const toPage = pageLines(markdown, src);
+    const pageText = markdown.split("\n");
     const lines = src.split("\n");
     const files = [...new Set(includes)].map((p) => included(resolve(p)));
     for (const a of find(page, src)) {
       const line = toPage(a.line);
       const at =
         line === undefined
-          ? (includedAt(a, lines[a.line - 1], files) ?? {
+          ? (includedAt(a, lines[a.line - 1], pageText, files) ?? {
               ...a,
               expanded: true,
             })
@@ -614,32 +623,32 @@ async function shownAnchors(
 }
 
 /**
- * `a`, which came in with an include on a line that reads `text`, placed on the one line of the
- * `files` that reads the same and holds an anchor with `a`'s file and symbol; undefined when no line
- * or more than one does.
+ * `a`, which came in with an include on a line that reads `text`, placed on the line of the `files`
+ * that reads the same, when that line is the only raw line of the `page` and the `files` that does
+ * and holds an anchor with `a`'s file and symbol; undefined otherwise. Raw lines are counted, not
+ * anchors, so a copy in fenced code, or on a line an include's range leaves out, also counts.
  */
 function includedAt(
   a: Anchor,
   text: string | undefined,
+  page: readonly string[],
   files: readonly Included[],
 ): Anchor | undefined {
-  const places = new Map<string, Anchor>();
+  if (text === undefined) return undefined;
+  let count = page.filter((line) => line === text).length;
+  let place: Anchor | undefined;
   for (const file of files) {
-    for (const own of file.anchors) {
-      const same =
-        own.path === a.path &&
-        own.symbol === a.symbol &&
-        file.lines[own.line - 1] === text;
-      if (same) {
-        places.set(`${file.name}\n${own.line}`, {
-          ...a,
-          file: file.name,
-          line: own.line,
-        });
-      }
-    }
+    file.lines.forEach((line, i) => {
+      if (line !== text) return;
+      count++;
+      const holds = file.anchors.some(
+        (own) =>
+          own.line === i + 1 && own.path === a.path && own.symbol === a.symbol,
+      );
+      if (holds) place = { ...a, file: file.name, line: i + 1 };
+    });
   }
-  return places.size === 1 ? [...places.values()][0] : undefined;
+  return count === 1 ? place : undefined;
 }
 
 /**

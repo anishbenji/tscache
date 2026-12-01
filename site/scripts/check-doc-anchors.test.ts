@@ -758,6 +758,62 @@ describe("check-doc-anchors: the command", () => {
     expect(reported).toEqual([[`FRAG.md:2: ${A}#gone: ${A} declares no gone`]]);
   });
 
+  it("checks a ranged include by the expanded page when the frontmatter it leaves out does not parse", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // VitePress reads no frontmatter for a range-only include, so the malformed YAML on lines 1-3
+    // never reaches the page.
+    const code = await runRepository({
+      "site/page.md": "Intro.\n\n<!--@include: ../FRAG.md{4,4}-->\n",
+      "FRAG.md": `---\na: [\n---\n[\`${A}#x\`](${BLOB}${A})\n`,
+    });
+    expect(error.mock.calls).toEqual([]);
+    expect(code).toBe(0);
+    expect(log).toHaveBeenCalledWith(
+      "doc-anchors: 1 anchors in 2 pages resolve",
+    );
+  });
+
+  it("reports the expanded-page line when the anchor's text is on more than one included line", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const line = `[\`${A}#gone\`](${BLOB}${A})`;
+    // A.md:3 holds the dead anchor but the page includes only A.md:1; the page shows it through
+    // B.md:2, which is fenced code in B.md read on its own.
+    const code = await runRepository({
+      "site/page.md":
+        "Intro.\n\n<!--@include: ../A.md{1,1}-->\n\n<!--@include: ../B.md{2,2}-->\n",
+      "A.md": `A.\n\n${line}\n`,
+      "B.md": `\`\`\`md\n${line}\n\`\`\`\n`,
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [
+        `site/page.md, line 11 of the page with its includes expanded: ${A}#gone: ${A} declares no gone`,
+      ],
+    ]);
+  });
+
+  it("reports the expanded-page line for a page's own line between two includes that an included file repeats", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const line = `[\`${A}#gone\`](${BLOB}${A})`;
+    const code = await runRepository({
+      "site/page.md": `<!--@include: ../A.md{1,1}-->\n\n${line}\n\n<!--@include: ../A.md{1,1}-->\n`,
+      "A.md": `A.\n\n${line}\n`,
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [
+        `site/page.md, line 7 of the page with its includes expanded: ${A}#gone: ${A} declares no gone`,
+      ],
+    ]);
+  });
+
   it("checks the Markdown files the pages include when given no page", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const listed = () => ({
