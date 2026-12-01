@@ -32,13 +32,13 @@ pull request is for the user's merge.
 
 ### The backfill
 
-`git log --merges --oneline v0.2.0..HEAD`, updated after merging `origin/main` (`37183978`), lists
-42 merged pull requests: #143 to #186, merged on `main` before this branch left it; #190, which
+`git log --merges --oneline v0.2.0..HEAD`, updated after merging `origin/main` (`78fed13b`), lists
+43 merged pull requests: #143 to #186, merged on `main` before this branch left it; #190, which
 arrived with the merge at `1fbce632`; #187, #189 and #191, which arrived with the merge at
-`da42d2f1`; and #188 and #192, which arrived with the merge of `37183978`. Each one was sorted by
-what a user of the package, of an example or integration, or a reader of the site sees, from the
-pull request's subject, its review file and `docs/releases/0.3.0.md`. Every number from #143 to #192
-is in one of three groups:
+`da42d2f1`; #188 and #192, which arrived with the merge at `4db1a588`; and #193, which arrived with
+the merge of `78fed13b`. Each one was sorted by what a user of the package, of an example or
+integration, or a reader of the site sees, from the pull request's subject, its review file and
+`docs/releases/0.3.0.md`. Every number from #143 to #193 is in one of three groups:
 
 - **User-visible, with an entry:** memory budgets (#150) and the restore fix inside them (#159);
   calendar intervals and the `grid` entry (#161); deploy-skew detection (#180), with the superseded
@@ -48,9 +48,9 @@ is in one of three groups:
   (#173); the error messages that no longer print snapshot values (#174, #177); the Solid 2.0.3
   upgrade of the integration and examples (#151); the site's diagrams (#170, #171, #172, #179) and
   its guides for each feature, with the READMEs and site pages brought up to date after memory
-  budgets (#156); the logout fence for the relayed `clearAll` (#191) and persistence removals
-  waiting for stop cleanup on open failures (#188), whose `Fixed` entries arrived with them from
-  `main`.
+  budgets (#156); the logout fence for the relayed `clearAll` (#191), persistence removals waiting
+  for stop cleanup on open failures (#188), and fetcher identity by imported URL (#193), whose
+  `Fixed` entries arrived with them from `main`.
 - **Internal, without an entry:** review checklists, workflow and agent rules, CI and hook changes,
   dev-dependency and Dependabot updates (the examples' chart library among them), mutation and size
   budgets, design and review-update documents, and the `docs/INDEX.md` re-measure (#143, #145, #152
@@ -60,8 +60,8 @@ is in one of three groups:
 - **Not in `v0.2.0..HEAD`, so without an entry:** #144 and #146 to #149, merged before `v0.2.0`
   and already part of 0.2.0; #162, #164 and #168, Dependabot pull requests closed without a merge.
 
-That is 20 user-visible, 22 internal and 8 outside `v0.2.0..HEAD`: the 50 numbers from #143 to #192,
-and the 42 merges are the 20 plus the 22.
+That is 21 user-visible, 22 internal and 8 outside `v0.2.0..HEAD`: the 51 numbers from #143 to #193,
+and the 43 merges are the 21 plus the 22.
 
 A fix to a feature added since 0.2.0 changes that feature's entry rather than adding a `Fixed` one,
 as the new rule in `docs/releasing.md` says. The entries name no step, review round, decision

@@ -78,9 +78,10 @@ describe("M5 §6 test 35: Orchestrator.load refusal identity", () => {
       await Promise.all([first, second]);
     }
     expect(answered).toHaveBeenCalledTimes(1);
-    await expect(
-      orchestrator.load({ module: gate.module }),
-    ).resolves.toBeUndefined();
+    // Step 147: a successful load returns the identity of the imported data URL.
+    await expect(orchestrator.load({ module: gate.module })).resolves.toBe(
+      gate.module,
+    );
   });
 
   it("35: a failed module load leaves the slot free for another module", async () => {
@@ -89,9 +90,10 @@ describe("M5 §6 test 35: Orchestrator.load refusal identity", () => {
     await expect(orchestrator.load({ module: broken })).rejects.toThrow(
       "bad fetcher",
     );
-    await expect(
-      orchestrator.load({ module: otherModule }),
-    ).resolves.toBeUndefined();
+    // Step 147: a successful load returns the identity of the imported data URL.
+    await expect(orchestrator.load({ module: otherModule })).resolves.toBe(
+      otherModule,
+    );
   });
 
   it.each([
