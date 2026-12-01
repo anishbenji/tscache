@@ -1,4 +1,11 @@
-import { existsSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -46,13 +53,21 @@ describe("versionOf", () => {
     expect(versionOf(["--tag=v10.20.30"])).toBe("10.20.30");
   });
 
-  it("refuses a missing, unprefixed or prerelease tag, and extra arguments", () => {
+  it("reads a version with zero components", () => {
+    expect(versionOf(["--tag", "v0.0.0"])).toBe("0.0.0");
+    expect(versionOf(["--tag", "v1.0.10"])).toBe("1.0.10");
+  });
+
+  it("refuses a missing, unprefixed, zero-padded or prerelease tag, and extra arguments", () => {
     for (const args of [
       [],
       ["--tag"],
       ["--tag", "0.3.0"],
       ["--tag", "v0.3.0-rc.1"],
       ["--tag", "v0.3"],
+      ["--tag", "v0.03.0"],
+      ["--tag", "v00.3.0"],
+      ["--tag", "v0.3.00"],
       ["v0.3.0"],
       ["--tag", "v0.3.0", "--prepend"],
     ]) {
@@ -126,6 +141,29 @@ describe("release", () => {
     expect(after.replaceAll("\r\n", "")).not.toContain("\n");
   });
 
+  it("keeps an LF file's older sections when an entry has a CRLF line", () => {
+    const before = `${HEADER}\n## [Unreleased]\n\n- A pasted line.\r\n- Another.\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n- A pasted line.\r\n- Another.\n\n${OLDER}`,
+    );
+  });
+
+  it("keeps the whitespace at the start and end of the entries", () => {
+    // An indented code block first, and a hard line break (two trailing spaces) last.
+    const entries = "    const x = 1;\n\n- Ends with a hard break  \n";
+    const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n${OLDER}`,
+    );
+  });
+
+  it("puts a blank line between the release heading and an entry right below unreleased", () => {
+    const before = `${HEADER}\n## [Unreleased]\n- An entry.\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n- An entry.\n\n${OLDER}`,
+    );
+  });
+
   it("refuses a version a CRLF file already has", () => {
     const before = `${HEADER}\n${UNRELEASED}\n${OLDER}`.replaceAll(
       "\n",
@@ -155,6 +193,30 @@ describe("release", () => {
     expect(() =>
       release(`${HEADER}\n## [Unreleased]\n\n\n${OLDER}`, HEADING, "0.3.0"),
     ).toThrow("nothing under ## [Unreleased] to release");
+  });
+
+  it("refuses an unreleased section holding only group headings", () => {
+    expect(() =>
+      release(
+        `${HEADER}\n## [Unreleased]\n\n### Fixed\n\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow("nothing under ## [Unreleased] to release");
+    expect(() =>
+      release(
+        `${HEADER}\n## [Unreleased]\n\n### Added\n\n  #### More\n#\n\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow("nothing under ## [Unreleased] to release");
+  });
+
+  it("takes a line starting with # but no heading for an entry", () => {
+    const before = `${HEADER}\n## [Unreleased]\n\n#123 is fixed.\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n#123 is fixed.\n\n${OLDER}`,
+    );
   });
 
   it("refuses a version the file already has", () => {
@@ -260,6 +322,42 @@ describe("run", () => {
     expect(empty.written).toEqual([]);
     expect(error).toHaveBeenLastCalledWith(
       "changelog: CHANGELOG.md has nothing under ## [Unreleased] to release",
+    );
+  });
+
+  it("leaves CHANGELOG.md untouched on disk for a zero-padded tag", () => {
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const dir = mkdtempSync(join(tmpdir(), "changelog-"));
+    const file = join(dir, "CHANGELOG.md");
+    const text = `${HEADER}\n${UNRELEASED}\n${OLDER}`;
+    writeFileSync(file, text);
+    const tags: string[] = [];
+    try {
+      // The pinned git-cliff prints a heading for a zero-padded tag as well.
+      const code = run(["--tag", "v0.03.0"], {
+        cliff: (tag) => {
+          tags.push(tag);
+          return {
+            status: 0,
+            stdout: "## [0.03.0] - 2026-12-05\n",
+            stderr: "",
+          };
+        },
+        read: () => readFileSync(file, "utf8"),
+        write: (t) => writeFileSync(file, t),
+      });
+      expect(code).toBe(1);
+      expect(readFileSync(file, "utf8")).toBe(text);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+    expect(tags).toEqual([]);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^changelog: usage: bun run changelog --tag vX\.Y\.Z/,
+      ),
     );
   });
 });

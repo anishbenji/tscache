@@ -122,7 +122,9 @@ that each protection on the path from `main` to npm is still in place.
      [The changelog](#the-changelog)), then turn them into the release with
      `bun run changelog --tag vX.Y.Z`. It moves them, unchanged, under a new `## [X.Y.Z] - <date>`
      heading, with the date of the run in UTC, and leaves an empty `## [Unreleased]` above it; every
-     older section stays as it is. It refuses, changing nothing, when `## [Unreleased]` is missing, empty or not the
+     other byte of the file stays as it is. It refuses, changing nothing, when the tag is not a plain
+     `vX.Y.Z` (a number with a leading zero, such as `v0.03.0`, included), when `## [Unreleased]` is
+     missing, holds no entry (only blank lines or group headings such as `### Fixed`) or is not the
      first section, or when the file already has an `X.Y.Z` section. Do not run git-cliff on
      `CHANGELOG.md` directly: `--prepend` puts the new heading above `## [Unreleased]`, away from the
      entries, and `-o` rewrites the whole file;
