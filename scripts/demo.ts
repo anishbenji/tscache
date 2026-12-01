@@ -109,6 +109,11 @@ function serve(app: App): Started {
           "--port",
           String(ports[app]),
           "--strictPort",
+          // Vite 8.4's vite:command-lock refuses a second `vite preview` of
+          // the same app, and the examples' e2e servers may already serve it
+          // on other ports. Preview only reads the built app; `vite dev` and
+          // `vite build` keep the lock.
+          "--bypass-lock",
         ]
       : ["bun", serveScript, app, String(ports[app])],
     { cwd: rootDir, capture: true, stderr: process.stderr },
