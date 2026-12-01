@@ -43,7 +43,8 @@ type StopEvent = ClientEvents["persistStopped"];
 /**
  * A stop's cleanup: true runs it now when a store is open, "deferred" at the
  * first later removal (a stop that ended the load, user decision 113 A),
- * false never.
+ * false never. Unless false, a stop of a cache holding a removal not yet
+ * durable queues the cleanup at once (user decision 131 A).
  */
 type Cleanup = boolean | "deferred";
 type Reason = StopEvent["reason"];
@@ -100,7 +101,10 @@ interface Tracked {
   cleaned: boolean;
   /**
    * Stopped: the stop ended the load, so its cleanup waits for the first
-   * later removal, which clears this (user decision 113 A).
+   * later removal, which clears this (user decision 113 A). Never set for a
+   * cache that held a removal not yet durable at the stop (user decision
+   * 131 A), unless a clearAll was pending then: the clear settles that
+   * removal (round 5, R5-1).
    */
   deferred: boolean;
   /**
@@ -271,7 +275,11 @@ export class Persister {
    */
   open(cacheId: string, startedAt?: number): Promise<void> {
     const known = this.#tracked.get(cacheId);
-    if (known !== undefined) return known.opened;
+    // After close() a known cache resolves at once, a held load included
+    // (§4.10.6, Close).
+    if (known !== undefined) {
+      return this.#closed ? Promise.resolve() : known.opened;
+    }
     let state: CacheState;
     try {
       state = cacheStateOf(this.#engine, cacheId);
@@ -295,9 +303,9 @@ export class Persister {
       const elapsed = startedAt === undefined ? 0 : this.#now() - startedAt;
       cache.loadTimer = setTimeout(
         () => {
-          // A loading cache has changed nothing: its records stay for a
-          // later session, unless a removal comes first (user decisions 95
-          // and 113 A, N59).
+          // A loading cache has changed nothing: its records can remain
+          // for a later session, unless a removal comes first (user
+          // decisions 95 and 113 A, N59).
           if (cache.status === "loading") {
             this.#stop(cache, "unavailable", undefined, "deferred");
           }
@@ -344,9 +352,10 @@ export class Persister {
 
   /**
    * Resolves once every removal recorded for the cache so far is durable, or
-   * once its persistence has stopped and its cleanup has settled (N58);
-   * after `supersede()`, a stopped cache's removals wait for their deletion,
-   * each up to its own deadline (§4.10.6, Superseding).
+   * once its persistence has stopped and its cleanup, if any, or the clear
+   * standing in for it, has settled (N58); after `supersede()`, a stopped
+   * cache's removals wait for their deletion, each up to its own deadline
+   * (§4.10.6, Superseding).
    */
   durable(cacheId: string): Promise<void> {
     const cache = this.#tracked.get(cacheId);
@@ -805,9 +814,13 @@ export class Persister {
     try {
       stored = await store.read(cache.id);
     } catch (error) {
+      // Guard, read, guard: an abandoned load's rejection is ignored, its
+      // getters included (§4.10.3, R10-1); the getters can abandon it (R9-2).
+      if (cache.status !== "loading") return;
+      const failure = failureOf(error);
       // As after the load deadline (user decisions 95 and 113 A, N59).
       if (cache.status === "loading") {
-        this.#stop(cache, "error", failureOf(error), "deferred");
+        this.#stop(cache, "error", failure, "deferred");
       }
       return;
     }
@@ -840,7 +853,9 @@ export class Persister {
       if (store === undefined) this.#openFailed(undefined);
       return store;
     } catch (error) {
-      this.#openFailed(failureOf(error));
+      // Guard, read: once a failure is set every tracked cache has already
+      // stopped, so a late rejection is ignored, its getters included (S8.1).
+      if (this.#failure === undefined) this.#openFailed(failureOf(error));
       return undefined;
     }
   }
@@ -899,6 +914,9 @@ export class Persister {
    * true, one cleanup job deletes its records. "deferred" (a stop that
    * ended the load) queues that job at the first later removal instead,
    * opening the store if need be (user decision 113 A); false has none.
+   * A cache holding a removal not yet durable has its cleanup queued at the
+   * stop, store open or not, unless `cleanup` is false or a clearAll is
+   * pending (user decision 131 A).
    */
   #stop(
     cache: Tracked,
@@ -916,7 +934,14 @@ export class Persister {
     this.#drop(cache);
     this.#dropJobs(cache);
     cache.resolveOpened();
-    if (cleanup === true && this.#store !== undefined) {
+    // A removal not yet durable waits for the cleanup now, also when no
+    // store is open: the cleanup opens one that exists (user decision 131 A).
+    const pending =
+      cleanup !== false &&
+      cache.removals > cache.durable &&
+      this.#barrier === undefined;
+    // `deferred` and `absorbable` are still false: only a stopped cache sets them.
+    if ((cleanup === true && this.#store !== undefined) || pending) {
       this.#queueCleanup(cache);
     } else {
       cache.deferred = cleanup === "deferred";
@@ -1341,7 +1366,7 @@ export class Persister {
     try {
       plan = this.#plan(cache, taken);
     } catch (error) {
-      this.#rejected(job, cache, taken, error);
+      this.#rejected(job, cache, taken, failureOf(error));
       return;
     }
     let store: PersistStore | undefined;
@@ -1353,7 +1378,8 @@ export class Persister {
         ? await this.#storeFor(true)
         : await this.#ensureStore();
     } catch (error) {
-      if (this.#current === job) this.#rejected(job, cache, taken, error);
+      const failure = this.#failureFor(job, error);
+      if (failure !== undefined) this.#rejected(job, cache, taken, failure);
       return;
     }
     if (this.#current !== job) return;
@@ -1361,7 +1387,8 @@ export class Persister {
       try {
         await store.write(cache.id, plan);
       } catch (error) {
-        if (this.#current === job) this.#rejected(job, cache, taken, error);
+        const failure = this.#failureFor(job, error);
+        if (failure !== undefined) this.#rejected(job, cache, taken, failure);
         return;
       }
       // Abandoned at its deadline: the result is ignored.
@@ -1418,9 +1445,13 @@ export class Persister {
   /**
    * A rejected attempt: put the state back and retry after debounceMs, under
    * the same deadline. A quota error stops the cache at once instead (N47).
+   * The caller reads the rejection only while the job is current; its
+   * getters can supersede the worker, and then the job is gone and no state
+   * comes back (N129).
    */
-  #rejected(job: Job, cache: Tracked, taken: Taken, error: unknown): void {
-    job.error = failureOf(error);
+  #rejected(job: Job, cache: Tracked, taken: Taken, failure: Failure): void {
+    if (this.#current !== job) return;
+    job.error = failure;
     if (job.final) {
       // The clear holds this state now; no retry, no stop. A superseded
       // cache's removals still answer by their deadline.
@@ -1457,8 +1488,9 @@ export class Persister {
   }
 
   async #attemptCleanup(job: Job, cache: Tracked): Promise<void> {
-    // A deferred cleanup may find no store open: it opens one that exists
-    // (user decision 113 A). A failed opening fails the cleanup.
+    // A deferred cleanup, or one queued at the stop for a removal not yet
+    // durable, may find no store open: it opens one that exists (user
+    // decisions 113 A and 131 A). A failed opening fails the cleanup.
     const store =
       this.#store ?? (await this.#storeFor(true).catch(() => undefined));
     if (store !== undefined && this.#current === job) {
@@ -1470,7 +1502,7 @@ export class Persister {
           strict: true,
         });
       } catch {
-        // Its failure is ignored: the records stay (§4.10.1).
+        // Its failure is ignored: records can remain (§4.10.1).
       }
     }
     if (this.#current !== job) return;
@@ -1478,13 +1510,26 @@ export class Persister {
     this.#finish(job);
   }
 
+  /**
+   * Guard, read, guard (R10-1): a job no longer current ignores its
+   * rejection, getters included (§4.10.3, the result is ignored); reading it
+   * can run getters that step the writer (R8-1, N129), so the job is checked
+   * again after the read. Undefined when the job is not current.
+   */
+  #failureFor(job: Job, error: unknown): Failure | undefined {
+    if (this.#current !== job) return undefined;
+    const failure = failureOf(error);
+    return this.#current === job ? failure : undefined;
+  }
+
   async #attemptClear(job: Job): Promise<void> {
     let store: PersistStore | undefined;
     try {
       store = await this.#storeFor(true);
     } catch (error) {
-      if (this.#current === job) {
-        this.#clearFailed(job, "unavailable", failureOf(error));
+      const failure = this.#failureFor(job, error);
+      if (failure !== undefined) {
+        this.#clearFailed(job, "unavailable", failure);
         this.#pump();
       }
       return;
@@ -1494,8 +1539,9 @@ export class Persister {
       try {
         await store.clearAll();
       } catch (error) {
-        if (this.#current !== job) return;
-        job.error = failureOf(error);
+        const failure = this.#failureFor(job, error);
+        if (failure === undefined) return;
+        job.error = failure;
         job.due = this.#now() + this.#debounceMs;
         this.#current = undefined;
         this.#queue.push(job);
@@ -1554,11 +1600,11 @@ export class Persister {
 
 /**
  * Runs an op that names a cache (§4.10.8): when the op, or another
- * meanwhile, recorded a removal, it answers, success or failure, only once
- * `durable()` resolves for it: the removal is durable, or the cache's
- * persistence stopped and its cleanup settled, or, after `supersede()`, its
- * deletion landed or its own deadline passed (N58). The hosting calls it
- * for every op of the RPC server that names a cache.
+ * meanwhile, recorded a removal, it answers, success or failure, once that
+ * removal is durable or, after the cache's persistence has stopped, once
+ * the persister releases it (§4.10.1, which says what the answer guarantees
+ * after a stop; N58). The hosting calls it for every op of the RPC server that names a
+ * cache.
  */
 export function durably(
   persister: Persister,

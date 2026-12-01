@@ -31,16 +31,18 @@ resolves, to the listeners attached by then. Check `client.mode` if persistence 
 - Additions are written behind: about a second after the last change, and at most five seconds after the
   first. A live tail that only rewrites provisional points writes nothing.
 - A removal (`invalidate`, `clear`, a watermark moved back, a version change) is written at once, and the
-  call that made it resolves only once it is durable, or once persistence of the cache has stopped and
-  any attempt to delete its records has settled (what each stop does with the records, `'superseded'`
-  included, is under [Failures](#failures)). `clearAll()` empties the disk and resolves once that clear
-  has settled: use it to remove data from the disk. Either call takes at most about ten seconds on a
-  failing disk.
+  call that made it answers once the removal is durable or, after the cache's persistence has stopped,
+  once the persister releases it
+  ([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive),
+  What can outlive a removal, says what the disk can then hold). `clearAll()` tries to empty the disk and
+  resolves once that clear has settled: use it to remove data from the disk. Either call takes at most
+  about ten seconds on a failing disk, or about fifteen when it also waited for the persistence module to
+  load.
 - When the last tab closes, the worker writes what was still waiting. Where the browser supports it
   (Chromium), tscache creates the worker with `extendedLifetime`, which keeps it running about 30 seconds
   after its last tab so that write can land. Elsewhere the option is ignored, and a worker that ends
   first loses the additions still waiting, at most five seconds of them; the disk keeps the earlier state.
-  A removal is not exposed to this, since its call waits for the disk as above.
+  A removal is different: its call waits for the disk as above ([Failures](#failures)).
 
 ## Loading
 
@@ -75,16 +77,18 @@ database cannot be opened, or a write or the load did not finish in time) or `'e
 failed, with the error). A write that fails for a reason other than quota is retried while a
 retry fits inside about five seconds of the write being due, and the cache goes on persisting when a
 retry succeeds. A write that is refused for quota, or that still fails after those five seconds, stops
-the cache and tries once to delete its records, since the disk may still hold what memory removed;
-when that fails too, the records stay. A load whose read fails or does not finish in time deletes nothing: the records stay,
-and the next session loads them. A database that cannot be opened, or a persistence module that does
-not load, stops every persisted cache of the worker the same way. Such a cache keeps its records until
-its first later removal (`invalidate`, `clear`, a watermark moved back, a version change, `clearAll`):
-that removal deletes them, strict, and its call resolves once the deletion has settled, within about
-five seconds. When the deletion fails as well, the records stay. Later removals write nothing. After
-the browser closes the database connection, a later load or write stops its cache with `'error'`, and
-the records stay, since the deletion fails too. A stop while `cache()` loads is emitted before the handle
-exists, so listen on the client:
+the cache. A load whose read fails or does not finish in time stops the cache too, and a database that
+cannot be opened, or a persistence module that does not load, stops every persisted cache of the worker.
+After the browser closes the database connection, a later load or write stops its cache with `'error'`.
+A call that removes coverage from one cache (`invalidate`, `clear`, a watermark moved back, a version
+change) answers once the removal is durable or, after the cache's persistence has stopped, once the
+persister releases it, at most about ten seconds, or fifteen when it also waits for the persistence
+module to load; `clearAll()` answers once its own clear has settled
+([Sensitive data and logout](#sensitive-data-and-logout)). What the disk holds when
+such a call resolves after a stop, and what a later session can load, is set out in
+[architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive),
+What can outlive a removal. A stop while `cache()` loads is emitted before the handle exists, so listen
+on the client:
 
 <<< @/snippets/persistence.ts#stopped{ts}
 
@@ -92,14 +96,14 @@ A fourth reason, `'superseded'`, is not a failure: a newer deploy's worker is ru
 owns the records now ([Stale scripts after a deploy](/guides/workers#older-tabs-are-told-superseded)).
 The older worker stops writing, for every persisted cache at once, and deletes nothing of its own
 accord; a cache it opens later loads nothing. Its `invalidate`, `clear` and other removals still try to
-delete the stored pages they withdraw, and resolve once that deletion is on disk or after about five
-seconds; the newer worker may fetch a little more again, since a removal deletes whole stored pages.
+delete the stored pages they withdraw, and their calls answer as above, in at most about five seconds;
+the newer worker may fetch a little more again, since a removal deletes whole stored pages.
 The withdrawn range can remain, or come back: while the newer worker's own memory holds that range, its
-next write of those pages puts them back, and a later load serves them until the newer worker removes
+next write of those pages puts them back, and a later load can serve them until the newer worker removes
 them too. Make a removal that must leave the disk in a current tab, or use `clearAll()`. If the older
 worker could not load its persistence code at all, its removals delete nothing.
-`clearAll()` still empties the disk and resolves once that clear has settled. A deletion still waiting when the worker is superseded, for a cache that stopped earlier for
-one of the reasons above, does not run, and those records stay too. The older worker's tabs keep
+`clearAll()` still tries to empty the disk and resolves once that clear has settled. A deletion still waiting when the worker is superseded, for a cache that stopped earlier for
+one of the reasons above, does not run, and those records can remain too. The older worker's tabs keep
 working from memory until they are reloaded.
 
 ## Versions across sessions
@@ -125,20 +129,22 @@ every cache and the database:
 
 <<< @/snippets/persistence.ts#logout{ts}
 
-From 0.3.0 it reaches every eligible SharedWorker of 0.3.0 or later in the origin, an older deploy's that
+From 0.3.0 it reaches every SharedWorker of 0.3.0 or later in the origin that takes part in the
+workers' channel (see the [workers guide](/guides/workers#what-takes-no-part)), an older deploy's that
 other tabs still use included: each clears its memory and the disk too, so none of them writes the data
 back. The promise resolves when the calling worker's own clear is done and does not wait for the others.
 A worker of tscache 0.1.0 or 0.2.0 is not reached and writes back what it still holds; a worker the
 browser has suspended (for example, one whose only tabs sit in the back-forward cache) is also excluded
 from `BroadcastChannel` delivery while suspended and keeps its memory if kept alive until its next
-`clearAll`. If a `clearAll`
-cannot empty the disk within five seconds, every persisted cache stops, and that worker persists
-nothing more until it ends. When the logout comes while the worker's persistence module is still
-loading, as on the worker's first use of persistence or soon after a first `cache()`, the call waits
-for that loading first, so it can take up to ten seconds. When the module failed to load, `clearAll`
-still tries once to empty the database, within five seconds; when that fails as well, the records
-stay. In that case only, a database that opens after the call has answered is still emptied then; with
-the module loaded, a database that opens after the five seconds is not emptied.
+`clearAll`. If a `clearAll` cannot empty the disk within five seconds, every persisted cache stops, and
+that worker persists nothing more until it ends. When the logout comes while the worker's persistence
+module is still loading, as on the worker's first use of persistence or soon after a first `cache()`,
+the call waits for that loading first, so it can take up to ten seconds. When the module failed to
+load, `clearAll` still tries once to empty the database, and its call waits at most five seconds for
+it. When a `clearAll` answers without having emptied the database, records may still be on disk, and a
+later worker can load them
+([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive),
+What can outlive a removal).
 
 After a `clearAll`, every SharedWorker that ran it, the caller's and each one it reached, loads nothing
 more from the database for the rest of its life: a persisted cache it first opens afterwards starts

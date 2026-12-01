@@ -131,6 +131,11 @@ may break the API, a patch release never does.
   IndexedDB for the rest of their lifetime, closing a multi-worker logout race
   where an older worker's late flush could bring pre-logout data back into a
   cleared worker.
+- When IndexedDB fails to open or times out opening while a cache removal
+  (`invalidate`, `clear`, a moved watermark or a version change) is pending,
+  the cache now queues a cleanup deletion (or leaves it to an active
+  `clearAll()`) and waits for it to settle or reach its deadline before
+  resolving, instead of resolving immediately with old records still on disk.
 
 ### Security
 

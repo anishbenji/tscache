@@ -152,9 +152,10 @@ const candles = await client.cache({
   the page; tscache never does, since some browsers prompt the user.
 - **Sensitive data.** The records are readable by every script of the origin and outlive the session.
   Keep per-user or sensitive caches in memory; that is why `persist` is per cache.
-- **Logout.** One `client.clearAll()` from a tab of the SharedWorker empties every cache and the database,
-  and resolves once the records are gone (or persistence has stopped). From 0.3.0 it also reaches every
-  other SharedWorker of the origin of 0.3.0 or later, another deploy's included: each clears its memory
+- **Logout.** One `client.clearAll()` from a tab of the SharedWorker empties every cache, tries to empty
+  the database, and resolves once that clear has settled. From 0.3.0 it also reaches every
+  other SharedWorker of the origin of 0.3.0 or later that takes part in the workers' channel
+  (`site/guides/workers.md`, What takes no part), another deploy's included: each clears its memory
   and the disk, and the call does not wait for them (architecture §4.10.7, N135). A worker of 0.1.0 or
   0.2.0 is not reached and writes back what it holds. A client hosted in a dedicated worker or
   in-process persists nothing, but its `clearAll` empties the database too and reaches the SharedWorkers
