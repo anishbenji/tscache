@@ -41,6 +41,14 @@ const ADVICE = [
   'For the common case, a branch: docs/workflow.md, "One-time setup", item 4 (Git hooks).',
 ].join("\n");
 
+/**
+ * `s` as one single-quoted shell word: each `'` closes the quote, adds an
+ * escaped `'`, and reopens it. For paths written into the test's shell
+ * scripts, so an apostrophe in the checkout or temp path cannot break them
+ * (Codex round 4, R4-1).
+ */
+const shQuote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+
 /** Asserts that `text` ends in the fixed advice and names no ref or peel. */
 function expectFixedAdvice(text: string): void {
   expect(text.endsWith(ADVICE)).toBe(true);
@@ -1011,13 +1019,24 @@ const CONFIG_KEYS = new Set([
 ]);
 
 /**
+ * Where a `skip` may stand, and its one allowed value: the CI-stamp
+ * condition on the pre-push `checks` job, as tracked. Any other `skip`
+ * drops a hook or job without changing a command string, so the exact
+ * command list still passes (Codex round 4, R4-3).
+ */
+const STAMP_SKIP_PATH = "pre-push.jobs[1]";
+const STAMP_SKIP = JSON.stringify([{ run: "bash scripts/check-ci-stamp.sh" }]);
+
+/**
  * What a `lefthook dump` result holds outside the tracked lefthook.yml's
  * shape, one entry per problem ([] when none): a top-level key other than
  * the three hooks and `source_dir` (`rc`, `remotes`, another hook), or a
- * key outside CONFIG_KEYS on a hook, job or group at any depth. The command
- * list alone misses these: a job's `env:` changes what an approved command
- * does without changing its string, and `remotes:` runs another
- * repository's hooks (security lane run 8, S8.2).
+ * key outside CONFIG_KEYS on a hook, job or group at any depth, or a `skip`
+ * other than the CI-stamp one at STAMP_SKIP_PATH. The command list alone
+ * misses these: a job's `env:` changes what an approved command does without
+ * changing its string, `remotes:` runs another repository's hooks (security
+ * lane run 8, S8.2), and `skip: true` stops a command from running at all
+ * (Codex round 4, R4-3).
  */
 function dumpShapeProblems(dump: Record<string, unknown>): string[] {
   const problems: string[] = [];
@@ -1033,6 +1052,10 @@ function dumpShapeProblems(dump: Record<string, unknown>): string[] {
     for (const [key, value] of Object.entries(node)) {
       if (!CONFIG_KEYS.has(key)) {
         problems.push(`${path}.${key}`);
+      } else if (key === "skip") {
+        if (path !== STAMP_SKIP_PATH || JSON.stringify(value) !== STAMP_SKIP) {
+          problems.push(`${path}.skip`);
+        }
       } else if (key === "group") {
         visit(`${path}.group`, value);
       } else if (key === "jobs") {
@@ -1059,9 +1082,12 @@ function dumpShapeProblems(dump: Record<string, unknown>): string[] {
  * `lefthook-local.*` anywhere, and at the root or in `.config/` any
  * `lefthook*` or `.lefthook*` other than lefthook.yml itself. The tests
  * dump only the copied lefthook.yml, so such a file would run unchecked on
- * a real hook (security lane run 8, S8.2).
+ * a real hook (security lane run 8, S8.2). Case-insensitive: on a macOS
+ * volume, which ignores case by default, Lefthook reads `LEFTHOOK-LOCAL.YML`
+ * as `lefthook-local.yml` (Codex round 4, R4-2). The caller still compares
+ * the primary file name exactly, so a tracked `LEFTHOOK.YML` is reported.
  */
-const LEFTHOOK_OVERRIDE = /(^|\/)lefthook-local\.|^(\.config\/)?\.?lefthook/;
+const LEFTHOOK_OVERRIDE = /(^|\/)lefthook-local\.|^(\.config\/)?\.?lefthook/i;
 
 describe("lefthook.yml pre-push", () => {
   it("runs the check first, as a script job with stdin, under a piped hook", () => {
@@ -1217,6 +1243,12 @@ describe("lefthook.yml tool commands", () => {
     ".config/lefthook.yml",
     ".config/lefthook-local.yml",
     "lefthook.toml",
+    // macOS volumes are case-insensitive by default, so Lefthook loads these
+    // as the lower-case names (Codex round 4, R4-2).
+    "LEFTHOOK-LOCAL.YML",
+    "Lefthook-Local.yml",
+    "LEFTHOOK.TOML",
+    ".Config/lefthook.yml",
   ])("treats %j as a Lefthook override file", (path) => {
     expect(LEFTHOOK_OVERRIDE.test(path)).toBe(true);
   });
@@ -1294,6 +1326,72 @@ describe("lefthook.yml tool commands", () => {
           "pre-commit:\n  parallel: true\n  files: git ls-files\n",
         ),
       ["pre-commit.files"],
+    ],
+    // `skip` drops a job without changing a command string, so the only one
+    // allowed is the CI-stamp condition on the pre-push `checks` job, exactly
+    // as tracked (Codex round 4, R4-3).
+    [
+      "a skipped pre-push Vitest job",
+      (tracked: string) =>
+        tracked.replace(
+          "            run: ./node_modules/.bin/vitest run --passWithNoTests\n",
+          "            run: ./node_modules/.bin/vitest run --passWithNoTests\n            skip: true\n",
+        ),
+      ["pre-push.jobs[1].group.jobs[4].skip"],
+    ],
+    [
+      "a skipped pre-push hook",
+      (tracked: string) =>
+        tracked.replace(
+          "pre-push:\n  piped: true\n",
+          "pre-push:\n  piped: true\n  skip: true\n",
+        ),
+      ["pre-push.skip"],
+    ],
+    [
+      "a checks job skipped always",
+      (tracked: string) =>
+        tracked.replace(
+          "      skip:\n        - run: bash scripts/check-ci-stamp.sh\n",
+          "      skip: true\n",
+        ),
+      ["pre-push.jobs[1].skip"],
+    ],
+    [
+      "a checks job skipped on another command",
+      (tracked: string) =>
+        tracked.replace(
+          "        - run: bash scripts/check-ci-stamp.sh\n",
+          '        - run: "true"\n',
+        ),
+      ["pre-push.jobs[1].skip"],
+    ],
+    [
+      "a checks job skipped on merges too",
+      (tracked: string) =>
+        tracked.replace(
+          "        - run: bash scripts/check-ci-stamp.sh\n",
+          "        - run: bash scripts/check-ci-stamp.sh\n        - merge\n",
+        ),
+      ["pre-push.jobs[1].skip"],
+    ],
+    [
+      "the CI-stamp skip on another job",
+      (tracked: string) =>
+        tracked.replace(
+          "            run: ./node_modules/.bin/vitest run --passWithNoTests\n",
+          "            run: ./node_modules/.bin/vitest run --passWithNoTests\n            skip:\n              - run: bash scripts/check-ci-stamp.sh\n",
+        ),
+      ["pre-push.jobs[1].group.jobs[4].skip"],
+    ],
+    [
+      "a skipped pre-commit Biome job",
+      (tracked: string) =>
+        tracked.replace(
+          "            stage_fixed: true\n",
+          "            stage_fixed: true\n            skip: true\n",
+        ),
+      ["pre-commit.jobs[1].group.jobs[0].skip"],
     ],
   ])("refuses %s", (_, edit, problems) => {
     const tracked = readFileSync(join(ROOT, "lefthook.yml"), "utf8");
@@ -1480,6 +1578,13 @@ describe("lefthook.yml pre-commit", () => {
   /** What the hook's `./node_modules/.bin/biome` runs in the throwaway repository. */
   const repoBiome = () => join(dir, "node_modules", ".bin", "biome");
 
+  /**
+   * The recording Biome wrapper's text: it appends each argument, one per
+   * line, to `logPath`, then runs `biome` with the same arguments.
+   */
+  const biomeWrapper = (logPath: string, biome: string) =>
+    `#!/bin/sh\nprintf '%s\\n' "$@" >> ${shQuote(logPath)}\nexec ${shQuote(biome)} "$@"\n`;
+
   function hookRepo(code: 0 | 1): void {
     const bun = spawnSync("bun", ["--version"], { env, encoding: "utf8" });
     if (bun.error !== undefined || bun.status !== 0) {
@@ -1497,11 +1602,9 @@ describe("lefthook.yml pre-commit", () => {
       );
     }
     mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
-    writeFileSync(
-      repoBiome(),
-      `#!/bin/sh\nprintf '%s\\n' "$@" >> '${join(dir, "biome.log")}'\nexec '${BIOME}' "$@"\n`,
-      { mode: 0o755 },
-    );
+    writeFileSync(repoBiome(), biomeWrapper(join(dir, "biome.log"), BIOME), {
+      mode: 0o755,
+    });
     copyFileSync(join(ROOT, "lefthook.yml"), join(dir, "lefthook.yml"));
     copyFileSync(join(ROOT, "biome.json"), join(dir, "biome.json"));
     writeFileSync(
@@ -1561,6 +1664,38 @@ describe("lefthook.yml pre-commit", () => {
 
   const runFixed = () => runPreCommit(["--job", "fixed"]);
 
+  // The wrapper's Biome path comes from ROOT, the checkout path, and its log
+  // path from dir, the temp directory, so the wrapper quotes both for the
+  // shell: an apostrophe (a checkout under `O'Connor`) would otherwise leave
+  // the wrapper a shell syntax error, and every case that runs Biome would
+  // fail on that (Codex round 4, R4-1). A marker script stands in for Biome.
+  it.each([
+    ["its Biome path", false],
+    ["both its paths", true],
+  ])("builds a Biome wrapper that runs with an apostrophe in %s", (_, both) => {
+    const sub = join(dir, "o'c");
+    mkdirSync(sub);
+    const marker = join(sub, "marker");
+    writeFileSync(
+      marker,
+      `#!/bin/sh\nprintf 'ran %s\\n' "$@" >> "$(dirname "$0")/marker.log"\n`,
+      { mode: 0o755 },
+    );
+    const wrapperLog = join(both ? sub : dir, "wrapper.log");
+    const wrapper = join(dir, "wrapper");
+    writeFileSync(wrapper, biomeWrapper(wrapperLog, marker), { mode: 0o755 });
+    const result = spawnSync(wrapper, ["it's one"], {
+      env,
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(readFileSync(wrapperLog, "utf8")).toBe("it's one\n");
+    expect(readFileSync(join(sub, "marker.log"), "utf8")).toBe(
+      "ran it's one\n",
+    );
+  });
+
   /** Writes `name` with `content` and stages it. */
   function stage(name: string, content: string): void {
     writeFileSync(join(dir, name), content);
@@ -1592,7 +1727,7 @@ describe("lefthook.yml pre-commit", () => {
     const stub = (name: string, marker: string, code: 0 | 1) =>
       writeFileSync(
         join(stubs, name),
-        `#!/bin/sh\necho ran >> '${join(dir, marker)}'\nexit ${code}\n`,
+        `#!/bin/sh\necho ran >> ${shQuote(join(dir, marker))}\nexit ${code}\n`,
         { mode: 0o755 },
       );
     stub("gitleaks", "gitleaks.log", 1);
@@ -1616,7 +1751,7 @@ describe("lefthook.yml pre-commit", () => {
     const stubs = stubBin();
     writeFileSync(
       join(stubs, "bunx"),
-      `#!/bin/sh\necho ran >> '${join(dir, "bunx.log")}'\nexit 0\n`,
+      `#!/bin/sh\necho ran >> ${shQuote(join(dir, "bunx.log"))}\nexit 0\n`,
       { mode: 0o755 },
     );
     stage("a.txt", "a\n");
@@ -1640,7 +1775,7 @@ describe("lefthook.yml pre-commit", () => {
     const stubs = stubBin();
     writeFileSync(
       join(stubs, "npm"),
-      `#!/bin/sh\necho ran >> '${join(dir, "npm.log")}'\nexit 0\n`,
+      `#!/bin/sh\necho ran >> ${shQuote(join(dir, "npm.log"))}\nexit 0\n`,
       { mode: 0o755 },
     );
     stage("a.txt", "a\n");
