@@ -799,3 +799,7 @@ Not normative: the React example's README bullet (R4-5), which now matches `src/
 - `bun run build && bun run size`: exit 0, every entry within `main`'s budgets, which this merge does not change (`worker` 21.67 kB of 22.08 kB brotli).
 - `heavy-run.sh "142 merge 147 ci" bun run ci` on `626038e1` with this file uncommitted: exit 0. Vitest 200 files, 4134 tests; the event orders at bound 5, 2 files, 6 tests; Playwright 237 passed; every size entry within its budget; the bench smoke passed; publint and attw clean; Knip clean; Fallow's audit gate passed with no issue in the 44 changed files (2 inherited unresolved imports in `e2e/support.ts` excluded, as on `main`); `fallow health` 96 (floor 95); gitleaks found no leaks.
 - `git merge-tree --write-tree origin/main HEAD` with `origin/main` at `78fed13b`: exit 0.
+
+## Security lane 11 (post-merge of step 147)
+
+Run 11 at `7b9f4e28` (`~/code/tscache-reports/reviews/step-142/security-11.md`, base `78fed13b`): P0 0, P1 0, P2 0, P3 0 (`Verdict: no findings`). Checked the merged `rpc/server.ts` and `orchestrator.ts` (single shared `#loading` URL identity across first and joining tabs, joining tab still never restores auth, synchronous `ready`/`init-ok`/`#afterInit` replay order, `settled()` no-fetcher wait, `importedUrl` error isolation, unchanged `package.json`/`bun.lock`/`budgets.json`, and merged docs). Ready for Codex round 5.
