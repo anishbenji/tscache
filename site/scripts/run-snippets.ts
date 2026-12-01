@@ -790,6 +790,18 @@ const RUNS: Record<string, Run> = {
     let steps: string[] = [];
     let lockName = "tscache-auth-refresh";
     let free: boolean[] = [];
+    // The context each switch was given: a logout signs out, so it must pass
+    // undefined, never the previous session's context.
+    let contexts: unknown[] = [];
+    const signedOut = () => {
+      const given = contexts.map((context) =>
+        context === undefined ? "undefined" : JSON.stringify(context),
+      );
+      check(
+        contexts.length === 1 && contexts[0] === undefined,
+        `the logout switched to ${given.join() || "nothing"}`,
+      );
+    };
     const step = async (name: string) => {
       steps.push(name);
       free.push(
@@ -800,6 +812,7 @@ const RUNS: Record<string, Run> = {
     const holds: { updateAuth?: Promise<void>; clearAll?: Promise<void> } = {};
     const recorded = {
       updateAuth: async (context: unknown) => {
+        contexts.push(context);
         await step("updateAuth");
         await holds.updateAuth;
         return client.updateAuth(context);
@@ -832,6 +845,7 @@ const RUNS: Record<string, Run> = {
     await refreshing;
     await loggingOut;
     check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+    signedOut();
     check(
       free.every((granted) => !granted),
       `the logout released its lock before a step: ${JSON.stringify(free)}`,
@@ -842,10 +856,12 @@ const RUNS: Record<string, Run> = {
     );
     // The refresh's own lock name, when the app passes one.
     steps = [];
+    contexts = [];
     free = [];
     lockName = "app-refresh";
     await logout(recorded, remove, { lockName });
     check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+    signedOut();
     check(
       free.every((granted) => !granted),
       `the logout released its lock before a step: ${JSON.stringify(free)}`,
@@ -861,6 +877,7 @@ const RUNS: Record<string, Run> = {
     // is not held run to its end.
     const drained = () => new Promise<void>((resolve) => setImmediate(resolve));
     steps = [];
+    contexts = [];
     free = [];
     lockName = "tscache-auth-refresh";
     let releaseSwitch = () => {};
@@ -913,6 +930,7 @@ const RUNS: Record<string, Run> = {
     await heldLogout;
     await competing;
     check(loggedOut() === "resolved", `the released logout ${loggedOut()}`);
+    signedOut();
     check(competed, "the second lock request never ran");
     check(
       free.every((granted) => !granted),
@@ -941,10 +959,12 @@ const RUNS: Record<string, Run> = {
     // A switch that rejects still clears under the lock, and the logout
     // rejects with it: the earlier context may still be in place.
     steps = [];
+    contexts = [];
     free = [];
     const switchFailure = new Error("the switch failed");
     const refusingSwitch = {
-      updateAuth: async () => {
+      updateAuth: async (context: unknown) => {
+        contexts.push(context);
         await step("updateAuth");
         throw switchFailure;
       },
@@ -959,6 +979,7 @@ const RUNS: Record<string, Run> = {
       `the logout whose switch failed settled with ${switched}`,
     );
     check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+    signedOut();
     check(
       free.every((granted) => !granted),
       `the logout released its lock before a step: ${JSON.stringify(free)}`,
@@ -969,8 +990,10 @@ const RUNS: Record<string, Run> = {
     try {
       check(!("locks" in navigator), "navigator.locks is still there");
       steps = [];
+      contexts = [];
       await logout(recorded, remove);
       check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+      signedOut();
     } finally {
       Object.defineProperty(navigator, "locks", {
         value: locks,
@@ -987,6 +1010,7 @@ const RUNS: Record<string, Run> = {
     });
     try {
       steps = [];
+      contexts = [];
       const settled = await logout(recorded, remove).then(
         () => "resolved",
         (error: unknown) => error,
@@ -996,6 +1020,7 @@ const RUNS: Record<string, Run> = {
         `the refused logout settled with ${settled}`,
       );
       check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+      signedOut();
     } finally {
       Object.defineProperty(navigator, "locks", {
         value: locks,
