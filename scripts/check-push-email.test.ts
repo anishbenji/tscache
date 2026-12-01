@@ -4,10 +4,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -874,15 +872,18 @@ describe("lefthook.yml pre-push", () => {
   });
 });
 
-// Every hook command that goes through bunx refuses to install a missing
-// package (`--no-install`): a hook in a checkout without node_modules must stop,
-// not fetch an unlocked latest. Biome and commitlint name their package too
-// (`-p`): their bin names belong to unrelated npm packages, which bunx would
-// otherwise run from its cache (step 157, security lane run 1, S1.1 and S1.2;
-// Codex round 1, R1-1). Any `bunx` or `bun x` in a command counts, not only a
-// leading one, so a new command such as `FOO=1 bunx …` is checked too, and
-// `scripts/ci.sh` runs Biome the same way (security lane run 5, S5.2).
-describe("lefthook.yml bunx commands", () => {
+// Every hook command that runs a dev tool runs the checkout's own copy,
+// `./node_modules/.bin/<bin>`, never through `bunx` or `bun x`. Bun's
+// resolver differs between releases (Actions pins 1.4.2, where
+// `bunx -p @biomejs/biome biome` can run the first `biome` on PATH), and
+// bunx also reads its cache, the temp directory, the registry and proxy
+// settings. A direct path does none of that: in a checkout without
+// node_modules the command is missing and the hook stops (step 157, Codex
+// round 2, R2-1 to R2-3; this replaces the `bunx --no-install` forms of
+// security lane run 1, S1.1 and S1.2). Every command in every hook is
+// checked, nested groups included, and a `bunx` or `bun x` anywhere in one
+// fails, not only a leading one. `scripts/ci.sh` runs Biome the same way.
+describe("lefthook.yml tool commands", () => {
   type Job = { run?: string; group?: { jobs: Job[] } };
 
   function runs(jobs: Job[]): string[] {
@@ -892,39 +893,49 @@ describe("lefthook.yml bunx commands", () => {
     ]);
   }
 
-  it("runs all five with --no-install, and Biome and commitlint by package", () => {
-    const dump = lefthookDump();
-    const commands = Object.values(dump)
+  /** Every `run` command of every hook, as [hook, command] pairs. */
+  function hookCommands(): [string, string][] {
+    return Object.entries(lefthookDump())
       .filter(
-        (hook): hook is { jobs: Job[] } =>
-          typeof hook === "object" && hook !== null && "jobs" in hook,
+        (entry): entry is [string, { jobs: Job[] }] =>
+          typeof entry[1] === "object" &&
+          entry[1] !== null &&
+          "jobs" in entry[1],
       )
-      .flatMap((hook) => runs(hook.jobs))
-      .filter((run) => /\bbun\s*x\b/.test(run));
-    expect(commands).toHaveLength(5);
-    for (const command of commands) {
-      expect(command.startsWith("bunx --no-install "), command).toBe(true);
-      expect(command.match(/\bbun\s*x\b/g), command).toHaveLength(1);
-      if (/ biome /.test(command)) {
-        expect(command, command).toContain("-p @biomejs/biome biome ");
-      }
-      if (/ commitlint /.test(command)) {
-        expect(command, command).toContain("-p @commitlint/cli commitlint ");
-      }
-    }
-    expect(
-      commands.filter((c) => c.includes(" -p @biomejs/biome biome ")),
-    ).toHaveLength(2);
-    expect(
-      commands.filter((c) => c.includes(" -p @commitlint/cli commitlint ")),
-    ).toHaveLength(1);
+      .flatMap(([hook, { jobs }]) =>
+        runs(jobs).map((run): [string, string] => [hook, run]),
+      );
+  }
+
+  it("runs no command through bunx or bun x", () => {
+    const commands = hookCommands().map(([, run]) => run);
+    expect(commands.length).toBeGreaterThan(5);
+    expect(commands.filter((run) => /\bbun\s*x\b/.test(run))).toEqual([]);
   });
 
-  it("runs Biome in scripts/ci.sh with --no-install, by package", () => {
+  it("runs Biome, commitlint, Knip and Vitest from ./node_modules/.bin", () => {
+    const tools = ["biome", "commitlint", "knip", "vitest"];
+    const local = hookCommands()
+      .map(([hook, run]): [string, string] => [hook, run.split(" ")[0] ?? ""])
+      .filter(
+        ([, first]) =>
+          first.startsWith("./node_modules/.bin/") ||
+          tools.includes(first.split("/").pop() ?? ""),
+      );
+    expect(local).toEqual([
+      ["commit-msg", "./node_modules/.bin/commitlint"],
+      ["pre-commit", "./node_modules/.bin/biome"],
+      ["pre-push", "./node_modules/.bin/biome"],
+      ["pre-push", "./node_modules/.bin/knip"],
+      ["pre-push", "./node_modules/.bin/vitest"],
+    ]);
+  });
+
+  it("runs Biome in scripts/ci.sh from ./node_modules/.bin", () => {
     const lines = readFileSync(join(ROOT, "scripts", "ci.sh"), "utf8")
       .split("\n")
       .filter((line) => /\bbiome\b/.test(line) && !line.startsWith("#"));
-    expect(lines).toEqual(["bunx --no-install -p @biomejs/biome biome ci ."]);
+    expect(lines).toEqual(["./node_modules/.bin/biome ci ."]);
   });
 });
 
@@ -959,20 +970,19 @@ describe("lefthook.yml pre-commit", () => {
   // type check, piped) in the throwaway repository, one case for each path a
   // commit can take through it (step 156, Codex rounds 3 and 4; the paths are
   // listed in docs/reviews/step-156.md). The tracked lefthook.yml and
-  // biome.json are copied in; Biome is the repository's own, its package
-  // linked into the throwaway repository's node_modules, where the hook's
-  // `bunx --no-install -p @biomejs/biome biome` finds it (step 157);
+  // biome.json are copied in; Biome is the repository's own, reached through
+  // a recording wrapper at the throwaway repository's node_modules/.bin/biome,
+  // which the hook runs as `./node_modules/.bin/biome` (step 157): the wrapper
+  // appends its arguments to biome.log, then runs the repository's Biome;
   // `typecheck` is a stub script that appends "ran" and, when there is one,
   // the working-tree a.ts to ran.log, then exits with `code`. No real tsc, no
   // gitleaks. When the group is skipped, Lefthook 2.2.2 exits 1 for
   // `--job fixed` too, so the marker, not the status alone, tells a skipped
-  // type check from a failed one. Where a test must also tell whether Biome
-  // ran, `stubBin` swaps the link for a recording wrapper package.
+  // type check from a failed one; biome.log tells whether Biome ran.
   const LEFTHOOK = join(ROOT, "node_modules", ".bin", "lefthook");
-  const BIOME_PACKAGE = join(ROOT, "node_modules", "@biomejs", "biome");
-  const BIOME = join(BIOME_PACKAGE, "bin", "biome");
-  /** Where the hook's `bunx -p @biomejs/biome` looks in the throwaway repository. */
-  const repoBiome = () => join(dir, "node_modules", "@biomejs", "biome");
+  const BIOME = join(ROOT, "node_modules", "@biomejs", "biome", "bin", "biome");
+  /** What the hook's `./node_modules/.bin/biome` runs in the throwaway repository. */
+  const repoBiome = () => join(dir, "node_modules", ".bin", "biome");
 
   function hookRepo(code: 0 | 1): void {
     const bun = spawnSync("bun", ["--version"], { env, encoding: "utf8" });
@@ -982,16 +992,20 @@ describe("lefthook.yml pre-commit", () => {
       );
     }
     // The throwaway repository has no node_modules of its own, so only the
-    // link below finds the repository's Biome; without it the hook's
-    // `bunx --no-install -p @biomejs/biome biome` stops and every case fails
-    // on that instead of on what it checks (security lane 4, S4.1; step 157).
+    // wrapper below runs the repository's Biome; without that Biome every case
+    // fails on a missing binary instead of on what it checks (security lane 4,
+    // S4.1; step 157).
     if (!existsSync(BIOME)) {
       throw new Error(
-        `the repository's Biome must be installed at ${BIOME}: the hook's \`bunx --no-install -p @biomejs/biome biome\` in the test repository finds it only there (run \`bun install --frozen-lockfile\`)`,
+        `the repository's Biome must be installed at ${BIOME}: the test repository's node_modules/.bin/biome runs it (run \`bun install --frozen-lockfile\`)`,
       );
     }
-    mkdirSync(join(dir, "node_modules", "@biomejs"), { recursive: true });
-    symlinkSync(BIOME_PACKAGE, repoBiome());
+    mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
+    writeFileSync(
+      repoBiome(),
+      `#!/bin/sh\nprintf '%s\\n' "$@" >> '${join(dir, "biome.log")}'\nexec '${BIOME}' "$@"\n`,
+      { mode: 0o755 },
+    );
     copyFileSync(join(ROOT, "lefthook.yml"), join(dir, "lefthook.yml"));
     copyFileSync(join(ROOT, "biome.json"), join(dir, "biome.json"));
     writeFileSync(
@@ -1005,16 +1019,11 @@ describe("lefthook.yml pre-commit", () => {
     );
   }
 
-  function runPreCommit(
-    args: string[],
-    path: string[] = [],
-    extra: NodeJS.ProcessEnv = {},
-  ) {
+  function runPreCommit(args: string[], path: string[] = []) {
     return spawnSync(LEFTHOOK, ["run", "pre-commit", ...args], {
       cwd: dir,
       env: {
         ...env,
-        ...extra,
         LEFTHOOK_CONFIG: join(dir, "lefthook.yml"),
         PATH: [...path, env.PATH ?? ""].join(delimiter),
       },
@@ -1042,41 +1051,28 @@ describe("lefthook.yml pre-commit", () => {
   const ranLog = () => log("ran.log");
 
   /**
-   * Replaces the Biome package `hookRepo` linked with a recording one, makes
-   * a stub directory for `runPreCommit`'s `path` and returns it. The package's
-   * `biome` bin appends its arguments, one per line, to biome.log, then runs
-   * the repository's Biome: `bunx -p @biomejs/biome biome` runs the bin that
-   * the package in node_modules names, not the first `biome` on PATH. The
-   * stub directory's `gitleaks` appends "ran" to gitleaks.log and exits 1, so
+   * Makes a stub directory for `runPreCommit`'s `path`, first on PATH, and
+   * returns it. Its `gitleaks` appends "ran" to gitleaks.log and exits 1, so
    * a gitleaks run the test does not expect fails it, and the real gitleaks
-   * never runs.
+   * never runs. Its `biome` appends "ran" to path-biome.log and exits 0: the
+   * hook runs `./node_modules/.bin/biome`, so a Biome found on PATH is a
+   * regression, and passing would let the type check run.
    */
   function stubBin(): string {
-    const pkg = repoBiome();
-    rmSync(pkg);
-    mkdirSync(join(pkg, "bin"), { recursive: true });
-    writeFileSync(
-      join(pkg, "package.json"),
-      JSON.stringify({ name: "@biomejs/biome", bin: { biome: "bin/biome" } }),
-    );
-    const biomeLog = join(dir, "biome.log");
-    writeFileSync(
-      join(pkg, "bin", "biome"),
-      `#!/bin/sh\nprintf '%s\\n' "$@" >> '${biomeLog}'\nexec '${BIOME}' "$@"\n`,
-      { mode: 0o755 },
-    );
     const stubs = join(dir, "stub-bin");
     mkdirSync(stubs);
-    const gitleaksLog = join(dir, "gitleaks.log");
-    writeFileSync(
-      join(stubs, "gitleaks"),
-      `#!/bin/sh\necho ran >> '${gitleaksLog}'\nexit 1\n`,
-      { mode: 0o755 },
-    );
+    const stub = (name: string, marker: string, code: 0 | 1) =>
+      writeFileSync(
+        join(stubs, name),
+        `#!/bin/sh\necho ran >> '${join(dir, marker)}'\nexit ${code}\n`,
+        { mode: 0o755 },
+      );
+    stub("gitleaks", "gitleaks.log", 1);
+    stub("biome", "path-biome.log", 0);
     return stubs;
   }
 
-  /** The arguments the stub Biome was run with, one per element; [] when it never ran. */
+  /** The arguments the wrapped Biome was run with, one per element; [] when it never ran. */
   const biomeArgs = () => log("biome.log").split("\n").filter(Boolean);
 
   // Path (a): nothing Biome can check is staged, so Biome is skipped and the
@@ -1174,6 +1170,7 @@ describe("lefthook.yml pre-commit", () => {
     const result = runPreCommit(["--job", "fixed"], [stubBin()]);
     const output = result.stdout + result.stderr;
     expect(biomeArgs(), output).toContain("notes.txt");
+    expect(log("path-biome.log"), output).toBe("");
     expect(ranLog(), output).toBe("ran\n");
     expect(result.status).not.toBe(0);
   });
@@ -1221,38 +1218,30 @@ describe("lefthook.yml pre-commit", () => {
     );
   });
 
-  // Biome missing: the throwaway repository has no Biome package and Bun's
-  // install cache is empty, so the hook's `bunx --no-install -p @biomejs/biome`
-  // finds nothing to run. It must stop there, before the type check, and
-  // install nothing, rather than fetch an unlocked Biome (Codex round 1, R1-1).
-  // The registry is pinned to an unreachable address (http://127.0.0.1:9/), so
-  // even a regression that drops --no-install fails fast, offline, without
-  // contacting npm (security lane run 5, S5.1).
-  it("refuses the commit without installing anything when Biome is missing", () => {
+  // Biome missing: the throwaway repository has no node_modules/.bin/biome,
+  // and the stub directory's `biome`, which exits 0, is first on PATH. The
+  // hook's `./node_modules/.bin/biome` must stop there, before the type
+  // check, without falling back to the `biome` on PATH, a bunx cache or the
+  // registry (Codex round 1, R1-1; round 2, R2-1 to R2-3).
+  it("refuses the commit, and runs no Biome from PATH, when Biome is missing", () => {
     hookRepo(0);
     rmSync(repoBiome());
-    const cache = join(dir, "bun-cache");
-    mkdirSync(cache);
     stage("a.ts", "export const x = 1;\n");
-    const result = runPreCommit(["--job", "fixed"], [], {
-      BUN_INSTALL_CACHE_DIR: cache,
-      BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/",
-      NPM_CONFIG_REGISTRY: "http://127.0.0.1:9/",
-    });
+    const result = runPreCommit(["--job", "fixed"], [stubBin()]);
     const output = result.stdout + result.stderr;
-    expect(output).toContain("Stopping because --no-install was passed");
+    expect(log("path-biome.log"), output).toBe("");
+    expect(biomeArgs(), output).toEqual([]);
     expect(ranLog(), output).toBe("");
     expect(result.status).not.toBe(0);
-    expect(readdirSync(join(dir, "node_modules", "@biomejs"))).toEqual([]);
-    expect(readdirSync(cache)).toEqual([]);
+    expect(output).toContain("node_modules/.bin/biome");
   });
 
   // Path (h): nothing is staged (`git commit --allow-empty`). The commit's
   // tree is its parent's, so there is nothing to check: Lefthook skips every
   // job and the commit is not refused, even with a type check that would fail
   // on the working tree. The whole hook runs here (`--job fixed` exits 1 when
-  // the group is skipped), with the stub gitleaks first on PATH and the
-  // recording Biome package in node_modules. a.ts, committed clean
+  // the group is skipped), with the stub gitleaks and Biome first on PATH and
+  // the recording Biome in node_modules/.bin. a.ts, committed clean
   // with the seed, then holds an unstaged lint error that Biome refuses, so a
   // Biome run over tracked files (`{all_files}`) would refuse the commit as
   // well as log it, and the stub gitleaks fails if it runs (Codex round 5).
@@ -1267,6 +1256,7 @@ describe("lefthook.yml pre-commit", () => {
     const result = runPreCommit([], [stubBin()]);
     const output = result.stdout + result.stderr;
     expect(biomeArgs(), output).toEqual([]);
+    expect(log("path-biome.log"), output).toBe("");
     expect(log("gitleaks.log"), output).toBe("");
     expect(ranLog(), output).toBe("");
     expect(result.status).toBe(0);

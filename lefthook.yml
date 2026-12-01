@@ -20,7 +20,7 @@ pre-commit:
         piped: true
         jobs:
           - name: biome
-            run: bunx --no-install -p @biomejs/biome biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+            run: ./node_modules/.bin/biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
             stage_fixed: true
           # tsc reads the working tree. Lefthook hides the unstaged hunks of partially staged files
           # while it runs, but edits to files with nothing staged, and untracked .ts files, can pass or
@@ -37,7 +37,7 @@ pre-commit:
 commit-msg:
   jobs:
     - name: commitlint
-      run: bunx --no-install -p @commitlint/cli commitlint --edit {1}
+      run: ./node_modules/.bin/commitlint --edit {1}
 
 # Script jobs live in <source_dir>/<hook>/; the one script job,
 # scripts/check-push-email.ts, is named relative to scripts/pre-push/.
@@ -74,9 +74,9 @@ pre-push:
                 - name: build
                   run: bun run build >/dev/null
                 - name: biome-full
-                  run: bunx --no-install -p @biomejs/biome biome check .
+                  run: ./node_modules/.bin/biome check .
                 - name: knip
-                  run: bunx --no-install knip
+                  run: ./node_modules/.bin/knip
                 - name: integrations
                   run: bun run check:integrations
           - name: fallow
@@ -85,4 +85,4 @@ pre-push:
           - name: fallow-health
             run: bun run fallow:health
           - name: tests
-            run: bunx --no-install vitest run --passWithNoTests
+            run: ./node_modules/.bin/vitest run --passWithNoTests
