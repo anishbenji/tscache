@@ -1,6 +1,6 @@
 # Step 142 — a join never restores auth, and a tab joining while auth is invalid is told
 
-Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 3 · Status: Codex round 3 fixed; awaiting round 4
+Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 4 · Status: Codex round 4 fixed; awaiting round 5
 
 ## Scope
 
@@ -737,3 +737,45 @@ Merge resolution, no new rule: `packages/tscache/src/client/client.ts` `clearAll
 ## Security lane 10 (post-round-3)
 
 Run 10 at `f2d24ff4` (`~/code/tscache-reports/reviews/step-142/security-10.md`, base `e93f1d30`): P0 0, P1 0, P2 0, P3 0 (`Verdict: no findings`). Checked the merged `clearAll` path with step 152's logout fence (`#clearMemory` ending the auth episode before engine clear, `#cleared` set before abandoning loading caches, separate state between persister and `AuthState`), late in-flight refusals after clear (test E), join replay delivery, credential handling, refresh/logout lock lifetimes, supply chain, and HTML output. Neon post-r3 review (`f2d24ff4`, advisory): 0 P0/P1/P2 (`Verdict: merge`); two P3 doc items fixed (`CHANGELOG.md` wording accuracy and this file's header status). Ready for Codex round 4.
+
+## Round 4 (Codex, head 92e39d56)
+
+Run on `92e39d56` (`.reviews/step-142/round-4.md`): no P0, three P1 and two P2 findings, verdict "merge after fixes". The director's finding check (`~/code/tscache-reports/reviews/step-142/check-4.md`): 5 valid, 0 partly, 0 invalid, 0 decision. No change to `packages/tscache/src/`, `examples/react-lwcharts/src/` or `site/snippets/`: the new tests pin existing behaviour, and none showed a bug. Every new test was shown red first on the mutant check-4 names, applied in the worktree and restored from a copy (or by reversing the one-line edit); `git diff 92e39d56 -- packages/tscache/src examples/react-lwcharts/src site/snippets` is empty.
+
+| #    | Sev | Finding                                                          | Check | Resolution                                                                                                                                                                                                                                                                                                                                                                                                                                | Commit     |
+| ---- | --- | ---------------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| R4-1 | P1  | Auth episode closure is not pinned before the disk clear settles | valid | `packages/tscache/test/deploy-skew-rpc.test.ts`, E2 beside E: the receiver has its own `MemoryStore`, so `gate("clearAll")` holds only its disk clear. With that clear held: `b` has heard `cacheCleared`, and a tab `c` joining the receiver hears no `authInvalid` after a barrier. After the release the receiver's relay is posted (three `clearAll` posts on the bus) and `c` still has heard none                                   | `7d89ae2f` |
+| R4-2 | P1  | Logout is untested when the auth switch rejects                  | valid | `site/scripts/run-snippets.ts`: after a successful removal, a client whose `updateAuth` records its step and then throws. The logout rejects with that error, the steps are `remove,updateAuth,clearAll`, and no step saw the lock free. The removal-rejection case now resets `free`, records its removal as a step, and checks the same lock condition                                                                                  | `cbc9351f` |
+| R4-3 | P1  | The shipped refresh snippet's Web Locks behaviour is untested    | valid | `examples/react-lwcharts/test/auth-refresh.test.ts`, two tests. With `navigator` stubbed as `{}`, a refusal calls `onSessionLost` once with an `Error`, and neither `reportError` nor `updateAuth` is called. With exclusive locks in request order (the stand-in of `reference/shared/test/auth.test.ts`) and `updateAuth` held open, a competing `tscache-auth-refresh` request has not run while it is held, and runs after it settled | `cbc9351f` |
+| R4-4 | P2  | N33's logout clause is not scoped to a worker                    | valid | `docs/decisions/N33-auth-invalid-context.md:7` reworded (P59)                                                                                                                                                                                                                                                                                                                                                                             | `a2a2c4e9` |
+| R4-5 | P2  | The React README describes the refresh snippet as a state effect | valid | `examples/react-lwcharts/README.md:84-89`: the effects driven by client state are "(the cache and its polling)"; the refresh snippet is named as the exception, installed by `keepClient`'s `attach` before React state receives the client, so it hears the `authInvalid` replayed at startup                                                                                                                                            | `a2a2c4e9` |
+
+### Red runs (round 4)
+
+| #    | Mutant                                                                                                                                                                                                              | Result                                                                                                                                                                                                                   |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R4-1 | `packages/tscache/src/rpc/server.ts`: `endAuthEpisode()` moved out of `#clearMemory`; `#clearAll` and `channelClear` call it synchronously without persistence and after `persistence.clearAll(…)` resolves with it | E2 fails: "expected [ { t: 'evt', scope: 'client', …(2) } ] to deeply equal []" (`c` was replayed the refusal); E still passes (1 failed, 1 passed of the two). Restored from a copy: 74 passed, `git diff --stat` empty |
+| R4-2 | `site/snippets/persistence.ts:53`: `await client.updateAuth(undefined).catch(() => {});`                                                                                                                            | `bun run docs:run`: "✗ persistence.ts: the logout whose switch failed settled with resolved". Restored: "ok persistence.ts"                                                                                              |
+| R4-3 | `examples/react-lwcharts/src/auth-refresh.ts:91-94`, the no-Web-Locks guard, deleted                                                                                                                                | "ends the session without Web Locks" fails: "TypeError: Cannot read properties of undefined (reading 'request')"; 1 failed, 3 passed                                                                                     |
+| R4-3 | `examples/react-lwcharts/src/auth-refresh.ts:117`: `void client.updateAuth(toContext(tokens.access)).catch(reportError);`                                                                                           | "holds the refresh lock until updateAuth settles" fails: "expected false to be undefined" (the competing request ran while `updateAuth` was held); 1 failed, 3 passed. Restored from a copy: 4 passed                    |
+
+### Spec text (for approval at merge)
+
+Every normative sentence round 4 changes, before and after. Line numbers are `92e39d56`'s.
+
+P59. **`docs/decisions/N33-auth-invalid-context.md:7`, the 2026-11-28 amendment (R4-4; locked text).** Before: "… a logout that calls `clearAll` while auth is invalid ends the episode and forgets the refusal first (N142)." After: "… a logout that calls `clearAll` while auth is invalid ends the episode in the worker where the clear runs and forgets that worker's refusal first (N142, which names the relay's limits)." The decision is unchanged; the index line in architecture §8 is unchanged, its first clause being the same.
+
+Not normative: the React example's README bullet (R4-5), which now matches `src/client.ts` and `src/keep-client.ts`.
+
+`docs/INDEX.md`, re-measured with this round's edits (`wc -c`, 1 KB = 1,000 bytes): `docs/decisions/` 254.6 KB (254,576 bytes), 150 files, N1 to N142. The other rows' files this round does not change.
+
+### Results (round 4)
+
+- `bunx vitest run packages/tscache/test/deploy-skew-rpc.test.ts examples/react-lwcharts/test/auth-refresh.test.ts`: 78 passed (74 and 4).
+- `bun run build`, then `bun run docs:run`: exit 0, every snippet ok, `persistence.ts` included.
+- `bun run typecheck` and `./node_modules/.bin/tsc -p examples/react-lwcharts --noEmit`: clean.
+- `bun scripts/test-clocks.ts`: 245 files clean.
+- `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams in 106 pages parse).
+- `git diff 92e39d56 -- packages/tscache/src examples/react-lwcharts/src site/snippets`: empty.
+- `git merge-tree --write-tree origin/main HEAD` with `origin/main` at `e93f1d30`: exit 0.
+- `heavy-run.sh "142 r4 ci" bun run ci` on `a2a2c4e9` with this file uncommitted: the first run stopped at Biome's format check on this file's new tables (uncommitted; formatted with `biome check --write`); the second exited 0. Vitest 199 files, 4086 tests; the event orders at bound 5, 2 files, 6 tests; Playwright 235 passed; every size entry within its budget (`worker` 21.60 kB of 22.08 kB brotli); the bench smoke passed; publint and attw clean; Knip clean; Fallow's audit gate passed with no issue in the 44 changed files (2 inherited findings excluded, as on `main`); `fallow health` 96 (floor 95); gitleaks found no leaks.
