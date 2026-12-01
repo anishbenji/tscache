@@ -1280,9 +1280,9 @@ async function join(server: RpcServer, context?: unknown) {
 }
 
 /** A worker whose first tab has had its fetch refused: auth is invalid. */
-async function invalidated(context: unknown) {
+async function invalidated(context: unknown, engine = new Engine()) {
   resetLog("auth");
-  const server = new RpcServer(new Engine(), "0.0.0");
+  const server = new RpcServer(engine, "0.0.0");
   const a = await join(server, context);
   await a.request("cache", config);
   const seen: Evt[] = [];
@@ -1894,6 +1894,21 @@ describe("clearAll ends the auth episode (step 142, S1.1)", () => {
 
     const b = await join(server);
     expect(await kept(b)).toEqual([]);
+  });
+
+  it("B2: a clearAll whose cacheCleared listener throws still ends the episode", async () => {
+    // Codex round 5, R5-1: the episode ends before the memory clear, so a
+    // listener error the clear rethrows (N22) cannot leave the refusal to
+    // be replayed to the next tab.
+    const engine = new Engine();
+    const { server, a } = await invalidated({ token: "session-a" }, engine);
+    engine.on("cacheCleared", () => {
+      throw new Error("listener");
+    });
+    await expect(a.request("clearAll", {})).rejects.toThrow("listener");
+
+    const c = await join(server);
+    expect(await kept(c)).toEqual([]);
   });
 
   it("C: the next fetch can start a new auth episode for the tabs already present", async () => {

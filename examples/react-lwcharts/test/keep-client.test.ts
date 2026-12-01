@@ -59,4 +59,47 @@ describe("keepClient", () => {
     expect(heard).toEqual([startup]);
     stop();
   });
+
+  it("detaches the lost client before clearing it, while the replacement is still connecting", async () => {
+    // Codex round 5, R5-3: until the detach, the auth hook would still
+    // hold the lost client and could call its updateAuth.
+    const first = stubClient();
+    const second = stubClient();
+    let connected: (client: TscacheClient) => void = () => {};
+    const replacement = new Promise<TscacheClient>((resolve) => {
+      connected = resolve;
+    });
+    const connect = vi
+      .fn<() => Promise<TscacheClient>>()
+      .mockResolvedValueOnce(first.client)
+      .mockReturnValueOnce(replacement);
+    const name = (c: TscacheClient) => (c === first.client ? "1" : "2");
+    const steps: string[] = [];
+    const stop = keepClient(
+      connect,
+      (c) => {
+        steps.push(`attach ${name(c)}`);
+        return () => steps.push(`detach ${name(c)}`);
+      },
+      (c) =>
+        steps.push(c === undefined ? "set undefined" : `set client ${name(c)}`),
+    );
+    await vi.waitFor(() => expect(steps).toEqual(["attach 1", "set client 1"]));
+
+    first.emit("workerLost", { reason: "crashed" });
+    expect(steps).toEqual([
+      "attach 1",
+      "set client 1",
+      "detach 1",
+      "set undefined",
+    ]);
+    expect(connect).toHaveBeenCalledTimes(2);
+
+    connected(second.client);
+    await vi.waitFor(() => expect(steps).toHaveLength(6));
+    expect(steps.slice(4)).toEqual(["attach 2", "set client 2"]);
+
+    stop();
+    expect(steps.slice(6)).toEqual(["detach 2"]);
+  });
 });

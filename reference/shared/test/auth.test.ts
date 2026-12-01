@@ -35,6 +35,45 @@ declare function setImmediate(callback: () => void): unknown;
 /** Lets every microtask run: the stand-ins here settle on nothing else. */
 const drained = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+/**
+ * Stubs localStorage with tokens at-0/rt-0 and fetch with a refresh that
+ * rotates them to at-1/rt-1. Returns the storage map.
+ */
+function signedIn() {
+  const stored = new Map<string, string>([
+    [KEY, JSON.stringify({ access: "at-0", refresh: "rt-0" })],
+  ]);
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+  });
+  const refresh = vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ access: "at-1", refresh: "rt-1" }),
+  }));
+  vi.stubGlobal("fetch", refresh);
+  return { stored, refresh };
+}
+
+/** A client whose authInvalid `refuse` emits, with the given updateAuth. */
+function stubClient(updateAuth: () => Promise<void>) {
+  let refusal: (payload: unknown) => void = () => {};
+  const client = {
+    on(event: string, fn: (payload: unknown) => void) {
+      if (event === "authInvalid") refusal = fn;
+      return () => {};
+    },
+    updateAuth,
+  } as unknown as TscacheClient;
+  const refuse = (token: string) =>
+    refusal({
+      error: { name: "AuthInvalidError", message: "401" },
+      context: { token },
+    });
+  return { client, refuse };
+}
+
 describe("refreshOnAuthInvalid (reference clients)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -122,6 +161,71 @@ describe("refreshOnAuthInvalid (reference clients)", () => {
     });
     expect(onSessionLost).not.toHaveBeenCalled();
     expect(reportError).not.toHaveBeenCalled();
+    expect(JSON.parse(stored.get(KEY) ?? "null")).toEqual({
+      access: "at-1",
+      refresh: "rt-1",
+    });
+  });
+
+  it("loses the session, and reports nothing, when the browser refuses the lock request", async () => {
+    // Codex round 5, R5-2: the callback never ran, so nothing was refreshed.
+    const { stored, refresh } = signedIn();
+    const refused = new Error("the document is not fully active");
+    const request = vi.fn(() => Promise.reject(refused));
+    vi.stubGlobal("navigator", { locks: { request } });
+    const reportError = vi.fn();
+    vi.stubGlobal("reportError", reportError);
+    const updateAuth = vi.fn(async () => {});
+    const { client, refuse } = stubClient(updateAuth);
+    const onRefreshed = vi.fn();
+    const onSessionLost = vi.fn();
+    refreshOnAuthInvalid(client, { onRefreshed, onSessionLost });
+
+    refuse("at-0");
+
+    await vi.waitFor(() => expect(onSessionLost).toHaveBeenCalledOnce(), {
+      timeout: 4000,
+      interval: 1,
+    });
+    expect(onSessionLost).toHaveBeenCalledWith(refused);
+    expect(request).toHaveBeenCalledOnce();
+    expect(reportError).not.toHaveBeenCalled();
+    expect(updateAuth).not.toHaveBeenCalled();
+    expect(onRefreshed).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(JSON.parse(stored.get(KEY) ?? "null")).toEqual({
+      access: "at-0",
+      refresh: "rt-0",
+    });
+  });
+
+  it("reports a rejected updateAuth under the lock and keeps the session", async () => {
+    // Codex round 5, R5-2: the tokens have already rotated, so sending the
+    // user back to sign in would be wrong; the error is reported instead.
+    const { stored } = signedIn();
+    vi.stubGlobal("navigator", { locks: exclusiveLocks() });
+    const reportError = vi.fn();
+    vi.stubGlobal("reportError", reportError);
+    const rejected = new Error("the fetcher's updateAuth hook failed");
+    const updateAuth = vi.fn(() => Promise.reject(rejected));
+    const { client, refuse } = stubClient(updateAuth);
+    const onRefreshed = vi.fn();
+    const onSessionLost = vi.fn();
+    refreshOnAuthInvalid(client, { onRefreshed, onSessionLost });
+
+    refuse("at-0");
+
+    await vi.waitFor(() => expect(reportError).toHaveBeenCalledOnce(), {
+      timeout: 4000,
+      interval: 1,
+    });
+    expect(reportError).toHaveBeenCalledWith(rejected);
+    expect(updateAuth).toHaveBeenCalledOnce();
+    expect(updateAuth.mock.calls[0]).toEqual([
+      expect.objectContaining({ token: "at-1" }),
+    ]);
+    expect(onSessionLost).not.toHaveBeenCalled();
+    expect(onRefreshed).not.toHaveBeenCalled();
     expect(JSON.parse(stored.get(KEY) ?? "null")).toEqual({
       access: "at-1",
       refresh: "rt-1",
