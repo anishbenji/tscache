@@ -9,9 +9,9 @@
   },
   "dependencies": {
     "@examples/mock-backend": "workspace:*",
-    "@solidjs/web": "2.0.3",
+    "@solidjs/web": "2.0.4",
     "lightweight-charts": "^5.3.0",
-    "solid-js": "2.0.3",
+    "solid-js": "2.0.4",
     "@anishbenji/tscache": "workspace:*"
   },
   "devDependencies": {
