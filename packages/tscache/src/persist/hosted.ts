@@ -18,12 +18,15 @@
  * together. An import that fails, or that has not settled `timeoutMs` after
  * it started, turns persistence off for the worker's life, as a store that
  * fails to open does (§4.10.6): every waiting and later open stops with
- * `'unavailable'`. Each such cache was stopped by its load, so its records
- * stay until its first later removal, which runs one strict cleanup through
- * the store opener, without the persister, and waits for it (user decision
- * 113 A, N59). In the worker the opener imports the same chunk: when the
- * import fails again, the cleanup fails, its failure is ignored and the
- * records stay, as for any cleanup.
+ * `'unavailable'`. The stops of the calls that waited are reported once they
+ * have all run, in arrival order, so a removal made when a stop is reported
+ * finds its cache stopped and waits for its cleanup; a listener's failure is
+ * ignored, as the persister ignores it. Each such cache was stopped by its load, so its records
+ * can remain until its first later removal, which runs one strict cleanup
+ * through the store opener, without the persister, and waits for it (user
+ * decision 113 A, N59). In the worker the opener imports the same chunk:
+ * when the import fails again, the cleanup fails, its failure is ignored and
+ * records can remain, as for any cleanup.
  *
  * Deploy skew (§4.10.7, step 135): `supersede()` stops the persister, or is
  * remembered until the chunk has loaded (N129), and `clearAll` is posted to
@@ -95,6 +98,11 @@ export class HostedPersistence implements Persistence {
   /** The worker was superseded (N129); kept for its life. */
   #superseded = false;
   readonly #posts: ClearPosts;
+  /**
+   * While the waiting calls run after a failed import: their stops, reported
+   * once they have all run (step 144, residual 1).
+   */
+  #reports: StopEvent[] | undefined;
   /**
    * Their cleanups, from the first later removal on (user decision 113 A):
    * at most one per opened cache.
@@ -315,7 +323,18 @@ export class HostedPersistence implements Persistence {
     }
     this.#pending.clear();
     this.#held = 0;
-    for (const run of this.#waiting.splice(0)) run(this.#persister);
+    // The stops of the calls that waited are reported once they have all
+    // run, in arrival order, as the persister would have reported them at
+    // the failure: a removal a listener makes then finds its cache stopped
+    // and waits for its cleanup (§4.10.8).
+    this.#reports = [];
+    try {
+      for (const run of this.#waiting.splice(0)) run(this.#persister);
+    } finally {
+      const reports = this.#reports;
+      this.#reports = undefined;
+      for (const event of reports) this.#report(event);
+    }
   }
 
   /**
@@ -331,7 +350,16 @@ export class HostedPersistence implements Persistence {
     if (this.#superseded) event = { cacheId, reason: "superseded" };
     else if (error === undefined) event = { cacheId, reason: "unavailable" };
     else event = { cacheId, reason: "unavailable", error };
-    this.#options.onStopped?.(event);
+    if (this.#reports !== undefined) this.#reports.push(event);
+    else this.#report(event);
+  }
+
+  #report(event: StopEvent): void {
+    try {
+      this.#options.onStopped?.(event);
+    } catch {
+      // A listener's failure is ignored, as the persister ignores it.
+    }
   }
 
   /**
