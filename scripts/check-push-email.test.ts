@@ -962,6 +962,107 @@ function hookCommands(dump: Record<string, unknown>): [string, string][] {
     );
 }
 
+/**
+ * Every [hook, command] pair the tracked lefthook.yml runs, in dump order.
+ * The static test pins the collected list to it exactly, and `runPreCommit`
+ * starts Lefthook only when every collected pair is on it (security lane
+ * run 8, S8.1).
+ */
+const APPROVED_HOOK_COMMANDS: readonly (readonly [string, string])[] = [
+  ["commit-msg", "./node_modules/.bin/commitlint --edit {1}"],
+  ["pre-commit", "gitleaks git --staged --pre-commit --redact"],
+  [
+    "pre-commit",
+    "./node_modules/.bin/biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}",
+  ],
+  ["pre-commit", "bun run typecheck"],
+  ["pre-push", "bun ../check-push-email.ts"],
+  ["pre-push", "bash scripts/check-ci-stamp.sh"],
+  ["pre-push", "bun run typecheck"],
+  ["pre-push", "bun run build >/dev/null"],
+  ["pre-push", "./node_modules/.bin/biome check ."],
+  ["pre-push", "./node_modules/.bin/knip"],
+  ["pre-push", "bun run check:integrations"],
+  ["pre-push", "bun run fallow"],
+  ["pre-push", "bun run fallow:health"],
+  ["pre-push", "./node_modules/.bin/vitest run --passWithNoTests"],
+];
+
+/** The top-level keys of the tracked lefthook.yml's dump, sorted. */
+const DUMP_KEYS = ["commit-msg", "pre-commit", "pre-push", "source_dir"];
+
+/**
+ * The keys a hook, job or group may have: those the tracked lefthook.yml
+ * uses. Anything else Lefthook reads (`env`, `root`, `files`, `only`,
+ * `interactive`, legacy `commands:` and `scripts:`) is refused.
+ */
+const CONFIG_KEYS = new Set([
+  "name",
+  "run",
+  "script",
+  "runner",
+  "use_stdin",
+  "skip",
+  "group",
+  "jobs",
+  "piped",
+  "parallel",
+  "stage_fixed",
+]);
+
+/**
+ * What a `lefthook dump` result holds outside the tracked lefthook.yml's
+ * shape, one entry per problem ([] when none): a top-level key other than
+ * the three hooks and `source_dir` (`rc`, `remotes`, another hook), or a
+ * key outside CONFIG_KEYS on a hook, job or group at any depth. The command
+ * list alone misses these: a job's `env:` changes what an approved command
+ * does without changing its string, and `remotes:` runs another
+ * repository's hooks (security lane run 8, S8.2).
+ */
+function dumpShapeProblems(dump: Record<string, unknown>): string[] {
+  const problems: string[] = [];
+  const keys = Object.keys(dump).sort();
+  if (JSON.stringify(keys) !== JSON.stringify(DUMP_KEYS)) {
+    problems.push(`top-level keys ${JSON.stringify(keys)}`);
+  }
+  const visit = (path: string, node: unknown): void => {
+    if (typeof node !== "object" || node === null || Array.isArray(node)) {
+      problems.push(`${path} is not an object`);
+      return;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (!CONFIG_KEYS.has(key)) {
+        problems.push(`${path}.${key}`);
+      } else if (key === "group") {
+        visit(`${path}.group`, value);
+      } else if (key === "jobs") {
+        if (Array.isArray(value)) {
+          for (const [i, job] of value.entries()) {
+            visit(`${path}.jobs[${i}]`, job);
+          }
+        } else {
+          problems.push(`${path}.jobs is not a list`);
+        }
+      }
+    }
+  };
+  for (const hook of DUMP_KEYS) {
+    if (hook !== "source_dir" && hook in dump) {
+      visit(hook, dump[hook]);
+    }
+  }
+  return problems;
+}
+
+/**
+ * A tracked file Lefthook would read beside or instead of lefthook.yml: a
+ * `lefthook-local.*` anywhere, and at the root or in `.config/` any
+ * `lefthook*` or `.lefthook*` other than lefthook.yml itself. The tests
+ * dump only the copied lefthook.yml, so such a file would run unchecked on
+ * a real hook (security lane run 8, S8.2).
+ */
+const LEFTHOOK_OVERRIDE = /(^|\/)lefthook-local\.|^(\.config\/)?\.?lefthook/;
+
 describe("lefthook.yml pre-push", () => {
   it("runs the check first, as a script job with stdin, under a piped hook", () => {
     const dump = lefthookDump();
@@ -1051,8 +1152,11 @@ describe("lefthook.yml pre-push", () => {
 // shell syntax (`&& "biome" ci .`, `sh -c "biome …"`, `npm x -y biome@latest`;
 // Codex round 3, R3-2 and R3-3, security lane run 7, S7.1); a name-matching
 // deny-list could not follow the shell's quoting. A package runner anywhere in
-// a command fails too, with a message naming it. `scripts/ci.sh` runs Biome
-// the same way.
+// a command fails too, with a message naming it. The commands alone are not
+// the whole config: the dump's top-level keys and every hook, job and group
+// key must match the tracked file's shape (no `rc`, `remotes`, `env`), and no
+// `lefthook-local.*` or other override file may be tracked (security lane
+// run 8, S8.2). `scripts/ci.sh` runs Biome the same way.
 describe("lefthook.yml tool commands", () => {
   it("runs no command through a package runner", () => {
     const commands = hookCommands(lefthookDump()).map(([, run]) => run);
@@ -1083,25 +1187,137 @@ describe("lefthook.yml tool commands", () => {
   });
 
   it("runs exactly the approved commands, conditions and script jobs included", () => {
-    expect(hookCommands(lefthookDump())).toEqual([
-      ["commit-msg", "./node_modules/.bin/commitlint --edit {1}"],
-      ["pre-commit", "gitleaks git --staged --pre-commit --redact"],
+    expect(hookCommands(lefthookDump())).toEqual(APPROVED_HOOK_COMMANDS);
+  });
+
+  it("uses only the approved keys, and no override file is tracked", () => {
+    expect(dumpShapeProblems(lefthookDump())).toEqual([]);
+    const tracked = execFileSync("git", ["ls-files", "-z"], {
+      cwd: ROOT,
+      env,
+      encoding: "utf8",
+    })
+      .split("\0")
+      .filter(Boolean);
+    expect(tracked).toContain("lefthook.yml");
+    expect(
+      tracked.filter(
+        (path) => path !== "lefthook.yml" && LEFTHOOK_OVERRIDE.test(path),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    "lefthook-local.yml",
+    "lefthook-local.yaml",
+    "packages/x/lefthook-local.toml",
+    ".lefthook.yml",
+    ".lefthook-local.json",
+    ".lefthook/pre-commit/x.sh",
+    ".config/lefthook.yml",
+    ".config/lefthook-local.yml",
+    "lefthook.toml",
+  ])("treats %j as a Lefthook override file", (path) => {
+    expect(LEFTHOOK_OVERRIDE.test(path)).toBe(true);
+  });
+
+  it.each([
+    "docs/lefthook.md",
+    "scripts/lefthook-notes.ts",
+    ".config/other.yml",
+  ])("does not treat %j as a Lefthook override file", (path) => {
+    expect(LEFTHOOK_OVERRIDE.test(path)).toBe(false);
+  });
+
+  // Each config is the tracked lefthook.yml with one addition, dumped by the
+  // real Lefthook, so the shape check sees Lefthook's own field names.
+  it.each([
+    [
+      "a top-level rc",
+      (tracked: string) => `${tracked}\nrc: ./rc.sh\n`,
       [
-        "pre-commit",
-        "./node_modules/.bin/biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}",
+        'top-level keys ["commit-msg","pre-commit","pre-push","rc","source_dir"]',
       ],
-      ["pre-commit", "bun run typecheck"],
-      ["pre-push", "bun ../check-push-email.ts"],
-      ["pre-push", "bash scripts/check-ci-stamp.sh"],
-      ["pre-push", "bun run typecheck"],
-      ["pre-push", "bun run build >/dev/null"],
-      ["pre-push", "./node_modules/.bin/biome check ."],
-      ["pre-push", "./node_modules/.bin/knip"],
-      ["pre-push", "bun run check:integrations"],
-      ["pre-push", "bun run fallow"],
-      ["pre-push", "bun run fallow:health"],
-      ["pre-push", "./node_modules/.bin/vitest run --passWithNoTests"],
+    ],
+    [
+      "top-level remotes",
+      (tracked: string) =>
+        `${tracked}\nremotes:\n  - git_url: file:///nowhere\n    ref: main\n    configs:\n      - lefthook.yml\n`,
+      [
+        'top-level keys ["commit-msg","pre-commit","pre-push","remotes","source_dir"]',
+      ],
+    ],
+    [
+      "a top-level extends",
+      (tracked: string) => {
+        writeFileSync(
+          join(dir, "extra.yml"),
+          "pre-push:\n  jobs:\n    - name: extra\n      run: ./node_modules/.bin/knip\n",
+        );
+        return `${tracked}\nextends:\n  - ${join(dir, "extra.yml")}\n`;
+      },
+      [
+        'top-level keys ["commit-msg","extends","pre-commit","pre-push","source_dir"]',
+      ],
+    ],
+    [
+      "another hook",
+      (tracked: string) =>
+        `${tracked}\npost-checkout:\n  jobs:\n    - run: ./node_modules/.bin/knip\n`,
+      [
+        'top-level keys ["commit-msg","post-checkout","pre-commit","pre-push","source_dir"]',
+      ],
+    ],
+    [
+      "a job's env",
+      (tracked: string) =>
+        tracked.replace(
+          "      use_stdin: true\n",
+          "      use_stdin: true\n      env:\n        PATH: /tmp\n",
+        ),
+      ["pre-push.jobs[0].env"],
+    ],
+    [
+      "a nested group job's root",
+      (tracked: string) =>
+        tracked.replace(
+          "                  run: ./node_modules/.bin/knip\n",
+          "                  run: ./node_modules/.bin/knip\n                  root: packages/\n",
+        ),
+      ["pre-push.jobs[1].group.jobs[1].group.jobs[2].root"],
+    ],
+    [
+      "a hook's files",
+      (tracked: string) =>
+        tracked.replace(
+          "pre-commit:\n  parallel: true\n",
+          "pre-commit:\n  parallel: true\n  files: git ls-files\n",
+        ),
+      ["pre-commit.files"],
+    ],
+  ])("refuses %s", (_, edit, problems) => {
+    const tracked = readFileSync(join(ROOT, "lefthook.yml"), "utf8");
+    const edited = edit(tracked);
+    expect(edited).not.toBe(tracked);
+    writeFileSync(join(dir, "lefthook.yml"), edited);
+    expect(dumpShapeProblems(dumpConfig(dir))).toEqual(problems);
+  });
+
+  it("refuses a hook, job or jobs list of the wrong type, and an empty dump", () => {
+    expect(
+      dumpShapeProblems({
+        "commit-msg": "x",
+        "pre-commit": { jobs: {} },
+        "pre-push": { jobs: [null, { group: [] }] },
+        source_dir: "scripts/",
+      }),
+    ).toEqual([
+      "commit-msg is not an object",
+      "pre-commit.jobs is not a list",
+      "pre-push.jobs[0] is not an object",
+      "pre-push.jobs[1].group is not an object",
     ]);
+    expect(dumpShapeProblems({})).toEqual(["top-level keys []"]);
   });
 
   it("collects a nested job's skip condition", () => {
@@ -1301,16 +1517,35 @@ describe("lefthook.yml pre-commit", () => {
 
   /**
    * Runs Lefthook's pre-commit hook on the throwaway repository's
-   * lefthook.yml, after checking every command in it, so a package runner
-   * there stops the test before anything runs (R3-1).
+   * lefthook.yml, after checking it, so a regressed hook stops the test
+   * before anything runs (R3-1): every command must be on
+   * APPROVED_HOOK_COMMANDS (a package runner is named first, for a clearer
+   * message; S8.1), and the dump must have the tracked file's shape (S8.2).
    */
   function runPreCommit(args: string[], path: string[] = []) {
-    const runners = hookCommands(dumpConfig(dir)).filter(([, run]) =>
-      RUNNER.test(run),
-    );
+    const dump = dumpConfig(dir);
+    const commands = hookCommands(dump);
+    const runners = commands.filter(([, run]) => RUNNER.test(run));
     if (runners.length > 0) {
       throw new Error(
         `the copied lefthook.yml runs a package runner, so Lefthook is not started: ${JSON.stringify(runners)}`,
+      );
+    }
+    const approved = new Set(
+      APPROVED_HOOK_COMMANDS.map((pair) => JSON.stringify(pair)),
+    );
+    const unapproved = commands.filter(
+      (pair) => !approved.has(JSON.stringify(pair)),
+    );
+    if (unapproved.length > 0) {
+      throw new Error(
+        `the copied lefthook.yml runs commands not on the approved list, so Lefthook is not started: ${JSON.stringify(unapproved)}`,
+      );
+    }
+    const problems = dumpShapeProblems(dump);
+    if (problems.length > 0) {
+      throw new Error(
+        `the copied lefthook.yml has keys outside the approved shape, so Lefthook is not started: ${JSON.stringify(problems)}`,
       );
     }
     return spawnSync(LEFTHOOK, ["run", "pre-commit", ...args], {
@@ -1387,6 +1622,60 @@ describe("lefthook.yml pre-commit", () => {
     stage("a.txt", "a\n");
     expect(() => runPreCommit([], [stubs])).toThrow(/package runner/);
     expect(existsSync(join(dir, "bunx.log"))).toBe(false);
+  });
+
+  // npm reads flags before its command, so `npm --yes exec` is no RUNNER
+  // match, yet fetches the package as `npx` does: the guard refuses any
+  // command not on the approved list, not only the RUNNER spellings
+  // (security lane run 8, S8.1). A stub `npm` first on PATH records whether
+  // it ran.
+  it("refuses to run a copied hook with a command not on the approved list, and runs nothing", () => {
+    hookRepo(0);
+    const run = "npm --yes exec @biomejs/biome@latest -- check .";
+    expect(RUNNER.test(run)).toBe(false);
+    writeFileSync(
+      join(dir, "lefthook.yml"),
+      `pre-commit:\n  jobs:\n    - name: probe\n      run: ${run}\n`,
+    );
+    const stubs = stubBin();
+    writeFileSync(
+      join(stubs, "npm"),
+      `#!/bin/sh\necho ran >> '${join(dir, "npm.log")}'\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    stage("a.txt", "a\n");
+    expect(() => runPreCommit([], [stubs])).toThrow(/approved list/);
+    expect(existsSync(join(dir, "npm.log"))).toBe(false);
+  });
+
+  // A job's `env:` changes what an approved command does without changing
+  // its string (`PATH`, `NODE_OPTIONS`): the guard refuses any key outside
+  // the tracked file's shape (security lane run 8, S8.2). The type-check stub
+  // records the variable the added `env:` sets.
+  it("refuses to run a copied hook whose job sets env, and runs nothing", () => {
+    hookRepo(0);
+    const tracked = readFileSync(join(ROOT, "lefthook.yml"), "utf8");
+    const typecheck = "            run: bun run typecheck\n";
+    expect(tracked).toContain(typecheck);
+    writeFileSync(
+      join(dir, "lefthook.yml"),
+      tracked.replace(
+        typecheck,
+        `${typecheck}            env:\n              PROBE: set\n`,
+      ),
+    );
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        private: true,
+        scripts: { typecheck: 'echo "probe=$PROBE" >> env.log' },
+      }),
+    );
+    stage("a.ts", "export const a = 1;\n");
+    expect(() => runPreCommit(["--job", "fixed"], [stubBin()])).toThrow(
+      /approved shape/,
+    );
+    expect(existsSync(join(dir, "env.log"))).toBe(false);
   });
 
   // Path (a): nothing Biome can check is staged, so Biome is skipped and the
