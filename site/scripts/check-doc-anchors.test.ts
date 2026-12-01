@@ -796,6 +796,28 @@ describe("check-doc-anchors: the command", () => {
     ]);
   });
 
+  it("reports the expanded-page line when a CRLF included file repeats the anchor's text", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const line = `[\`${A}#gone\`](${BLOB}${A})`;
+    // VitePress reads an included file with its line endings made LF, so B.md:2 is the line the
+    // page shows, and A.md:3, which the page leaves out, is not the only one that reads the same.
+    const code = await runRepository({
+      "site/page.md":
+        "Intro.\n\n<!--@include: ../A.md{1,1}-->\n\n<!--@include: ../B.md{2,2}-->\n",
+      "A.md": `A.\n\n${line}\n`,
+      "B.md": `\`\`\`md\r\n${line}\r\n\`\`\`\r\n`,
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [
+        `site/page.md, line 11 of the page with its includes expanded: ${A}#gone: ${A} declares no gone`,
+      ],
+    ]);
+  });
+
   it("reports the expanded-page line for a page's own line between two includes that an included file repeats", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const line = `[\`${A}#gone\`](${BLOB}${A})`;
@@ -811,6 +833,56 @@ describe("check-doc-anchors: the command", () => {
       [
         `site/page.md, line 7 of the page with its includes expanded: ${A}#gone: ${A} declares no gone`,
       ],
+    ]);
+  });
+
+  it("reads a CRLF page's lines as an LF page's", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const line = `[\`${A}#gone\`](${BLOB}${A})`;
+    const code = await runRepository({
+      "site/page.md": `<!--@include: ../A.md{1,1}-->\r\n\r\n${line}\r\n\r\n<!--@include: ../A.md{1,1}-->\r\n`,
+      "A.md": `A.\n\n${line}\n`,
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [
+        `site/page.md, line 7 of the page with its includes expanded: ${A}#gone: ${A} declares no gone`,
+      ],
+    ]);
+  });
+
+  it("reads a fragment the site excludes as no page, only as part of the page that includes it", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // site/.vitepress/config.ts excludes snippets/** and README.md from the site's pages: the
+    // malformed YAML on the fragment's lines 1-3 never reaches a page, and README.md is not one.
+    const code = await runRepository({
+      "site/page.md": "Intro.\n\n<!--@include: ./snippets/frag.md{4,4}-->\n",
+      "site/snippets/frag.md": `---\na: [\n---\n[\`${A}#x\`](${BLOB}${A})\n`,
+      "site/README.md": `[\`${A}#gone\`](${BLOB}${A})\n`,
+    });
+    expect(error.mock.calls).toEqual([]);
+    expect(code).toBe(0);
+    expect(log).toHaveBeenCalledWith(
+      "doc-anchors: 1 anchors in 2 pages resolve",
+    );
+  });
+
+  it("resolves an @ include against the site of the repository it checks", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const code = await runRepository({
+      "site/page.md": "Intro.\n\n<!--@include: @/parts/b.md-->\n",
+      "site/parts/b.md": `[\`${A}#gone\`](${BLOB}${A})\n`,
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [`site/parts/b.md:1: ${A}#gone: ${A} declares no gone`],
     ]);
   });
 

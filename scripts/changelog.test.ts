@@ -250,6 +250,29 @@ describe("release", () => {
     }
   });
 
+  it("refuses a release heading whose setext text runs over several lines", () => {
+    for (const heading of [
+      "[0.3.0] -\n2026-12-02\n-----",
+      "[0.2.0]: https://example.com\n[0.3.0] -\n2026-12-02\n---",
+      "[Unreleased]\nmore\n-",
+    ]) {
+      expect(() =>
+        release(
+          `${HEADER}\n${UNRELEASED}\n${heading}\n\n${OLDER}`,
+          HEADING,
+          "0.3.0",
+        ),
+      ).toThrow("as a heading");
+    }
+  });
+
+  it("reads a setext heading whose text starts with other words as no release heading", () => {
+    const before = `${HEADER}\n## [Unreleased]\n\n- A fix.\n\nNotes on\n[0.3.0]\n---\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+    );
+  });
+
   it("reads a setext-shaped line inside fenced code, or a link definition above a rule, as no heading", () => {
     const before = `${HEADER}\n## [Unreleased]\n\n- A fix.\n\n\`\`\`md\n[0.2.0] - 2026-11-17\n---\n\`\`\`\n\n[0.2.0]: https://example.com\n---\n\n${OLDER}`;
     expect(release(before, HEADING, "0.3.0")).toBe(
@@ -278,6 +301,39 @@ describe("release", () => {
         "0.3.0",
       ),
     ).toThrow("nothing under ## [Unreleased] to release");
+    for (const headings of [
+      "> ### Fixed",
+      "- ### Fixed",
+      "Fixed\n-----",
+      "Fixed\nmore\n-----",
+      "Fixed\n=====",
+      "Fixed\n-",
+    ]) {
+      expect(
+        () =>
+          release(
+            `${HEADER}\n## [Unreleased]\n\n${headings}\n\n${OLDER}`,
+            HEADING,
+            "0.3.0",
+          ),
+        headings,
+      ).toThrow("nothing under ## [Unreleased] to release");
+    }
+  });
+
+  it("takes a list item above a thematic break, or one starting with #, for an entry", () => {
+    for (const entries of [
+      "- A fix.\n---",
+      "- A fix.\nmore\n---",
+      "- #123 is fixed.",
+      "Fixed\n\n---",
+      "Fixed\n***\n---",
+    ]) {
+      const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
+      expect(release(before, HEADING, "0.3.0"), entries).toBe(
+        before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+      );
+    }
   });
 
   it("refuses an unreleased section whose only list items are empty", () => {

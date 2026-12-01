@@ -4,6 +4,7 @@ import { defineConfig } from "vitepress";
 import { withMermaid } from "vitepress-plugin-mermaid";
 import apiSidebar from "../api/typedoc-sidebar.json" with { type: "json" };
 import { MERMAID_CLASS } from "./mermaid-class";
+import { SRC_EXCLUDE } from "./src-exclude";
 
 /** Pages link to the repository's own files (the architecture document,
  *  the examples) on GitHub. */
@@ -30,7 +31,7 @@ const config = defineConfig({
   description:
     "Browser time-series cache: SharedWorker multi-tab sharing, worker-side fetch orchestration, coverage tracking with real-gap awareness.",
   cleanUrls: true,
-  srcExclude: ["README.md", "snippets/**"],
+  srcExclude: SRC_EXCLUDE,
   markdown: {
     config(md) {
       md.core.ruler.push("tscache-repo-links", (state) => {

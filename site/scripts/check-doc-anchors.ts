@@ -33,15 +33,28 @@
 //     A member is named `Top.member` and resolves against `Top`'s own body
 //     only; a bare name never resolves to a member.
 //
-//   bun site/scripts/check-doc-anchors.ts           checks every page under site/,
+//   bun site/scripts/check-doc-anchors.ts           checks every page under site/ (not the
+//                                                   files config.ts's srcExclude leaves out),
 //                                                   with the Markdown files they include
 //   bun site/scripts/check-doc-anchors.ts <files>   checks those pages
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, normalize, relative, resolve } from "node:path";
+import {
+  dirname,
+  join,
+  matchesGlob,
+  normalize,
+  relative,
+  resolve,
+} from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { createMarkdownRenderer, type MarkdownRenderer } from "vitepress";
+import {
+  createMarkdownRenderer,
+  disposeMdItInstance,
+  type MarkdownRenderer,
+} from "vitepress";
+import { SRC_EXCLUDE } from "../.vitepress/src-exclude";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -99,12 +112,25 @@ type Token = ReturnType<MarkdownRenderer["parse"]>[number];
 const newlines = (text: string) => text.split("\n").length - 1;
 
 /**
- * A reader of pages built on VitePress's Markdown renderer, with its default options: the site's
+ * VitePress's Markdown renderer for the site under `root`, with its default options: the site's
  * config adds a rule that fails the build on a link to a missing repository file and Mermaid's
- * fences, neither of which changes how a page parses.
+ * fences, neither of which changes how a page parses. VitePress keeps one renderer per process and
+ * resolves an `@` include against the site it was created for, so the one it holds is disposed
+ * first.
  */
-export async function anchorReader(): Promise<FindAnchors> {
-  const md = await createMarkdownRenderer(join(ROOT, "site"));
+async function renderer(root: string): Promise<MarkdownRenderer> {
+  disposeMdItInstance();
+  return createMarkdownRenderer(join(root, "site"));
+}
+
+/**
+ * A reader of pages built on `md`, VitePress's Markdown renderer, by default the one for this
+ * repository's site.
+ */
+export async function anchorReader(
+  md?: MarkdownRenderer,
+): Promise<FindAnchors> {
+  md ??= await renderer(ROOT);
   const lines = noteCodeLines(md);
   return (file, markdown) => {
     const env: { content?: string } = {};
@@ -538,20 +564,23 @@ interface Expansion {
 type ExpandIncludes = (markdown: string, path: string) => Promise<Expansion>;
 
 /**
- * An expander built on VitePress's Markdown renderer. VitePress expands a page's includes only when
+ * An expander built on `md`, VitePress's Markdown renderer. VitePress expands a page's includes only when
  * it renders the page (`renderAsync`, given the page's path), leaves the expanded text in `env.src`
  * and the paths of the files it read, nested includes too, in `env.includes`. A line range or a
  * region is sliced out there, so a line that is fenced code in the included file can be prose on
  * the page, and a line outside the range is not on the page at all.
  */
-async function includeExpander(root: string): Promise<ExpandIncludes> {
-  const md = await createMarkdownRenderer(join(root, "site"));
+function includeExpander(md: MarkdownRenderer): ExpandIncludes {
   return async (markdown, path) => {
     const env: { path: string; src?: string; includes?: string[] } = { path };
     await md.renderAsync(markdown, env);
     return { src: env.src ?? markdown, includes: env.includes ?? [] };
   };
 }
+
+/** A file's text with its line endings made LF, as VitePress reads a page or an include. */
+const readText = (path: string) =>
+  readFileSync(path, "utf8").replace(/\r\n?/g, "\n");
 
 /** A file a page includes, read on its own: its lines and the anchors it holds. */
 interface Included {
@@ -584,7 +613,7 @@ async function shownAnchors(
     if (known !== undefined) return known;
     const rel = relative(root, path);
     const name = names.get(path) ?? (rel.startsWith("..") ? path : rel);
-    const text = readFileSync(path, "utf8");
+    const text = readText(path);
     let anchors: Anchor[] = [];
     try {
       anchors = find(name, text);
@@ -598,7 +627,7 @@ async function shownAnchors(
   const found = new Map<string, Anchor>();
   for (const page of pages) {
     const path = resolve(root, page);
-    const markdown = readFileSync(path, "utf8");
+    const markdown = readText(path);
     const { src, includes } = await expand(markdown, path);
     const toPage = pageLines(markdown, src);
     const pageText = markdown.split("\n");
@@ -699,10 +728,16 @@ function gitLsFiles(): Listing {
   };
 }
 
+/** Whether the site's config leaves `file`, a path under `site/`, out of its pages. */
+const excluded = (file: string) =>
+  SRC_EXCLUDE.some((glob) => matchesGlob(relative("site", file), glob));
+
 /**
- * Checks the `given` pages, or every page Git lists under `site/`, and returns the exit code: 1
- * when an anchor does not resolve, when Git cannot list the files, or when there is no page.
- * `root` is the repository `list` lists; tests replace both.
+ * Checks the `given` pages, or every page Git lists under `site/` that the site's `srcExclude`
+ * does not leave out, and returns the exit code: 1 when an anchor does not resolve, when Git
+ * cannot list the files, or when there is no page. `root` is the repository `list` lists, whose
+ * `site/` the pages, their includes (`@` ones too) and the renderer are read from; tests replace
+ * both.
  */
 export async function run(
   given: readonly string[],
@@ -718,7 +753,9 @@ export async function run(
     .split("\n")
     .filter((file) => file !== "" && existsSync(join(root, file)));
   const read = repoReader(root, new Set(files));
-  const site = files.filter((f) => f.startsWith("site/") && f.endsWith(".md"));
+  const site = files.filter(
+    (f) => f.startsWith("site/") && f.endsWith(".md") && !excluded(f),
+  );
   const pages = given.length > 0 ? given : site;
   // The Markdown files the pages include are checked as the pages show them.
   const checked =
@@ -727,8 +764,10 @@ export async function run(
     console.error("doc-anchors: no pages to check");
     return 1;
   }
-  const find = await anchorReader();
-  const expand = await includeExpander(root);
+  // One renderer, for the site under `root`, reads the pages and expands their includes.
+  const md = await renderer(root);
+  const find = await anchorReader(md);
+  const expand = includeExpander(md);
   const anchors = await shownAnchors(pages, find, expand, root);
   const problems = checkAnchors(anchors, read);
   for (const p of problems) {
