@@ -888,9 +888,7 @@ describe("lefthook.yml pre-push", () => {
       encoding: "utf8",
     }).stdout.trim();
 
-    writeFileSync(join(dir, "seed.txt"), "seed\n");
-    git(["add", "seed.txt"]);
-    git(["commit", "-m", "chore: seed"]);
+    commit("seed.txt");
     const head = git(["rev-parse", "HEAD"]);
     const stampPath = join(
       dir,
