@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -677,6 +677,85 @@ describe("check-doc-anchors: the command", () => {
     expect(reported).toEqual([
       [`${part}:3: ${own}#gone: ${own} declares no gone`],
     ]);
+  });
+
+  /**
+   * Runs the command with no page on a new temporary repository holding `files` and a source,
+   * `src/a.ts`, that declares `x`; returns the exit code.
+   */
+  const runRepository = async (
+    files: Record<string, string>,
+  ): Promise<number> => {
+    const root = mkdtempSync(join(tmpdir(), "doc-anchors-"));
+    const all = { ...files, "src/a.ts": "export const x = 1;\n" };
+    for (const [name, text] of Object.entries(all)) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), text);
+    }
+    const stdout = `${Object.keys(all).join("\n")}\n`;
+    try {
+      return await run(
+        [],
+        () => ({ exitCode: 0, stdout, stderr: "" }),
+        `${root}/`,
+      );
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  };
+  const A = "src/a.ts";
+
+  it("reads an included file's reference link by the definition on the including page", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const code = await runRepository({
+      "site/page.md": `Intro.\n\n<!--@include: ../FRAG.md-->\n\n[ref]: ${BLOB}${A}\n`,
+      "FRAG.md": `Fragment.\n\n[\`${A}#x\`][ref]\n`,
+    });
+    expect(error.mock.calls).toEqual([]);
+    expect(code).toBe(0);
+    expect(log).toHaveBeenCalledWith(
+      "doc-anchors: 1 anchors in 2 pages resolve",
+    );
+  });
+
+  it("reports a reference link the including page points elsewhere, on the included file's line", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const code = await runRepository({
+      "site/page.md": `Intro.\n\n<!--@include: ../FRAG.md-->\n\n[ref]: ${WRONG}\n`,
+      "FRAG.md": `Fragment.\n\n[\`${A}#x\`][ref]\n`,
+    });
+    expect(code).toBe(1);
+    expect(error).toHaveBeenCalledWith(
+      `FRAG.md:3: ${A}#x: the link points to ${WRONG}, not ${BLOB}${A}`,
+    );
+  });
+
+  it("ignores an included file's lines outside the include's line range", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const code = await runRepository({
+      "site/page.md": "Intro.\n\n<!--@include: ../FRAG.md{2,2}-->\n",
+      "FRAG.md": `Fragment.\n[\`${A}#x\`](${BLOB}${A})\n\nNot included.\n[\`${A}#gone\`](${BLOB}${A})\n`,
+    });
+    expect(error.mock.calls).toEqual([]);
+    expect(code).toBe(0);
+    expect(log).toHaveBeenCalledWith(
+      "doc-anchors: 1 anchors in 2 pages resolve",
+    );
+  });
+
+  it("reports a dead anchor on a line the range includes, on the included file's line", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const code = await runRepository({
+      "site/page.md": "Intro.\n\n<!--@include: ../FRAG.md{2,2}-->\n",
+      "FRAG.md": `Fragment.\n[\`${A}#gone\`](${BLOB}${A})\n\nNot included.\n`,
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([[`FRAG.md:2: ${A}#gone: ${A} declares no gone`]]);
   });
 
   it("checks the Markdown files the pages include when given no page", async () => {
