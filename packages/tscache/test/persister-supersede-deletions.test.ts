@@ -12,7 +12,7 @@ import {
   tick,
   writes,
 } from "./persist-harness";
-import { MemoryStore } from "./persist-memory-store";
+import { deferred, MemoryStore } from "./persist-memory-store";
 import {
   all,
   allPages,
@@ -625,6 +625,33 @@ it("a superseded deletion retries a rejected store opening after debounceMs", as
   expect(h.openStore).toHaveBeenCalledTimes(2);
   expect(answer.done).toBe(true);
   expect(h.store.records(id).pages.map(({ page }) => page)).toEqual([0, 2]);
+  expect(h.stopped).toEqual(stopped);
+});
+
+it("R10-1 (guard, read, guard): an expired superseded deletion ignores its store opening's late rejection, getters included", async () => {
+  const h = seeded();
+  h.persister.supersede();
+  await h.persister.open(id);
+  h.engine.put(id, batch([5]));
+  const opening = deferred<MemoryStore>();
+  h.openStore.mockReturnValueOnce(opening.promise);
+  const answer = removing(h, () => h.engine.invalidate(id, span(5)));
+  await tick();
+  expect(h.openStore).toHaveBeenCalledExactlyOnceWith({ ifExists: true });
+  await tick(timeoutMs);
+  expect(answer.done).toBe(true);
+
+  // §4.10.3: a given-up call's result is ignored, so its getters never run.
+  const readMessage = vi.fn(() => {
+    h.engine.invalidate(id, span(4));
+    return "opening failed";
+  });
+  opening.reject(Object.defineProperty({}, "message", { get: readMessage }));
+  await tick(timeoutMs);
+
+  expect.soft(readMessage).not.toHaveBeenCalled();
+  expect.soft(h.openStore).toHaveBeenCalledTimes(1);
+  expect(h.store.log).toEqual([]);
   expect(h.stopped).toEqual(stopped);
 });
 

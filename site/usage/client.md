@@ -61,7 +61,8 @@ While credentials are invalid it also ends that auth episode, and the context in
 logout replaces the context with `updateAuth` first
 ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 
-From 0.3.0 it also reaches every other SharedWorker of the origin of 0.3.0 or later, such as an older
+From 0.3.0 it also reaches every other SharedWorker of the origin of 0.3.0 or later that takes part in
+the workers' channel (see the [workers guide](/guides/workers#what-takes-no-part)), such as an older
 deploy's that tabs left open still use: each clears its caches and the disk too, so none of their tabs
 keeps the data. A 0.1.0 or 0.2.0 worker is not reached
 ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)). The promise does not wait
