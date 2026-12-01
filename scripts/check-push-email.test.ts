@@ -868,7 +868,65 @@ describe("lefthook.yml pre-push", () => {
       runner: "bun",
       use_stdin: true,
     });
+    expect(hook.jobs[1].name).toBe("checks");
+    expect(hook.jobs[1].skip).toEqual([
+      { run: "bash scripts/check-ci-stamp.sh" },
+    ]);
     expect(dump.source_dir).toBe("scripts/");
+  });
+
+  it("check-ci-stamp.sh skips only on a clean tree matching a passing stamp", () => {
+    const stampScript = join(ROOT, "scripts", "check-ci-stamp.sh");
+    const runStamp = () =>
+      spawnSync("bash", [stampScript], { cwd: dir, env, encoding: "utf8" });
+    const nodeV = spawnSync("node", ["-v"], {
+      env,
+      encoding: "utf8",
+    }).stdout.trim();
+    const bunV = spawnSync("bun", ["-v"], {
+      env,
+      encoding: "utf8",
+    }).stdout.trim();
+
+    writeFileSync(join(dir, "seed.txt"), "seed\n");
+    git(["add", "seed.txt"]);
+    git(["commit", "-m", "chore: seed"]);
+    const head = git(["rev-parse", "HEAD"]);
+    const stampPath = join(
+      dir,
+      git(["rev-parse", "--git-dir"]),
+      "ci-verified-stamp",
+    );
+
+    // Missing stamp -> do not skip.
+    expect(runStamp().status).toBe(1);
+
+    // Matching PASS stamp on clean tree -> skip (exit 0).
+    writeFileSync(
+      stampPath,
+      `head=${head}\nbase=${head}\nexit=0\nfinished=2026-12-01T00:00:00Z\nnode=${nodeV}\nbun=${bunV}\n`,
+    );
+    expect(runStamp().status).toBe(0);
+
+    // Untracked file makes tree dirty -> do not skip.
+    writeFileSync(join(dir, "untracked.txt"), "x\n");
+    expect(runStamp().status).toBe(1);
+    rmSync(join(dir, "untracked.txt"));
+    expect(runStamp().status).toBe(0);
+
+    // Non-zero exit stamp -> do not skip.
+    writeFileSync(
+      stampPath,
+      `head=${head}\nbase=${head}\nexit=1\nfinished=2026-12-01T00:00:00Z\nnode=${nodeV}\nbun=${bunV}\n`,
+    );
+    expect(runStamp().status).toBe(1);
+
+    // Stale HEAD -> do not skip.
+    writeFileSync(
+      stampPath,
+      `head=0000000000000000000000000000000000000000\nbase=${head}\nexit=0\nfinished=2026-12-01T00:00:00Z\nnode=${nodeV}\nbun=${bunV}\n`,
+    );
+    expect(runStamp().status).toBe(1);
   });
 });
 

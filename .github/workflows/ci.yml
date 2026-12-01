@@ -2,6 +2,11 @@
 # request and on every push to main, and on the released commit when the
 # release workflow (release.yml) calls it. Actions are pinned to commit SHAs;
 # Dependabot keeps the pins current.
+#
+# The gate splits into three parallel jobs (ci-static, ci-orders, ci-e2e),
+# each calling a phase of scripts/ci.sh so local and CI checks stay identical,
+# aggregated by the required `ci` job (protect-main ruleset requires `ci` and
+# `bench`). No Actions cache is used (release.yml calls this workflow).
 name: CI
 
 on:
@@ -31,9 +36,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  ci:
+  ci-static:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     env:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
@@ -75,6 +80,42 @@ jobs:
           echo "CI_BASE=${base}" >> "$GITHUB_ENV"
           echo "FALLOW_AUDIT_BASE=${base}" >> "$GITHUB_ENV"
 
+      - run: bash scripts/ci.sh static
+
+  ci-orders:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+
+      - run: bash scripts/ci.sh orders
+
+  ci-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+
       # Install first so bunx resolves the locked playwright version from
       # node_modules instead of fetching the latest from the registry.
       - run: bun install --frozen-lockfile
@@ -84,7 +125,28 @@ jobs:
       - name: Install Chromium for Playwright
         run: bunx playwright install --with-deps chromium
 
-      - run: bun run ci
+      - run: bash scripts/ci.sh e2e
+
+  # Required check aggregator (`protect-main` requires `ci` and `bench`).
+  # `if: always()` ensures a skipped or failed upstream job fails `ci` rather
+  # than skipping it (GitHub treats a skipped required check as passing).
+  ci:
+    needs: [ci-static, ci-orders, ci-e2e]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all CI phases succeeded
+        env:
+          R_STATIC: ${{ needs.ci-static.result }}
+          R_ORDERS: ${{ needs.ci-orders.result }}
+          R_E2E: ${{ needs.ci-e2e.result }}
+        run: |
+          echo "ci-static=$R_STATIC ci-orders=$R_ORDERS ci-e2e=$R_E2E"
+          if [ "$R_STATIC" != "success" ] || [ "$R_ORDERS" != "success" ] || [ "$R_E2E" != "success" ]; then
+            echo "CI gate failed: one or more phases did not succeed" >&2
+            exit 1
+          fi
 
   # Timings: the head against its base, case by case, in Chromium and Bun
   # (docs/benchmarking.md). With --gate, a confirmed regression fails this
