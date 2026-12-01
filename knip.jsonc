@@ -11,6 +11,7 @@
       "entry": [
         "src/entries/*.ts",
         "test/**/*.test.ts",
+        "test/run-orders-fast.ts",
         "bench/entry.ts",
         "bench/e2e.ts"
       ],

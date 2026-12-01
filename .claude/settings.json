@@ -2,12 +2,12 @@
   "permissions": {
     "allow": [
       "Bash(bun run *)",
-      "Bash(bunx vitest *)",
-      "Bash(bunx biome *)",
-      "Bash(bunx tsc *)",
-      "Bash(bunx knip*)",
-      "Bash(bunx playwright test*)",
-      "Bash(bunx fallow *)",
+      "Bash(bunx --no-install vitest *)",
+      "Bash(bunx --no-install -p @biomejs/biome biome *)",
+      "Bash(bunx --no-install -p typescript tsc *)",
+      "Bash(bunx --no-install knip*)",
+      "Bash(bunx --no-install -p @playwright/test playwright test*)",
+      "Bash(bunx --no-install fallow *)",
       "Bash(scripts/codex-review.sh *)",
       "Bash(bash scripts/codex-review.sh *)",
       "Bash(git status*)",

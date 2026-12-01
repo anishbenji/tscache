@@ -260,7 +260,7 @@ describe("write-behind scheduling and plans (§4.10.6)", () => {
     });
     expect(writes(h.store)).toEqual([]);
   });
-  it("clearAll with no database passes ifExists, creates none, and later open can open normally", async () => {
+  it("clearAll with no database passes ifExists, creates none, and a later open starts cold and opens the store at its first flush", async () => {
     const h = harness();
     let existing = false;
     const calls: ({ ifExists?: boolean } | undefined)[] = [];
@@ -278,6 +278,14 @@ describe("write-behind scheduling and plans (§4.10.6)", () => {
     existing = true;
     h.engine.cache(config());
     await p.open("persist");
+    // Decision #151 D, fence 1 (step 152): a cold open needs no database.
+    expect(calls).toEqual([{ ifExists: true }]);
+
+    h.engine.put("persist", batch([1], [42]));
+    await finish(p.flush("persist"));
     expect(calls).toEqual([{ ifExists: true }, undefined]);
+    expect(writes(h.store)).toHaveLength(1);
+    expect(writes(h.store)[0]?.plan.deletePages).toEqual(allPages);
+    expectRecords(h.store.records("persist"), h.engine);
   });
 });

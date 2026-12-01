@@ -31,8 +31,10 @@ export interface Announcement {
    */
   served?: string;
   /**
-   * The fetcher module it loaded, resolved against the URL its script was
-   * served from; absent when none.
+   * The URL its import of the fetcher module requested (before any
+   * redirect), or, where `import.meta.resolve` is missing or hidden (older
+   * engines, some bundlers), its string resolved against the URL its script
+   * was served from; absent when none.
    */
   fetcher?: string;
   /** The SharedWorker's name: its generation key (N125). */
@@ -127,10 +129,11 @@ function compareLib(a: string, b: string): number {
 }
 
 /**
- * A fetcher string as a URL against `base` when it parses as one, else the
- * string itself. `base` is the URL the worker's script was served from:
- * `self.location.href` when the worker announces, and an announcement's
- * `served ?? url` when two are compared.
+ * A fetcher as a URL: already one when the import resolved it (unchanged,
+ * whatever `base`); otherwise the string against `base` when it parses as
+ * one, else the string itself. `base` is the URL the worker's script was
+ * served from: `self.location.href` when the worker announces, and an
+ * announcement's `served ?? url` when two are compared.
  */
 function resolved(
   fetcher: string | undefined,
@@ -270,10 +273,11 @@ export class Generations {
 
   /**
    * The worker's first connection has completed `init`, so it knows its
-   * fetcher and, from a page of 0.3.0 or later, its constructor URL
-   * (`script`), which becomes its `url`, with the served URL beside it as
-   * `served`: posts the one `announce`. From now on it answers the
-   * `announce` of other workers and compares itself with them.
+   * fetcher (the URL its import requested) and, from a page of 0.3.0 or
+   * later, its constructor URL (`script`), which becomes its `url`, with the
+   * served URL beside it as `served`: posts the one `announce`. From now on
+   * it answers the `announce` of other workers and compares itself with
+   * them.
    */
   announce(fetcher: string | undefined, script?: string): void {
     if (this.#announced) return;

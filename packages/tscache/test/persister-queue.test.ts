@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { UnknownCacheError } from "../src/errors";
 import {
   fakeTime,
   finish,
@@ -123,5 +124,26 @@ describe("close (§4.10.6)", () => {
     const h = harness();
     await finish(h.persister.close());
     expect(h.openStore).not.toHaveBeenCalled();
+  });
+
+  it("open after close resolves at once even if the cache's read is held", async () => {
+    const h = harness();
+    h.engine.cache(config());
+    const gate = h.store.gate("read");
+    void h.persister.open("persist");
+    await gate.entered;
+    await finish(h.persister.close());
+    const calls = h.store.log.length;
+
+    const again = tracked(h.persister.open("persist"));
+    await tick();
+    expect(again.done).toBe(true);
+    expect(h.store.log).toHaveLength(calls);
+  });
+
+  it("open after close still rejects an unknown cache id", async () => {
+    const h = harness();
+    await finish(h.persister.close());
+    await expect(h.persister.open("nope")).rejects.toThrow(UnknownCacheError);
   });
 });

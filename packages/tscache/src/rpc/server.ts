@@ -114,10 +114,10 @@ export interface Persistence {
   open(cacheId: string): Promise<void>;
   /**
    * Runs an op that names a cache. When it recorded a removal, or another
-   * op did meanwhile, it answers, success or failure, only once that
-   * removal is durable or the cache's persistence stopped and its deletion
-   * settled; on a superseded worker, once the removal's deletion lands or
-   * at its own deadline (N58, §4.10.6).
+   * op did meanwhile, it answers, success or failure, once that removal is
+   * durable or, after the cache's persistence has stopped, once the
+   * persister releases it (§4.10.1, which says what the answer guarantees
+   * after a stop; N58).
    */
   durably(cacheId: string, op: () => unknown): unknown;
   /**
@@ -148,8 +148,9 @@ export interface ServerOptions {
    */
   features?: readonly WorkerFeature[];
   /**
-   * Called once, right after the first `init-ok`, with the fetcher module
-   * the worker has installed by then, if any (usually the one that
+   * Called once, right after the first `init-ok`, with the URL of the
+   * fetcher module the worker has installed by then (what
+   * `Orchestrator.load` resolved with), if any (usually the one that
    * connection named; one whose loading connection ended first counts
    * too), and the first `script` an init brought, if any, whatever became
    * of its connection (step 158): the SharedWorker announces itself to the
@@ -160,11 +161,11 @@ export interface ServerOptions {
     script: string | undefined,
   ) => void;
   /**
-   * Called once, as soon as the worker installs its first fetcher module,
-   * when that happens after the first `init-ok` reported none (an unnamed
-   * worker, step 135 gate rounds 5 and 6), whether or not the connection
-   * that loaded it is still there: the SharedWorker then answers other
-   * workers with that module.
+   * Called once, with that module's URL, as soon as the worker installs its
+   * first fetcher module, when that happens after the first `init-ok`
+   * reported none (an unnamed worker, step 135 gate rounds 5 and 6), whether
+   * or not the connection that loaded it is still there: the SharedWorker
+   * then answers other workers with that module.
    */
   onFirstFetcher?: (fetcher: string) => void;
 }
@@ -425,8 +426,9 @@ export class RpcServer {
     }
     // A fetcher that fails to load is a startup error (N30).
     if (isObject(fetcher) && typeof fetcher.module === "string") {
+      let url: string;
       try {
-        await this.#orchestrator.load(fetcher);
+        url = await this.#orchestrator.load(fetcher);
       } catch (error) {
         const reply: InitResult = { t: "init-err", error: toWireError(error) };
         this.#send(connection, reply);
@@ -434,7 +436,7 @@ export class RpcServer {
         return;
       }
       // Installed, whether or not this connection is still there.
-      this.#installed(fetcher.module);
+      this.#installed(url);
     }
     if (!this.#connections.has(connection)) return;
     connection.ready = true;
@@ -444,9 +446,10 @@ export class RpcServer {
   }
 
   /**
-   * The orchestrator holds `module` now (step 135, gate rounds 5 and 6):
-   * the worker's fetcher identity is the first module installed, however
-   * the connection that loaded it ends. Before the first init-ok it waits
+   * The orchestrator holds the module now; `module` is its URL as `load()`
+   * resolved it (step 147). The worker's fetcher identity is the first
+   * module installed, however the connection that loaded it ends (step 135,
+   * gate rounds 5 and 6). Before the first init-ok it waits
    * for `onFirstInit`; after it, `onFirstFetcher` hears it once.
    */
   #installed(module: string): void {

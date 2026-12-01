@@ -56,6 +56,10 @@ pre-push:
       runner: bun
       use_stdin: true
     - name: checks
+      # Skip redundant local checks when HEAD is clean and matches a passing
+      # `scripts/ci.sh` stamp; `push-email` above still runs unconditionally.
+      skip:
+        - run: bash scripts/check-ci-stamp.sh
       group:
         parallel: true
         jobs:

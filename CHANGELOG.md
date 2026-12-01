@@ -4,6 +4,29 @@ All notable changes to `@anishbenji/tscache`. The package follows semantic
 versioning within 0.x: a minor release may break the API, a patch release never
 does.
 
+## [Unreleased]
+
+### Fixed
+
+- SharedWorkers that have run `clearAll()` no longer reload stored records from
+  IndexedDB for the rest of their lifetime, closing a multi-worker logout race
+  where an older worker's late flush could bring pre-logout data back into a
+  cleared worker.
+- When IndexedDB fails to open or times out opening while a cache removal
+  (`invalidate`, `clear`, a moved watermark or a version change) is pending,
+  the cache now queues a cleanup deletion (or leaves it to an active
+  `clearAll()`) and waits for it to settle or reach its deadline before
+  resolving, instead of resolving immediately with old records still on disk.
+- **Fetcher identity by imported URL.** Where `import.meta.resolve` is
+  available, a relative `fetcher.module` is now compared by the URL the worker
+  actually imports, so workers whose tabs name the same fetcher module with
+  different relative strings count as one generation instead of triggering a
+  false `superseded` event, and distinct modules no longer collide when the
+  tscache chunk sits in another directory. Where `import.meta.resolve` is
+  missing or hidden (an older engine, webpack without module output, Rspack, or
+  a wrapped non-module worker), the string is still resolved against the worker
+  script's URL as before; see the known limits in `docs/releases/0.3.0.md`.
+
 ## [0.2.0] - 2026-11-17
 
 Change events: a view can follow its cache, in every tab, instead of reading
