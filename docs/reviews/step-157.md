@@ -17,9 +17,9 @@ The other statements P3-2 lists (`AGENTS.md` line 37, `CLAUDE.md` line 5, `docs/
 
 ## Changed lines
 
-- `scripts/ci.sh`: line 60, `bunx biome ci .` to `./node_modules/.bin/biome ci .` (security lane run 1, S1.1, as `bunx --no-install -p @biomejs/biome biome ci .`; Codex round 2, R2-1, in its final form), is the one non-comment change. Every other changed line is a comment. The other `bunx` calls in `scripts/ci.sh` are unchanged: they run after `bun install --frozen-lockfile`.
+- `scripts/ci.sh`: line 155 after the merge of #197 (line 60 before it), `bunx biome ci .` to `./node_modules/.bin/biome ci .` (security lane run 1, S1.1, as `bunx --no-install -p @biomejs/biome biome ci .`; Codex round 2, R2-1, in its final form), is the one non-comment change. Every other changed line is a comment. The other `bunx` calls in `scripts/ci.sh` are unchanged: they run after `bun install --frozen-lockfile`.
 - `.claude/hooks/guard-bash.ts`, `.claude/hooks/guard-bash.sh` and `.claude/hooks/guard-bash.test.sh` (lines 187–189, PR1-2): comment lines only.
-- `lefthook.yml` (line numbers of the merged file): the five tool commands run the checkout's own binary, with their flags unchanged (Codex round 2, R2-1): Biome at pre-commit (line 23, `./node_modules/.bin/biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}`, inside step 156's piped `fixed` group), commitlint (line 40, `./node_modules/.bin/commitlint --edit {1}`), Biome at pre-push (line 77, `./node_modules/.bin/biome check .`), Knip (line 79, `./node_modules/.bin/knip`) and Vitest (line 88, `./node_modules/.bin/vitest run --passWithNoTests`). Security lane run 1 (S1.1, S1.2) had made them `bunx --no-install` forms, with `-p @biomejs/biome` and `-p @commitlint/cli`.
+- `lefthook.yml` (line numbers of the merged file): the five tool commands run the checkout's own binary, with their flags unchanged (Codex round 2, R2-1): Biome at pre-commit (line 23, `./node_modules/.bin/biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}`, inside step 156's piped `fixed` group), commitlint (line 40, `./node_modules/.bin/commitlint --edit {1}`), Biome at pre-push (line 81, `./node_modules/.bin/biome check .`), Knip (line 83, `./node_modules/.bin/knip`) and Vitest (line 92, `./node_modules/.bin/vitest run --passWithNoTests`). Security lane run 1 (S1.1, S1.2) had made them `bunx --no-install` forms, with `-p @biomejs/biome` and `-p @commitlint/cli`.
 - `scripts/check-push-email.test.ts` (merge of `origin/main`): the pre-commit runtime tests' set-up, so that the pinned Biome command finds Biome in the throwaway repository. See "Merge of `origin/main`".
 - `scripts/check-push-email.test.ts` (Codex round 1, R1-1): two regression tests for `--no-install`, and an optional environment parameter on `runPreCommit`. See "Codex round 1".
 - `scripts/check-push-email.test.ts` (security lane run 5, S5.1 and S5.2): the Biome-missing test pins an unreachable registry, the static test matches `bunx` or `bun x` anywhere in a command, and a new static test checks the `scripts/ci.sh` Biome line. See "Post-round-1 security lane 5 and Neon review".
@@ -29,7 +29,7 @@ The comment-only claim was checked on `c29af285..7529a7e1`: `git diff -U0 c29af2
 
 ## Other `bunx biome` hits
 
-`grep -rn "bunx biome"` over `lefthook.yml`, `scripts/`, `package.json`, `.github/` and `docs/` finds, besides the three commands changed here, only past review files under `docs/reviews/` that record commands run in earlier steps. They are records, not instructions, and stay as written. Outside the searched paths, `.claude/settings.json` line 6 allows `Bash(bunx biome *)`; it is a permission pattern, unchanged here. Moving it to the `-p @biomejs/biome` form goes to a later tooling step (director decision, 2026-11-30): it changes the permission prompts of every interactive session and the briefs' `bunx biome check` habit, and is better done with those documents in one step.
+`grep -rn "bunx biome"` over `lefthook.yml`, `scripts/`, `package.json`, `.github/` and `docs/` finds, besides the three commands changed here, only past review files under `docs/reviews/` that record commands run in earlier steps, and the `"bunx biome check ."` case in `scripts/check-push-email.test.ts` (line 996), a runner form the static test must flag. The review files are records, not instructions, and stay as written. Outside the searched paths, `.claude/settings.json` line 6 allowed `Bash(bunx biome *)` when this step began; it is a permission pattern, not changed by this step. The later tooling step the director chose for it (2026-11-30) landed on `main` as PR #192 (`161e7d58`), which pins it to `Bash(bunx --no-install -p @biomejs/biome biome *)`; this branch has it since the merge of `970f404d`.
 
 ## Security lane
 
@@ -225,6 +225,22 @@ Checks on the fix commit, with the newest `~/.nvm` Node first on `PATH`:
 - `bun scripts/test-clocks.ts`: `test-clocks: 242 files clean`.
 - The fix commit `e3137c67` passed its own pre-commit hook (gitleaks, then the `fixed` group: `./node_modules/.bin/biome`, then the type check) and its commit-msg hook.
 - `~/code/tscache-reports/bin/heavy-run.sh "157 sec6 ci" bun run ci` on `e3137c67`, with the uncommitted `guard-bash.ts` comment in the working tree: exit 0. Vitest ran 196 files and 4056 tests, all passed. The event orders at bound 5 passed (2 files, 6 tests). Playwright passed 230 tests, and the bench smoke passed.
+
+## Merge of `origin/main` at `970f404d` (#197, #195, #194)
+
+The merge commit `b21b2307` brings in `origin/main` at `970f404d`, which includes PR #197 (`chore/166-ci-and-review-locks`: `scripts/ci.sh` split into `static`, `orders` and `e2e` phases with a CI stamp, `scripts/check-ci-stamp.sh`, and the `skip: - run: bash scripts/check-ci-stamp.sh` entry on the pre-push `checks` job), #195 and #194 (the `solid-js` and `@solidjs/web` bump; `bun install --frozen-lockfile` was run after the merge).
+
+- `scripts/ci.sh` conflicted. The merged file is #197's version with this step's two changes reapplied inside `run_static`: the per-commit backstop comment above `gitleaks` and `commitlint` (lines 133–139), and `./node_modules/.bin/biome ci .` (line 155). `git diff origin/main -- scripts/ci.sh` shows only those two hunks.
+- `lefthook.yml` merged without conflict: #197's `skip` block (lines 61–62) and this step's five `./node_modules/.bin/` commands (lines 23, 40, 81, 83, 92). `git diff origin/main -- lefthook.yml` shows only those five `run:` lines.
+- `.claude/hooks/*`: `git diff ca0a584b -- .claude/hooks` is empty.
+- `scripts/check-push-email.test.ts` merged without conflict and keeps #197's `check-ci-stamp.sh` tests and this step's direct-binary tests. One test needed a change for #197's layout: "runs Biome in scripts/ci.sh from ./node_modules/.bin" filtered lines starting with `#`, but #197 moved the gate's commands into indented functions, so an indented comment naming `biome.json` and the indented `  ./node_modules/.bin/biome ci .` line both reached the assertion and it failed. The filter now trims each line first; the assertion (exactly `["./node_modules/.bin/biome ci ."]`) is unchanged. Mutant check: with line 155 temporarily set back to `bunx biome ci .`, `bunx vitest run scripts/check-push-email.test.ts -t "runs Biome in scripts/ci.sh"` failed (1 failed, 96 skipped), and passed once the line was restored.
+
+Checks, with the newest `~/.nvm` Node first on `PATH`:
+
+- `bunx vitest run scripts/check-push-email.test.ts`: 97 passed (1 failed before the trim).
+- The merge commit passed its own pre-commit and commit-msg hooks (commitlint: 0 problems, 1 `footer-leading-blank` warning).
+- `bunx --no-install lefthook install` in `/Users/anishbenjamin/code/tscache`, then `/usr/bin/grep -l 'worktrees' /Users/anishbenjamin/code/tscache/.git/hooks/*`: no output (exit 1).
+- `~/code/tscache-reports/bin/heavy-run.sh "157 merge-197 ci" bun run ci` on `b21b2307` (this file's line-number updates were uncommitted in the working tree): exit 0. Vitest ran 198 files and 4121 tests, all passed. The event orders at bound 5 passed (6/6 cases). Playwright passed 232 tests, and the bench smoke passed.
 
 ## Contract-test changes
 
