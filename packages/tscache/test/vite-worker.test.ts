@@ -42,6 +42,8 @@ const WORKER = fileURLToPath(
 );
 /** A string only `engine/restore.ts` holds: marks the persistence code. */
 const PERSIST_MARK = "records apply only into a cache that knows nothing";
+/** A string only `orchestrator/orchestrator.ts` holds: marks the import(). */
+const ORCHESTRATOR_MARK = "already runs fetcher";
 
 let root = "";
 beforeAll(async () => {
@@ -120,6 +122,14 @@ describe("the worker entry under Vite's ?worker&url (§4.10.8)", () => {
       expect(code).not.toContain("vite:preloadError");
       expect(code).not.toMatch(/\bdocument\b/);
     }
+    // Step 147: the 'es' format keeps the native import.meta.resolve in the
+    // file that holds the orchestrator's import(), so the fetcher's identity
+    // is the URL that import() loaded (architecture §4.7).
+    const orchestrator = [entry, ...chunks].filter((code) =>
+      code?.includes(ORCHESTRATOR_MARK),
+    );
+    expect(orchestrator).toHaveLength(1);
+    expect(orchestrator[0]).toContain("import.meta.resolve(");
   });
 
   it("the default worker.format 'iife': one file, the persistence code inlined, without the preload helper", async () => {
@@ -129,5 +139,10 @@ describe("the worker entry under Vite's ?worker&url (§4.10.8)", () => {
     expect(code).toContain(PERSIST_MARK);
     expect(code).not.toContain("vite:preloadError");
     expect(code).not.toMatch(/\bdocument\b/);
+    // Step 147: the 'iife' format removes import.meta, so the identity falls
+    // back to the string, resolved against the worker's own URL: the one
+    // file is the import's base too (architecture §4.7).
+    expect(code).toContain(ORCHESTRATOR_MARK);
+    expect(code).not.toContain("import.meta");
   });
 });
