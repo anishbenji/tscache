@@ -41,6 +41,24 @@ import type { PersistStore, WritePlan } from "../src/persist/store";
 import { deferred, MemoryStore, type StoreKind } from "./persist-memory-store";
 import { all, config, fixture, unreadable } from "./persist-test-helpers";
 
+/** Minimal fake-timer surface used by the enumerator (defaults to Vitest `vi`). */
+export interface OrderTimerDriver {
+  useFakeTimers(options?: { now?: number }): unknown;
+  useRealTimers(): unknown;
+  clearAllTimers(): unknown;
+  getMockedSystemTime(): Date | null;
+  getTimerCount(): number;
+  advanceTimersByTimeAsync(ms: number): Promise<unknown>;
+  advanceTimersToNextTimerAsync(): Promise<unknown>;
+}
+
+let timerDriver: OrderTimerDriver = vi;
+
+/** Installs an alternate deterministic fake-timer driver for standalone bound-5 runs. */
+export function setOrderTimerDriver(driver: OrderTimerDriver): void {
+  timerDriver = driver;
+}
+
 /** The persister's deadline and retry delay: two attempts fit in a deadline. */
 const TIMEOUT_MS = 1500;
 const DEBOUNCE_MS = 1000;
@@ -131,7 +149,7 @@ interface Call {
   cleared: Point | undefined;
 }
 
-type EventName =
+export type EventName =
   | "openA"
   | "clearA"
   | "openB"
@@ -237,7 +255,7 @@ class Run {
     return {
       seq: this.#seq++,
       step: this.step,
-      time: vi.getMockedSystemTime()?.getTime() ?? 0,
+      time: timerDriver.getMockedSystemTime()?.getTime() ?? 0,
       turn: this.turn,
     };
   }
@@ -466,7 +484,7 @@ class Run {
     if (this.#withSupersede && this.supersededAt === undefined)
       names.push("supersede");
     if (this.held.length > 0) names.push("ok", "fail");
-    if (vi.getTimerCount() > 0) names.push("next");
+    if (timerDriver.getTimerCount() > 0) names.push("next");
     return names;
   }
 
@@ -542,7 +560,7 @@ class Run {
         return this.#settle(name === "ok");
       case "next":
         this.turn++;
-        return vi.advanceTimersToNextTimerAsync().then(flush);
+        return timerDriver.advanceTimersToNextTimerAsync().then(flush);
     }
   }
 
@@ -584,7 +602,7 @@ class Run {
   importFailed(): boolean {
     const op = this.ops.find((o) => o.kind === "import");
     if (op === undefined || this.loaded()) return false;
-    const now = vi.getMockedSystemTime()?.getTime() ?? 0;
+    const now = timerDriver.getMockedSystemTime()?.getTime() ?? 0;
     return op.end !== undefined || now >= op.start.time + TIMEOUT_MS;
   }
 
@@ -622,7 +640,7 @@ function planted(): Error {
 }
 
 async function flush(): Promise<void> {
-  await vi.advanceTimersByTimeAsync(0);
+  await timerDriver.advanceTimersByTimeAsync(0);
 }
 
 // ── the properties ──────────────────────────────────────────────────────
@@ -1514,14 +1532,21 @@ function check(run: Run, final: boolean): void {
 
 // ── running the orders ──────────────────────────────────────────────────
 
-interface Failure extends Violation {
+interface Failure {
+  rule: string;
+  detail: string;
   events: string;
   prefix: string;
 }
 
-interface Explored {
+export interface Explored {
   orders: number;
-  failures: Failure[];
+  failures: {
+    rule: string;
+    detail: string;
+    events: string;
+    prefix: string;
+  }[];
   /** Orders that reached the pending-removal case with no clear pending. */
   reached131: number;
 }
@@ -1534,7 +1559,7 @@ async function runOrder(
   first: EventName,
   withSupersede: boolean,
 ): Promise<Run> {
-  vi.useFakeTimers({ now: 0 });
+  timerDriver.useFakeTimers({ now: 0 });
   const run = new Run(hosted, prefix, withSupersede);
   /** Notes the trace position at which the chunk's failure was first seen. */
   const seen = () => {
@@ -1585,8 +1610,8 @@ async function runOrder(
     seen();
     check(run, true);
   } finally {
-    vi.clearAllTimers();
-    vi.useRealTimers();
+    timerDriver.clearAllTimers();
+    timerDriver.useRealTimers();
   }
   if (
     run.violation === undefined &&
@@ -1610,10 +1635,10 @@ async function timeRunsOut(run: Run): Promise<void> {
   run.step++;
   run.events.push("(end)");
   run.choices.settled = true;
-  for (let i = 0; i < 40 && vi.getTimerCount() > 0; i++) {
+  for (let i = 0; i < 40 && timerDriver.getTimerCount() > 0; i++) {
     if (run.violation !== undefined) break;
     run.turn++;
-    await vi.advanceTimersToNextTimerAsync();
+    await timerDriver.advanceTimersToNextTimerAsync();
     check(run, false);
   }
   await flush();
@@ -1634,7 +1659,7 @@ async function arrivalOrder(run: Run, failedAt: number): Promise<void> {
     .filter((o) => o.kind !== "import")
     .map((o) => o.outcome);
   const original = run.ops.filter((o) => o.kind !== "import");
-  vi.useFakeTimers({ now: 0 });
+  timerDriver.useFakeTimers({ now: 0 });
   const replay = new Run(true, [], run.supersededAt !== undefined, outcomes);
   let lost: string | undefined;
   try {
@@ -1650,7 +1675,7 @@ async function arrivalOrder(run: Run, failedAt: number): Promise<void> {
       if (entry.kind === "user") void replay.fire(entry.name);
       else if (entry.kind === "turn") await flush();
       else if (entry.kind === "next") {
-        await vi.advanceTimersToNextTimerAsync();
+        await timerDriver.advanceTimersToNextTimerAsync();
         await flush();
       } else if (entry.target?.kind === "import") {
         // The chunk settling after its deadline: it changes nothing.
@@ -1666,8 +1691,8 @@ async function arrivalOrder(run: Run, failedAt: number): Promise<void> {
     await flush();
     await timeRunsOut(replay);
   } finally {
-    vi.clearAllTimers();
-    vi.useRealTimers();
+    timerDriver.clearAllTimers();
+    timerDriver.useRealTimers();
   }
   const got = run.log().join(" ");
   const want = replay.log().join(" ");
@@ -1683,7 +1708,7 @@ async function arrivalOrder(run: Run, failedAt: number): Promise<void> {
  * Runs every order of at most `bound` events that starts with `first`, with
  * every outcome of every call, once each.
  */
-async function explore(
+export async function explore(
   hosted: boolean,
   bound: number,
   first: EventName,
@@ -1760,13 +1785,31 @@ const BOUND = Number(env?.TSCACHE_EVENT_ORDERS ?? 3);
  * Below bound 3 the tests pass no timeout, as before step 154, so the
  * configured default applies: the user's exception covers bound 3 only.
  */
-const orderTimeout = inject("tscacheTestTimeout");
+/** Shared post-exploration invariant check used by both Vitest and bound-5 Bun runs. */
+export function checkExplored(
+  hosted: boolean,
+  first: EventName,
+  supersede: boolean,
+  result: Explored,
+): {
+  grouped: Record<
+    string,
+    { orders: number; shortest: string; choices: string }
+  >;
+  missing131: boolean;
+} {
+  const grouped = byRule(result.failures);
+  const missing131 =
+    !supersede && !hosted && first !== "clearAll" && result.reached131 <= 0;
+  return { grouped, missing131 };
+}
 
 /** Declares one harness's order tests, one per first event. */
 export function orderTests(
   hosted: boolean,
   { supersede = false }: { supersede?: boolean } = {},
 ): void {
+  const orderTimeout = inject("tscacheTestTimeout");
   const firstEvents = ["openA", "openB", "clearAll"] as const;
   const starts = supersede
     ? [...firstEvents, "supersede" as const]
@@ -1776,13 +1819,17 @@ export function orderTests(
       "starting with %s",
       async (first) => {
         const result = await explore(hosted, BOUND, first, supersede);
-        expect(byRule(result.failures)).toEqual({});
+        const { grouped, missing131 } = checkExplored(
+          hosted,
+          first,
+          supersede,
+          result,
+        );
+        expect(grouped).toEqual({});
         // Decisions #131 A and #156 A1 reverse the old open131 pin, which
         // accepted an answer at the stop with the records left on disk.
         // The removal now waits for cleanup; the exploration must reach it.
-        if (!supersede && !hosted && first !== "clearAll") {
-          expect(result.reached131).toBeGreaterThan(0);
-        }
+        expect(missing131).toBe(false);
       },
       // Each test enumerates its orders on the CPU and waits on nothing else,
       // so its time grows with the machine's load and Vitest's default 5 s
