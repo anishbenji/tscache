@@ -3,7 +3,11 @@ import { createClient } from "../src/client/client";
 import { Engine } from "../src/engine/engine";
 import { TscacheError } from "../src/errors";
 import { sameMaterial } from "../src/orchestrator/auth";
-import { coalesce, Orchestrator } from "../src/orchestrator/orchestrator";
+import {
+  coalesce,
+  importedUrl,
+  Orchestrator,
+} from "../src/orchestrator/orchestrator";
 import { PortClient } from "../src/rpc/port-client";
 import type { Evt, MessagePortLike } from "../src/rpc/protocol";
 import { RpcServer } from "../src/rpc/server";
@@ -258,6 +262,20 @@ describe("fetcher loading (N30)", () => {
     ).rejects.toMatchObject({
       message: expect.stringMatching(/must default-export/),
     });
+  });
+
+  it("keeps the raw specifier when the import resolver returns a non-string (step 147)", () => {
+    // A bundler's replacement for import.meta.resolve that returns a promise
+    // or nothing must not become the worker's announced fetcher.
+    const module = "./fetcher.js";
+    const returning = (value: unknown) => () => value as string;
+    expect(
+      importedUrl(module, returning(Promise.resolve("https://a.example/f.js"))),
+    ).toBe(module);
+    expect(importedUrl(module, returning(undefined))).toBe(module);
+    expect(
+      importedUrl(module, returning(new URL("https://a.example/f.js"))),
+    ).toBe(module);
   });
 });
 
