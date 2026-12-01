@@ -260,3 +260,8 @@ whole include reported once, on the included file's line.
 | `grep -n '^## ' CHANGELOG.md`; the file from `## [0.2.0]` on, compared with `origin/main`'s by `cmp` | one `## [Unreleased]` (line 8), `## [0.2.0] - 2026-11-17` (157), `## [0.1.0] - 2026-11-13` (355); the 0.2.0 and 0.1.0 sections byte for byte identical; #191's entry kept                                                      |
 | `~/code/tscache-reports/bin/heavy-run.sh "165 r1 ci" bun run ci` at `aa283e1c`                       | passed, exit 0: Vitest 197 files and 4092 tests; `docs:check` as above; `docs:build` complete; Playwright 230 passed; every size within its budget (`worker` 21.53 kB of 22.08 kB); the bench smoke and the e2e bench smoke ok |
 | `git merge-tree --write-tree origin/main HEAD` (`origin/main` at `e93f1d30`)                         | exit 0                                                                                                                                                                                                                         |
+
+### Post-round-1 verification (head `40aaa158`), not the gate
+
+- **Security lane 3 (Claude Opus 5.5, `~/code/tscache-reports/reviews/step-165/security-3.md`):** P0 0, P1 0, P2 0, P3 0 (`Verdict: no findings`). Verified `TAG` linearity and leading-zero refusal before `git-cliff`, splicing byte preservation, CRLF fence normalization, VitePress `includePlugin` expansion, `repoReader` boundary enforcement, `CHANGELOG.md` safety limits and Vue template hygiene, and unchanged `bun.lock`.
+- **Neon advisory re-check:** 0 P0, 0 P1, 0 P2, 0 P3 (`Verdict: merge`). Verified R1-1 through R1-11, backfill audit completeness across all 40 merged PRs in `v0.2.0..HEAD`, and `docs/INDEX.md` sizes. Ready for Codex round 2.
