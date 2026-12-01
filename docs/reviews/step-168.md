@@ -1,6 +1,6 @@
 # Step 168 — fold Dependabot #196 dev-dependencies and Vite 8.4 `--bypass-lock`
 
-Branch: `chore/168-dev-deps-vite-84` · Reviewer: Codex (`gpt-6.2-sol`) · Rounds: 1 · Status: round 1 fixed; awaiting round 2 · Verdict after triage: merge after fixes
+Branch: `chore/168-dev-deps-vite-84` · Reviewer: Codex (`gpt-6.2-sol`) · Rounds: 2 · Status: settled · Verdict after triage: merge
 
 Changelog: none (internal). Dev-dependency bumps, a flag for the e2e and demo preview servers, and two tool-config lines; no library or public behaviour change, and `CHANGELOG.md` is not edited.
 
@@ -14,6 +14,8 @@ After folding the unpublished branch in round 1 so every commit passes `bun run 
 
 1. `chore(deps): bump dev-dependencies from #196 with Vite 8.4 --bypass-lock` — all 15 dev-dependency updates from #196, `--bypass-lock` in `scripts/demo.ts` and `playwright.config.ts`, `biome.json` `$schema` 2.6.9, and `knip.jsonc` `ssh-keygen` cleanup.
 2. `docs(review): add step 168 review record` — this file.
+3. `test(e2e): check a stock vite preview starts beside playwright's` — `e2e/examples/preview-lock.spec.ts` (Codex round 2, R2-1).
+4. `docs(review): record step 168 codex round 2` — this file's round 2 update.
 
 Base: `origin/main` `970f404d` (includes #197).
 
@@ -50,7 +52,7 @@ Changes:
 - `scripts/demo.ts:112–116`: `serve()` appends `--bypass-lock` after `--strictPort`, with a comment.
 - `playwright.config.ts:112–116`: the `selected.map(...)` preview command appends `--bypass-lock` after `--strictPort`, with a comment.
 
-Either flag alone lets the pair start (a bypassing process neither checks nor publishes a lock); both are set so neither server depends on how the other was started, for example `bun run demo` beside a manually started preview.
+Either flag alone lets the pair start (a bypassing process neither checks nor publishes a lock); both are set so neither server depends on how the other was started, for example `bun run demo` beside a manually started preview. Since round 2, `e2e/examples/preview-lock.spec.ts` tests this for both flags (see Codex round 2).
 
 Sibling call sites and tests checked:
 
@@ -97,3 +99,30 @@ With Knip 6.49.0, `knip` printed a new configuration hint, `ssh-keygen  Remove f
 | **R1-1:** Vite 8.4 bump landed before `--bypass-lock` (red mid-commit) | P1       | Valid. Folded the unpublished branch via `bin/fold-unpushed.sh` so the dev-dependency bump, `--bypass-lock`, Biome schema, and Knip cleanup land in one green commit. |
 | **R1-2:** Local checkout path remained in branch history (S1.2)        | P2       | Valid. Folded the review-record commits into a single `docs(review)` commit so no commit in `origin/main..HEAD` contains the local path.                              |
 | **R1-3:** Dependency approval missing from review record               | P2       | Valid. Recorded the user's 2026-12-01 16:22 IST approval above (covering all 15 bumps from #196 and Vite 8.4's win32 optional dependency).                            |
+
+## Codex round 2 (`gpt-6.2-sol`, verdict merge after fixes)
+
+On head `064c9ca7`. One P1; the three round 1 fixes confirmed. Finding check (Fable 5.2): 0 valid, 1 partly (P2), 0 invalid. No P0 or P1 remains after triage, so no round 3.
+
+| Finding                                                                                  | Severity | Check       | Triage & resolution                                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------- | -------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **R2-1:** No test that Playwright's preview starts beside a locking stock `vite preview` | P1       | partly (P2) | Fixed. `e2e/examples/preview-lock.spec.ts` starts a stock `vite preview` of `examples/vanilla-uplot` (no `--bypass-lock`) on `5299 + offset` while Playwright's preview of the app is up, asserts it prints its URL, answers HTTP 200 and stays running. |
+
+The check graded it P2: removing the flag fails loudly at web-server start with a message naming the fix, and CI starts no stock preview. It confirmed the gap by reading the code: the round 1 fail-first check removed both flags together, and with only the Playwright flag removed no existing test would fail, because the demo's previews bypass the lock and never check it.
+
+The spec takes the reverse order of the reviewer's suggestion (Playwright's preview first, the stock one second), which the check recommended: without `--bypass-lock`, Playwright's preview publishes a lock and the stock preview exits 1. It follows `docs/testing.md`: no sleep or timer, the wait ends when Vite prints `Local:` or the process exits, and a hang ends at the test's 60 s timeout. The stock preview runs in its own process group (`detached: true`); `finally` sends the group SIGTERM and waits with `expect.poll` until no process of the group remains, sending SIGKILL and failing the test if one does after 10 s. Port `5299 + offset` is below the docs server's `5300 + offset` and above every app's port (`e2e/examples/apps.ts:8–19`).
+
+Red→green, each through the heavy-job lock, with `E2E_EXAMPLES=vanilla-uplot ./node_modules/.bin/playwright test --project=examples e2e/examples/preview-lock.spec.ts`:
+
+- Red: with `--bypass-lock` removed from `playwright.config.ts:116` only, exit 1, `1 failed`: `Error: Found another Vite preview process for this project at http://127.0.0.1:19101/ (PID 65644).` (`expect(code, output).toBeUndefined()`, received `1`).
+- Green: with the flag restored by edit (`git diff --quiet playwright.config.ts` exit 0), exit 0, `1 passed (1.4s)`.
+- Sibling (`scripts/demo.ts:116`): with `--bypass-lock` removed from `serve()` only and `E2E_EXAMPLES=vanilla-uplot,demo`, exit 1, `1 failed`: `Error: Found another Vite preview process for this project at http://127.0.0.1:19401/ (PID 19633).`, the demo's preview of the app. The flag was restored by edit (`git diff --quiet scripts/demo.ts playwright.config.ts` exit 0). `bun run ci` selects every app and the demo, so the spec covers both flags there.
+
+After each run `lsof -nP -iTCP:19101 -iTCP:19299 -iTCP:19401 -sTCP:LISTEN` printed nothing (exit 1).
+
+Verification on the round 2 tree (`064c9ca7` plus the new spec; the review record was edited after):
+
+- `bun scripts/test-clocks.ts`: `test-clocks: 248 files clean`.
+- `biome check e2e/examples/preview-lock.spec.ts playwright.config.ts`: `Checked 2 files … No fixes applied.`
+- `bun run typecheck`: exit 0. `bun run knip`: exit 0 with the two pre-existing hints (`.svelte`, `.vue`).
+- Full CI, `heavy-run.sh "168 r2-finish ci" bun run ci`: exit 0, lock taken 2026-12-01T22:58:38Z, log last written 2026-12-01T23:03:22Z, Node v26.13.0, Bun 1.4.5. Biome `Checked 1013 files`, `fallow audit` `No issues in 23 changed files`, `fallow health --min-score 95` (96), Vitest `Test Files 198 passed (198)` and `Tests 4105 passed (4105)`, event orders `6/6 cases passed`, Playwright `233 passed (2.2m)` (232 before, plus the new spec).
