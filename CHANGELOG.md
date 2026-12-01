@@ -10,14 +10,16 @@ may break the API, a patch release never does.
 ### Added
 
 - **Memory budgets.** `createClient({ memoryBudget })` and
-  `new Engine({ memoryBudget })` cap, in bytes, how much cached data a worker
-  keeps; in a SharedWorker the cap covers the caches of all its tabs together.
-  Above the cap the worker evicts the least recently used pages, with their
-  coverage, so a later read fetches an evicted range again and never takes it
-  for a confirmed gap. Pages a pending read is using and pages holding a
-  provisional bar are never evicted. With a persisted cache, an evicted page
-  is also deleted from storage at the next write, so the disk stays within
-  the budget too. Without a budget nothing changes.
+  `new Engine({ memoryBudget })` set a soft budget, in bytes, for the cached
+  points a worker keeps; in a SharedWorker the budget covers the caches of all
+  its tabs together. Above the budget the worker evicts the least recently
+  used pages, with their coverage, so a later read fetches an evicted range
+  again and never takes it for a confirmed gap. Pages a pending read is using
+  and pages holding a provisional bar are never evicted, so the budget can be
+  exceeded while they are held. With a persisted cache, an evicted page is
+  also deleted from storage at the next write, so storage holds no more than
+  memory did, as a successful flush deletes evicted pages' records. Without a
+  budget nothing changes.
 - **`memoryStats()`** on the client and the engine reports the budget in
   force, the bytes the cached points hold, how much of that is pinned, the
   pages evicted so far and one row per cache.
@@ -91,15 +93,15 @@ may break the API, a patch release never does.
 - The first upgrade from 0.2.0 behaves as 0.2.0 did: the old worker runs
   beside the new one until its tabs close, is not told it was superseded and
   is not reached by `clearAll`.
-- A `clearAll` is now heard, as `cacheCleared` and as `cacheChanged` without a
-  `requestId`, in the tabs of the other SharedWorkers of 0.3.0 or later on the
+- A `clearAll` is now heard, as `cacheCleared` and, where subscribed, as
+  `cacheChanged` without a `requestId`, in the tabs of the other SharedWorkers of 0.3.0 or later on the
   origin that it reaches (within the limits in
   [Sensitive data and logout](https://anishbenji.github.io/tscache/guides/persistence#sensitive-data-and-logout)),
   possibly more than once for one call.
-- The bundles are larger. Since 0.2.0, brotli sizes grow from 5.00 to 6.09 kB
-  for the main entry, 12.72 to 18.48 kB for the in-process hosting, 13.98 to
-  20.68 kB for the worker and 10.11 to 15.22 kB for the engine; the new
-  `grid` entry is 3.65 kB.
+- The bundles are larger: the main entry, the in-process hosting, the worker
+  and the engine each grow, and the new `grid` entry adds its own. Each entry
+  stays within its brotli size budget; the 0.3.0 release notes give the sizes
+  measured at the release.
 - The Solid integration and the Solid examples use the stable Solid 2.0.3 and
   `@solidjs/vite-plugin` 3.0.1, in place of a release candidate.
 
@@ -108,11 +110,14 @@ may break the API, a patch release never does.
 - A persisted cache whose load from IndexedDB timed out or failed no longer
   deletes the records it could not read: they stay for a later session, and
   are cleaned up only when that cache next removes data.
-- When the persistence code failed to load, a logout's `clearAll` now empties
-  the whole store, including the caches no tab opened in that session.
+- When the persistence code failed to load, a logout's `clearAll` now tries to
+  empty the whole store, including caches no tab opened in that session,
+  within the limits in
+  [Sensitive data and logout](https://anishbenji.github.io/tscache/guides/persistence#sensitive-data-and-logout).
 - A tab that opens while the shared credentials are refused, carrying the
-  same refused credentials, no longer marks them valid again: fetching stays
-  paused until `updateAuth` supplies new ones.
+  same refused credentials, no longer marks them valid again: reads keep
+  returning `auth-pending` for what is not cached until `updateAuth` supplies
+  new ones, and the application reads those ranges again.
 - `encodeSnapshot` and `decodeSnapshot` throw `TscacheError` on a big-endian
   host, where they used to produce snapshots that decode to wrong numbers.
 - In the framework integrations, a server snapshot that fails to apply no
