@@ -873,18 +873,24 @@ describe("lefthook.yml pre-push", () => {
 });
 
 // Every hook command that runs a dev tool runs the checkout's own copy,
-// `./node_modules/.bin/<bin>`, never through `bunx` or `bun x`. Bun's
+// `./node_modules/.bin/<bin>`, never through a package runner. Bun's
 // resolver differs between releases (Actions pins 1.4.2, where
 // `bunx -p @biomejs/biome biome` can run the first `biome` on PATH), and
 // bunx also reads its cache, the temp directory, the registry and proxy
-// settings. A direct path does none of that: in a checkout without
-// node_modules the command is missing and the hook stops (step 157, Codex
-// round 2, R2-1 to R2-3; this replaces the `bunx --no-install` forms of
-// security lane run 1, S1.1 and S1.2). Every command in every hook is
-// checked, nested groups included, and a `bunx` or `bun x` anywhere in one
-// fails, not only a leading one. `scripts/ci.sh` runs Biome the same way.
+// settings; `npx biome` with no local copy fetches an unrelated npm package.
+// A direct path does none of that: in a checkout without node_modules the
+// command is missing and the hook stops (step 157, Codex round 2, R2-1 to
+// R2-3; this replaces the `bunx --no-install` forms of security lane run 1,
+// S1.1 and S1.2). Every command in every hook is checked, nested groups
+// included. A package runner anywhere in one fails, and so does a tool
+// named anywhere in one unless the command starts with its local path, so
+// `FOO=1 biome`, `env vitest` and `npx knip` all fail (security lane run 6,
+// S6.1). `scripts/ci.sh` runs Biome the same way.
 describe("lefthook.yml tool commands", () => {
   type Job = { run?: string; group?: { jobs: Job[] } };
+
+  const RUNNER = /\b(bunx|bun\s*x|npx|pnpm\s+dlx|yarn\s+dlx|npm\s+exec)\b/i;
+  const TOOL = /(^|[\s/])(biome|commitlint|knip|vitest)(?=\s|$)/g;
 
   function runs(jobs: Job[]): string[] {
     return jobs.flatMap((job) => [
@@ -907,28 +913,59 @@ describe("lefthook.yml tool commands", () => {
       );
   }
 
-  it("runs no command through bunx or bun x", () => {
+  /**
+   * One [hook, tool, local] entry per tool named in a command, where
+   * `local` says this mention is the command's head,
+   * `./node_modules/.bin/<tool>`, so a second mention later is not local.
+   */
+  function toolCalls(
+    commands: [string, string][],
+  ): [string, string, boolean][] {
+    return commands.flatMap(([hook, run]) =>
+      [...run.matchAll(TOOL)].map((match): [string, string, boolean] => {
+        const start = (match.index ?? 0) + (match[1] ?? "").length;
+        const tool = match[2] ?? "";
+        return [hook, tool, run.slice(0, start) === "./node_modules/.bin/"];
+      }),
+    );
+  }
+
+  it("runs no command through bunx, bun x, npx, pnpm dlx, yarn dlx or npm exec", () => {
     const commands = hookCommands().map(([, run]) => run);
     expect(commands.length).toBeGreaterThan(5);
-    expect(commands.filter((run) => /\bbun\s*x\b/.test(run))).toEqual([]);
+    expect(commands.filter((run) => RUNNER.test(run))).toEqual([]);
+  });
+
+  it.each([
+    "bunx biome check .",
+    "FOO=1 bun  x knip",
+    "npx biome check .",
+    "pnpm dlx knip",
+    "yarn  dlx vitest run",
+    "NPM EXEC commitlint --edit {1}",
+  ])("treats %j as a package runner", (run) => {
+    expect(RUNNER.test(run)).toBe(true);
   });
 
   it("runs Biome, commitlint, Knip and Vitest from ./node_modules/.bin", () => {
-    const tools = ["biome", "commitlint", "knip", "vitest"];
-    const local = hookCommands()
-      .map(([hook, run]): [string, string] => [hook, run.split(" ")[0] ?? ""])
-      .filter(
-        ([, first]) =>
-          first.startsWith("./node_modules/.bin/") ||
-          tools.includes(first.split("/").pop() ?? ""),
-      );
-    expect(local).toEqual([
-      ["commit-msg", "./node_modules/.bin/commitlint"],
-      ["pre-commit", "./node_modules/.bin/biome"],
-      ["pre-push", "./node_modules/.bin/biome"],
-      ["pre-push", "./node_modules/.bin/knip"],
-      ["pre-push", "./node_modules/.bin/vitest"],
+    expect(toolCalls(hookCommands())).toEqual([
+      ["commit-msg", "commitlint", true],
+      ["pre-commit", "biome", true],
+      ["pre-push", "biome", true],
+      ["pre-push", "knip", true],
+      ["pre-push", "vitest", true],
     ]);
+  });
+
+  it.each([
+    ["FOO=1 biome check .", "biome"],
+    ["env vitest run", "vitest"],
+    ["npx biome check .", "biome"],
+    ["pnpm dlx knip", "knip"],
+    ["/usr/local/bin/commitlint --edit {1}", "commitlint"],
+    ["./node_modules/.bin/biome check . && biome ci .", "biome"],
+  ])("flags %j as not run from ./node_modules/.bin", (run, tool) => {
+    expect(toolCalls([["hook", run]])).toContainEqual(["hook", tool, false]);
   });
 
   it("runs Biome in scripts/ci.sh from ./node_modules/.bin", () => {
