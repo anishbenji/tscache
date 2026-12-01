@@ -118,3 +118,11 @@ After the review fixes, on head `5c9eedc7` (`main` at `78fed13b` plus this step'
 - `bunx biome check` and `bunx prettier --check` on the three changed files: no findings. `git diff --check`: clean.
 - `bun run ci`, through the heavy-job lock: exit 0. Vitest 197 files and 4,102 tests passed (plus 2 files and 6 tests in the second run), Playwright 232 passed, and the bench smoke was `ok`.
 - `git merge-tree --write-tree origin/main HEAD`: exit 0, no conflicts.
+
+After the Codex round 1 fixes, on head `8253be91` (`main` at `78fed13b` plus this step's four commits), after `bun run build`:
+
+- `bun run docs:check`: passes (249 anchors in 42 pages resolve; 12 mermaid diagrams parse).
+- `bun scripts/test-clocks.ts`: 247 files clean.
+- `bunx biome check` and `bunx prettier --check` on the three changed files: no findings. `git diff --check`: clean.
+- `bun run ci`, through the heavy-job lock: exit 0. Vitest 197 files and 4,102 tests passed (plus 2 files and 6 tests in the second run), Playwright 232 passed, and the bench smoke was `ok`.
+- `git merge-tree --write-tree origin/main HEAD`: exit 0, no conflicts.
