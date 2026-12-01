@@ -63,8 +63,10 @@ const stop = client.on("authInvalid", ({ context }) => {
   // Refresh the credential, then hand it to the fetcher in every worker.
   void client.updateAuth({ token: "fresh-token" });
 });
-stop(); // on() returns the unsubscribe; off(event, fn) works too
+// on() returns the unsubscribe: call stop() at teardown; off(event, fn)
+// works too.
 // #endregion auth
+stop();
 
 // #region clear-all
 // Empties every cache of the worker: with a SharedWorker, for every tab.

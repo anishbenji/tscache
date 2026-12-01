@@ -25,7 +25,8 @@ With tokens, the flow is:
    has run in its worker is not sent that refusal. It keeps
    the context in place, and the next fetch carries it: a later refusal of that context, by the next
    fetch or by one in flight at the clear, starts a new episode whose `authInvalid` names it again, to
-   the tabs connected then and to a tab opened during that episode, until `updateAuth` replaces it. A
+   the tabs connected then and to a tab that connects while that episode is still open, until
+   `updateAuth` replaces it. A
    logout therefore replaces the context with `updateAuth` before it clears with `clearAll`, since the
    context in place is what the next fetch sends: no fetch issued after the switch carries the earlier
    session's context, and a refusal that arrives after it, of a fetch issued before it, is ignored, as
@@ -37,8 +38,9 @@ With tokens, the flow is:
    progress, since the refresh calls `updateAuth` before it releases the lock. The refresh snippet needs
    Web Locks, so a secure context; without them it reports the session lost instead of refreshing, and
    the logout's steps run unlocked. A rejected removal or switch is a failed logout: retry it, then call
-   `clearAll()` again. A logout waits for a refresh in progress, so the refresh's `load`, `refresh` and
-   `save` must each be bounded, for example with `AbortSignal.timeout`
+   `clearAll()` again. A logout waits for a refresh in progress and for its own credential removal, so
+   the refresh's `load`, `refresh` and `save` and an asynchronous removal must each be bounded, for
+   example with `AbortSignal.timeout`
    ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 5. Any tab refreshes and calls `client.updateAuth(newContext)`. The fetcher's optional `updateAuth` hook
    runs, the new context takes effect, and fetching resumes.
