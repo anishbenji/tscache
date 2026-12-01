@@ -1,6 +1,6 @@
 # Step 147 — the fetcher's identity at the import
 
-Branch: `fix/147-fetcher-identity-at-import` · Reviewers: Codex (gate) · Rounds: 2 · Status: implemented (option B, seam S1), for review; the design pass and plan below are kept as written · Merge: by the user (it amends locked decision N140 with a dated note)
+Branch: `fix/147-fetcher-identity-at-import` · Reviewers: Codex (gate) · Rounds: 5 · Status: settled on round 5 · Merge: by the user (it amends locked decision N140 with a dated note)
 
 ## Scope
 
@@ -401,3 +401,13 @@ Post-round-4 verification (head `bc9821a7`), not the gate:
 
 - **Security lane run 6 (Claude Opus 5.5, `~/code/tscache-reports/reviews/step-147/security-6.md`):** P0 0, P1 0, P2 0, P3 0 (`Verdict: no findings`). Verified zero `src/` changes, test fixture stays out of npm tarball, globals cleaned up, docs accurate.
 - **Neon advisory re-check:** R4-1, R4-2, R4-3 verified clean; caught one P2 in `CHANGELOG.md:11-14` (saying different relative strings "share one SharedWorker" rather than "count as one generation"). Fixed in `CHANGELOG.md` and above in this commit. Step 147 is ready for Codex round 5.
+
+## Codex round 5
+
+Run at head `010f22ed` (after merging `origin/main` `e93f1d30`, #191): 0 P0, 0 P1, 1 P2 (`Verdict: merge after fixes`). Checked by Fable 5.2 (`~/code/tscache-reports/reviews/step-147/check-5.md`: 1 valid, 0 partly, 0 invalid, 0 decision).
+
+| #    | Sev | Finding                                                                                                            | Check | Resolution                                                                                                                                                                                                     |
+| ---- | --- | ------------------------------------------------------------------------------------------------------------------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R5-1 | P2  | `CHANGELOG.md:15` overstates the fix for wrapped workers when `import.meta.resolve` is unavailable (fallback case) | Valid | Qualified the `CHANGELOG.md` entry by `import.meta.resolve` availability and added a sentence naming the fallback against the worker script's URL and pointing to the known limits in `docs/releases/0.3.0.md` |
+
+Settled on round 5 (no `src/` or test change after round 5; docs-only fix in `CHANGELOG.md` and this file). Ready to push and open a user-merge PR.
