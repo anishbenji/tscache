@@ -1,6 +1,6 @@
 # Step 157 — `bunx --no-install -p @biomejs/biome`, and what `bun run ci` re-checks per commit
 
-Branch: `chore/157-ci-guard-comments` · Reviewers: Claude security lanes 1 to 5, pre-reviews 1 to 3 (Claude and Neon, advisory), Codex round 1 · Rounds: 1 · Status: round 1 fixed, awaiting round 2 · Verdict after triage: merge after fixes (round 1)
+Branch: `chore/157-ci-guard-comments` · Reviewers: Claude security lanes 1 to 5, pre-reviews 1 to 3 (Claude and Neon, advisory), Codex round 1 · Rounds: 1 · Status: round 1 and security lane 5 fixed, awaiting round 2 · Verdict after triage: merge after fixes (round 1)
 
 Changelog: none (internal)
 
@@ -154,6 +154,13 @@ Red, then green (`vitest run scripts/check-push-email.test.ts` in a scratch copy
 - A sixth hook command `FOO=1 bunx fallow-health`, and separately `bun x --no-install fallow-health`: the static test fails, `expected [ …(6) ] to have a length of 5 but got 6`.
 - The pre-commit Biome line without `--no-install`: the runtime test fails offline with `error: ConnectionRefused downloading package manifest @biomejs/biome`; no environment had to be added by hand.
 - The unchanged copy, and the worktree: 83 tests pass (82 before plus the `scripts/ci.sh` test).
+
+Checks on the fix commit `fd2bcdb5`, with the newest `~/.nvm` Node first on `PATH`:
+
+- The commit passed its own pre-commit hook (gitleaks, then the `fixed` group: the pinned Biome, then the type check) and its commit-msg hook (commitlint).
+- `bunx --no-install vitest run scripts/check-push-email.test.ts`: 83 passed. `bun scripts/test-clocks.ts`: `test-clocks: 242 files clean`. `bun run typecheck`: exit 0.
+- `~/code/tscache-reports/bin/heavy-run.sh "157 sec5 ci" bun run ci`: exit 0. Vitest ran 196 files and 4043 tests, all passed. The event orders at bound 5 passed (2 files, 6 tests). Playwright passed 230 tests, and the bench smoke passed. A first run, before the commit, failed only `scripts/flake-hunt.test.sh` "no changed test files fails", which expects no test file changed since `HEAD` and so fails on an uncommitted test edit.
+- `git merge-tree --write-tree origin/main HEAD` against `origin/main` at `e93f1d30`: exit 0, no conflicts.
 
 ## Contract-test changes
 
