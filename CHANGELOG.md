@@ -13,13 +13,14 @@ may break the API, a patch release never does.
   `new Engine({ memoryBudget })` set a soft budget, in bytes, for the cached
   points a worker keeps; in a SharedWorker the budget covers the caches of all
   its tabs together. Above the budget the worker evicts the least recently
-  used pages, with their coverage, so a later read fetches an evicted range
-  again and never takes it for a confirmed gap. Pages a pending read is using
-  and pages holding a provisional bar are never evicted, so the budget can be
-  exceeded while they are held. With a persisted cache, an evicted page is
-  also deleted from storage at the next write, so stored points stay within
-  what memory held once a flush succeeds; covered ranges with no point keep
-  their small records. Without a budget nothing changes.
+  used pages, with their coverage, so a later read reports an evicted range
+  as missing and, unless it is cache-only, fetches it again, and never takes
+  it for a confirmed gap. Pages a pending read is using and pages holding a
+  provisional bar are never evicted, so the budget can be exceeded while they
+  are held. With a persisted cache, an evicted page is also deleted from
+  storage at the next write, so stored points stay within what memory held
+  once a flush succeeds; covered ranges with no point keep their small
+  records. Without a budget nothing changes.
 - **`memoryStats()`** on the client and the engine reports the budget in
   force, the bytes the cached points hold, how much of that is pinned, the
   pages evicted so far and one row per cache.
@@ -36,8 +37,8 @@ may break the API, a patch release never does.
   `slotStart` and `nextSlotStart`: the grid arithmetic the cache itself uses,
   for fixed and calendar intervals, for a view that needs the range a read
   returns, the bar forming now or the start of the next one.
-- **Deploys start their own worker.** A SharedWorker is now named after its
-  generation: the tscache version and the fetcher module URL. A deploy that
+- **Deploys start their own worker.** A SharedWorker is now named after the
+  tscache version and the fetcher module string its pages pass. A deploy that
   changes either, or the worker URL the page passes, starts a new worker,
   where 0.2.0 refused new tabs with `ConfigError` after a fetcher-only deploy,
   or ran them against the old worker's code. Tabs that agree on all three
@@ -80,9 +81,10 @@ may break the API, a patch release never does.
   `'memoryBudget'`, `'superseded'` and `'calendar-grid'`.
 - Pages share a SharedWorker only when they pass the same fetcher module, by
   the same string: a page without a fetcher, or one naming the module
-  differently, gets a worker of its own. A fetcher served under a fixed file
-  name needs a URL that changes with its contents, or a running worker keeps
-  the module it loaded.
+  differently, gets a worker of its own. Two such workers of one deploy each
+  keep their own cache, both write to storage, and neither is superseded. A
+  fetcher served under a fixed file name needs a URL that changes with its
+  contents, or a running worker keeps the module it loaded.
 - A calendar cache writes its snapshots and stored records in a new
   `format: 2`, which 0.2.0 refuses as unsupported; fixed-interval caches keep
   writing `format: 1`, byte for byte. A reader whose time-zone data would put
@@ -104,8 +106,8 @@ may break the API, a patch release never does.
   and the engine each grow, and the new `grid` entry adds its own. Each entry
   stays within its brotli size budget; the 0.3.0 release notes give the sizes
   measured at the release.
-- The Solid integration and the Solid examples use the stable Solid 2.0.3 and
-  `@solidjs/vite-plugin` 3.0.1, in place of a release candidate.
+- The Solid integration and the Solid examples use the stable Solid 2.0
+  release and `@solidjs/vite-plugin` 3.0.1, in place of a release candidate.
 
 ### Fixed
 

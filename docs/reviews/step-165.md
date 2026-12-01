@@ -1,6 +1,6 @@
 # Step 165 — the changelog on the site, the Unreleased workflow, and the backfill since 0.2.0
 
-Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Rounds: 2 · Status: Codex round 2 fixed; awaiting round 3
+Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Rounds: 3 · Status: Codex round 3 fixed; awaiting round 4
 
 ## Scope
 
@@ -32,21 +32,23 @@ pull request is for the user's merge.
 
 ### The backfill
 
-`git log --merges --oneline v0.2.0..HEAD`, updated after merging `origin/main` (`78fed13b`), lists
-43 merged pull requests: #143 to #186, merged on `main` before this branch left it; #190, which
+`git log --merges --oneline v0.2.0..HEAD`, updated after merging `origin/main` (`741913b6`), lists
+47 merged pull requests: #143 to #186, merged on `main` before this branch left it; #190, which
 arrived with the merge at `1fbce632`; #187, #189 and #191, which arrived with the merge at
-`da42d2f1`; #188 and #192, which arrived with the merge at `4db1a588`; and #193, which arrived with
-the merge of `78fed13b`. Each one was sorted by what a user of the package, of an example or
-integration, or a reader of the site sees, from the pull request's subject, its review file and
-`docs/releases/0.3.0.md`. Every number from #143 to #193 is in one of three groups:
+`da42d2f1`; #188 and #192, which arrived with the merge at `4db1a588`; #193, which arrived with
+the merge of `78fed13b`; and #194, #195, #197 and #198, which arrived with the merge at `a15c24ba`.
+Each one was sorted by what a user of the package, of an example or integration, or a reader of the
+site sees, from the pull request's subject, its review file and `docs/releases/0.3.0.md`. Every
+number from #143 to #198 is in one of three groups:
 
 - **User-visible, with an entry:** memory budgets (#150) and the restore fix inside them (#159);
   calendar intervals and the `grid` entry (#161); deploy-skew detection (#180), with the superseded
   worker's deletions (#185) and the constructor-URL identity (#186) folded into its entries, since
   0.2.0 never had the feature; the load-stop and logout persistence fixes (#175); the joining tab
   with refused credentials (#160); the big-endian snapshot guard (#166); the integration seeding fix
-  (#173); the error messages that no longer print snapshot values (#174, #177); the Solid 2.0.3
-  upgrade of the integration and examples (#151); the site's diagrams (#170, #171, #172, #179) and
+  (#173); the error messages that no longer print snapshot values (#174, #177); the stable Solid 2.0
+  upgrade of the integration and examples (#151), with the 2.0.4 patch (#194) folded into its
+  entry, which names no patch version; the site's diagrams (#170, #171, #172, #179) and
   its guides for each feature, with the READMEs and site pages brought up to date after memory
   budgets (#156); the logout fence for the relayed `clearAll` (#191), persistence removals waiting
   for stop cleanup on open failures (#188), and fetcher identity by imported URL (#193), whose
@@ -55,13 +57,16 @@ integration, or a reader of the site sees, from the pull request's subject, its 
   dev-dependency and Dependabot updates (the examples' chart library among them), mutation and size
   budgets, design and review-update documents, and the `docs/INDEX.md` re-measure (#143, #145, #152
   to #155, #157, #158, #163, #165, #167, #169, #176, #178, #181 to #184, #190); the director row of
-  `AGENTS.md` (#187), the pre-commit type check (#189), and the `.claude/settings.json` allow-list
-  update (#192).
+  `AGENTS.md` (#187), the pre-commit type check (#189), the `.claude/settings.json` allow-list
+  update (#192), the GitHub Actions Dependabot update for the scorecard workflow (#195), the CI
+  phase parallelization and review locks (#197), and the `guard-bash` block on hand-written CI
+  stamps (#198).
 - **Not in `v0.2.0..HEAD`, so without an entry:** #144 and #146 to #149, merged before `v0.2.0`
-  and already part of 0.2.0; #162, #164 and #168, Dependabot pull requests closed without a merge.
+  and already part of 0.2.0; #162, #164 and #168, Dependabot pull requests closed without a merge;
+  #196, a Dependabot pull request still open (`gh pr view 196`: `OPEN`, not merged).
 
-That is 21 user-visible, 22 internal and 8 outside `v0.2.0..HEAD`: the 51 numbers from #143 to #193,
-and the 43 merges are the 21 plus the 22.
+That is 22 user-visible, 25 internal and 9 outside `v0.2.0..HEAD`: the 56 numbers from #143 to #198,
+and the 47 merges are the 22 plus the 25.
 
 A fix to a feature added since 0.2.0 changes that feature's entry rather than adding a `Fixed` one,
 as the new rule in `docs/releasing.md` says. The entries name no step, review round, decision
@@ -315,3 +320,55 @@ still releases, and a dead anchor on the line a `{2,2}` include shows is still r
 
 - **Security lane 4 (Claude Opus 5.5, `~/code/tscache-reports/reviews/step-165/security-4.md`):** P0 0, P1 0, P2 0, P3 0 (`Verdict: no findings`). Verified `writeAtomic` CSPRNG suffix + `wx` creation + same-dir rename + failure cleanup, linear heading/empty-item regexes, expanded-page include checking and `repoReader` boundary enforcement, `CHANGELOG.md` safety limits and Vue template hygiene, and unchanged `bun.lock`.
 - **Neon advisory re-check:** 0 P0, 0 P1, 0 P2 (`Verdict: merge`; 1 P3 nit on CRLF own-line attribution fallback noted). Ready for Codex round 3.
+
+## Round 3 (Codex, head 8b0fe227)
+
+Codex round 3 (`.reviews/step-165/round-3.md`): 0 P0, 3 P1, 4 P2, `Verdict: merge after fixes`. The
+finding check (Claude Fable 5.2, `~/code/tscache-reports/reviews/step-165/check-3.md`): 4 valid,
+2 partly, 0 invalid, 0 decision, 1 unverified (counted as valid). Before the fixes, `origin/main`
+(`741913b6`: #194, #195, #197, #198) was merged at `a15c24ba`, which confirms R3-7's premise:
+`git show origin/main:integrations/package.json` pins `solid-js` and `@solidjs/web` at `2.0.4`.
+Every finding is fixed, the optional ones included.
+
+| #    | Finding (Codex)                                                       | Check      | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---- | --------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R3-1 | P1. Duplicate sections in heading forms the guard did not read (R2-2) | valid      | `scripts/changelog.ts:33`: `UNRELEASED` accepts a closing sequence, `\](?:[ \t]+#+)?[ \t]*$`, so a second `## [Unreleased] ##` is refused as a second unreleased section. `:55-57`, `:105-112`: outside fenced code, a line starting with `[Unreleased]` or `[X.Y.Z]` (not a link reference definition, `[0.2.0]: url`) above a line matching `^ {0,3}-+[ \t]*$` throws `CHANGELOG.md line N underlines "…" as a heading: write it as a "## " heading`. The TSDoc of `release()` lists the heading forms it reads, refuses and does not read; `docs/releasing.md` says the same |
+| R3-2 | P1. Empty nested list items passed the empty-release guard (R2-6)     | valid      | `scripts/changelog.ts:48-50`, `:165-166`: an entry is a non-heading line that still holds a letter or digit (`/[\p{L}\p{N}]/u`) once its leading list and block-quote markers, `^(?:\s*(?:[-*+>]\|\d+[.)])(?=\s\|$))*\s*`, are removed; `EMPTY_ITEM` is gone. The TSDoc says this is a line check that cannot see an HTML comment or an entity as empty. `docs/releasing.md` lists `-`, `- -` and `---` as not entries                                                                                                                                                          |
+| R3-3 | P1. A ranged include failed on malformed frontmatter it leaves out    | valid      | `site/scripts/check-doc-anchors.ts:588-593`: `included()` catches a throw from `find(name, text)` and keeps `anchors: []`; the expanded page still decides the result, and an anchor from that file is reported on its expanded-page line                                                                                                                                                                                                                                                                                                                                       |
+| R3-4 | P2. Worker naming conflated with supersession                         | partly     | `CHANGELOG.md:40-41`: "named after the tscache version and the fetcher module string its pages pass" ("its generation" dropped). `:84-85`: "Two such workers of one deploy each keep their own cache, both write to storage, and neither is superseded", as `sameGeneration` (`packages/tscache/src/rpc/generations.ts:164-173`) and its two-keys warning say. Same wording in `docs/releases/0.3.0.md:35-36`, which used "named by its generation … the fetcher module URL"                                                                                                    |
+| R3-5 | P2. The memory-budget entry promised a refetch for cache-only reads   | partly     | `CHANGELOG.md:16-18` and `docs/releases/0.3.0.md:16-17`: "so a later read reports an evicted range as missing and, unless it is cache-only, fetches it again, and never takes it for a confirmed gap"                                                                                                                                                                                                                                                                                                                                                                           |
+| R3-6 | P2. An anchor error could point at a line the page never includes     | valid      | `site/scripts/check-doc-anchors.ts:625-652`: `includedAt` attributes an anchor to an included file's line only when exactly one raw line of the page and its included files reads the same and that line, its file read on its own, holds an anchor with the same file and symbol; otherwise the error names the expanded-page line. A page's own line between two includes is counted too                                                                                                                                                                                      |
+| R3-7 | P2. The Solid version would be stale at merge                         | unverified | `CHANGELOG.md:109-110`: "the stable Solid 2.0 release", so a patch bump such as #194 (2.0.4) does not make it stale; [The backfill](#the-backfill) runs through #198                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+### Fail-first runs
+
+Each new test was written before its fix and run red, then green after it.
+
+| Command                                                  | Before the fix                                                                                                                                                                                                                                                                                                                                                                                            | After     |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `bunx vitest run scripts/changelog.test.ts`              | 4 failed, 34 passed. A second `## [Unreleased] ##` section with `- Left.` released (no throw); a file whose only unreleased heading is `## [Unreleased] ##` threw `no ## [Unreleased] section`; `[0.2.0] - 2026-11-17` underlined with `---` released `0.2.0` a second time (no throw); `### Fixed` above `- -` released (the loop's first new case; `* -`, `- 1.`, `> -` and `---` are in the same loop) | 38 passed |
+| `bunx vitest run site/scripts/check-doc-anchors.test.ts` | 3 failed, 93 passed. `FRAG.md{4,4}` with `---`, `a: [`, `---` on lines 1-3: the run threw the YAML parser's error; `A.md{1,1}` and `B.md{2,2}` with the dead anchor on `A.md:3` and fenced at `B.md:2`: `A.md:3: src/a.ts#gone: src/a.ts declares no gone`; a page's own line between two `A.md{1,1}` includes, the same text as `A.md:3`: also `A.md:3`                                                  | 96 passed |
+
+The expected lines of the two attribution tests (11 and 7) were read from VitePress's expansion of
+the same files, which wraps each include in `<!-- @include-start -->` and `<!-- @include-end -->`
+lines. A guard test passed before and after, as it should: a setext-shaped pair inside fenced code,
+and a link reference definition `[0.2.0]: url` above `---`, are not refused.
+
+One-line mutants, each restored and re-run green (134 passed):
+
+- `scripts/changelog.ts:166`, `WORDY.test(line.replace(CONTAINER_MARKERS, ""))` changed to
+  `WORDY.test(line)`: "refuses an unreleased section whose only list items are empty" failed.
+- `site/scripts/check-doc-anchors.ts:651`, `count === 1` changed to `count >= 1`: both
+  "reports the expanded-page line …" tests failed.
+
+### Verification after the fixes
+
+| Command                                                                                              | Result                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bunx vitest run scripts/changelog.test.ts site/scripts/check-doc-anchors.test.ts`                   | 2 files, 134 passed (38 and 96)                                                                                                                        |
+| `bun run docs:check`                                                                                 | exit 0: `doc-anchors: 249 anchors in 44 pages resolve`, `mermaid: 12 diagrams in 107 pages parse`                                                      |
+| `bun scripts/test-clocks.ts`                                                                         | `test-clocks: 248 files clean`                                                                                                                         |
+| `tsc --noEmit -p .`, `tsc --noEmit -p site/scripts`, `bun run knip`                                  | exit 0; Knip no issues (the two configuration hints)                                                                                                   |
+| `grep -n '^## ' CHANGELOG.md`; the file from `## [0.2.0]` on, compared with `origin/main`'s by `cmp` | one `## [Unreleased]` (line 8), `## [0.2.0] - 2026-11-17` (176), `## [0.1.0] - 2026-11-13` (374); the 0.2.0 and 0.1.0 sections byte for byte identical |
+| A `release()` dry run on this branch's `CHANGELOG.md` for `0.3.0`                                    | succeeds: the setext check finds no underlined release heading in the file                                                                             |
+| `wc -c` of the indexed documents this round changed                                                  | `docs/INDEX.md` re-measured: `CHANGELOG.md` 61.3 KB, `docs/releasing.md` 21.2 KB, `docs/releases/` 29.7 KB                                             |
