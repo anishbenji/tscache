@@ -223,6 +223,8 @@ Checks on the fix commit, with the newest `~/.nvm` Node first on `PATH`:
 
 - `bunx vitest run scripts/check-push-email.test.ts`: 96 passed (84 before plus the 12 `it.each` cases).
 - `bun scripts/test-clocks.ts`: `test-clocks: 242 files clean`.
+- The fix commit `e3137c67` passed its own pre-commit hook (gitleaks, then the `fixed` group: `./node_modules/.bin/biome`, then the type check) and its commit-msg hook.
+- `~/code/tscache-reports/bin/heavy-run.sh "157 sec6 ci" bun run ci` on `e3137c67`, with the uncommitted `guard-bash.ts` comment in the working tree: exit 0. Vitest ran 196 files and 4056 tests, all passed. The event orders at bound 5 passed (2 files, 6 tests). Playwright passed 230 tests, and the bench smoke passed.
 
 ## Contract-test changes
 
