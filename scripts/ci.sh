@@ -37,7 +37,8 @@ fi
 rm -rf "$nomktemp"
 # Backstop for skipped git hooks: re-run gitleaks and commitlint over every
 # commit on the branch, however a hook was bypassed. Only those two run per
-# commit; the type check, Biome, Knip and the tests below run on HEAD only.
+# commit; the type check, Biome, Knip and the tests below run once, on the
+# checked-out tree.
 # `-m` includes merge diffs, so a secret added while resolving a merge is
 # scanned too. Skipped when HEAD is the base itself (a run on main): the
 # range holds no commits, and commitlint rejects an empty one.

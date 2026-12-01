@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -873,6 +874,50 @@ describe("lefthook.yml pre-push", () => {
   });
 });
 
+// Every hook command that goes through bunx refuses to install a missing
+// package (`--no-install`): a hook in a checkout without node_modules must stop,
+// not fetch an unlocked latest. Biome and commitlint name their package too
+// (`-p`): their bin names belong to unrelated npm packages, which bunx would
+// otherwise run from its cache (step 157, security lane run 1, S1.1 and S1.2;
+// Codex round 1, R1-1).
+describe("lefthook.yml bunx commands", () => {
+  type Job = { run?: string; group?: { jobs: Job[] } };
+
+  function runs(jobs: Job[]): string[] {
+    return jobs.flatMap((job) => [
+      ...(job.run === undefined ? [] : [job.run]),
+      ...(job.group === undefined ? [] : runs(job.group.jobs)),
+    ]);
+  }
+
+  it("runs all five with --no-install, and Biome and commitlint by package", () => {
+    const dump = lefthookDump();
+    const commands = Object.values(dump)
+      .filter(
+        (hook): hook is { jobs: Job[] } =>
+          typeof hook === "object" && hook !== null && "jobs" in hook,
+      )
+      .flatMap((hook) => runs(hook.jobs))
+      .filter((run) => run.startsWith("bunx"));
+    expect(commands).toHaveLength(5);
+    for (const command of commands) {
+      expect(command.startsWith("bunx --no-install "), command).toBe(true);
+      if (/ biome /.test(command)) {
+        expect(command, command).toContain("-p @biomejs/biome biome ");
+      }
+      if (/ commitlint /.test(command)) {
+        expect(command, command).toContain("-p @commitlint/cli commitlint ");
+      }
+    }
+    expect(
+      commands.filter((c) => c.includes(" -p @biomejs/biome biome ")),
+    ).toHaveLength(2);
+    expect(
+      commands.filter((c) => c.includes(" -p @commitlint/cli commitlint ")),
+    ).toHaveLength(1);
+  });
+});
+
 describe("lefthook.yml pre-commit", () => {
   // Lefthook 2.2.2 skips a pre-commit run job only when nothing is staged,
   // deleted files included (StagedFilesWithDeleted), unless the job has a
@@ -950,11 +995,16 @@ describe("lefthook.yml pre-commit", () => {
     );
   }
 
-  function runPreCommit(args: string[], path: string[] = []) {
+  function runPreCommit(
+    args: string[],
+    path: string[] = [],
+    extra: NodeJS.ProcessEnv = {},
+  ) {
     return spawnSync(LEFTHOOK, ["run", "pre-commit", ...args], {
       cwd: dir,
       env: {
         ...env,
+        ...extra,
         LEFTHOOK_CONFIG: join(dir, "lefthook.yml"),
         PATH: [...path, env.PATH ?? ""].join(delimiter),
       },
@@ -1159,6 +1209,28 @@ describe("lefthook.yml pre-commit", () => {
     expect(readFileSync(join(dir, "a.ts"), "utf8")).toBe(
       `${fixed}export const more = 2;\n`,
     );
+  });
+
+  // Biome missing: the throwaway repository has no Biome package and Bun's
+  // install cache is empty, so the hook's `bunx --no-install -p @biomejs/biome`
+  // finds nothing to run. It must stop there, before the type check, and
+  // install nothing, rather than fetch an unlocked Biome (Codex round 1, R1-1).
+  // No network: --no-install never contacts the registry.
+  it("refuses the commit without installing anything when Biome is missing", () => {
+    hookRepo(0);
+    rmSync(repoBiome());
+    const cache = join(dir, "bun-cache");
+    mkdirSync(cache);
+    stage("a.ts", "export const x = 1;\n");
+    const result = runPreCommit(["--job", "fixed"], [], {
+      BUN_INSTALL_CACHE_DIR: cache,
+    });
+    const output = result.stdout + result.stderr;
+    expect(output).toContain("Stopping because --no-install was passed");
+    expect(ranLog(), output).toBe("");
+    expect(result.status).not.toBe(0);
+    expect(readdirSync(join(dir, "node_modules", "@biomejs"))).toEqual([]);
+    expect(readdirSync(cache)).toEqual([]);
   });
 
   // Path (h): nothing is staged (`git commit --allow-empty`). The commit's
