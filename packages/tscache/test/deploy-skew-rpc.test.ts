@@ -725,6 +725,44 @@ describe("16: clearAll across workers (N135)", () => {
     ]);
   });
 
+  it("E2: the relayed clearAll ends the receiving worker's auth episode before its disk clear settles (step 142, R4-1)", async () => {
+    const bus = fakeChannels();
+    // The receiver's own store, so its gate holds only the receiver's disk clear.
+    const receiverStore = new MemoryStore();
+    const sender = shared(bus, {}, new MemoryStore());
+    const receiver = shared(bus, {}, receiverStore);
+    const a = await connect(sender.server);
+    const b = await connect(receiver.server, refusingModule, "session-a");
+    await b.client.request("cache", plain);
+    const range = { start: 0, end: 0 };
+    expect(
+      await b.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    expect(b.events.map(({ event }) => event)).toContain("authInvalid");
+
+    const gate = receiverStore.gate("clearAll");
+    await a.client.request("clearAll", {});
+    await gate.entered;
+    // The receiver's disk clear is held open.
+    await barrier(b.client);
+    expect(b.events.map(({ event }) => event)).toContain("cacheCleared");
+
+    const c = await connect(receiver.server);
+    await barrier(c.client);
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([]);
+
+    gate.release();
+    // The receiver relays once its disk clear settled: two posts of the
+    // sender's, one of the receiver's.
+    await vi.waitFor(
+      () =>
+        expect(bus.posts.filter(({ t }) => t === "clearAll")).toHaveLength(3),
+      { timeout: 4000, interval: 1 },
+    );
+    await barrier(c.client);
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([]);
+  });
+
   it("a worker hearing another's clearAll clears memory and disk for each message, and relays once", async () => {
     const bus = fakeChannels();
     const store = new MemoryStore();
