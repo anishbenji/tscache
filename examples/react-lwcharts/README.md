@@ -82,9 +82,11 @@ empty, the three days are fetched once more. The log shows each step
 ## What else is in here
 
 - `src/client.ts` keeps the client in React state and replaces it on
-  `workerLost`. The effects that build on it (the refresh snippet, the cache
-  and its polling) depend on that state, so each is torn down and rebuilt
-  for the new client, and the client is disposed on unmount.
+  `workerLost`. The effects that build on it (the cache and its polling)
+  depend on that state, so each is torn down and rebuilt for the new client,
+  and the client is disposed on unmount. The refresh snippet is the
+  exception: `keepClient`'s `attach` installs it on each client before React
+  state receives it, so it hears the `authInvalid` replayed at startup.
 - `src/keep-client.ts` connects each client outside React and installs the
   refresh snippet on it before React state receives it, so the snippet hears
   the `authInvalid` a tab is sent when it connects while credentials are
