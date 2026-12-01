@@ -19,7 +19,7 @@
 // options between -c and its body). Closing them means reimplementing bash.
 // The backstop is `bun run ci`: it re-runs gitleaks and commitlint over
 // every commit on the branch, and the type check, Biome, Knip and the tests
-// once, on the checked-out tree, so a bypassed secret scan or commit-message
+// on the checked-out tree, not per commit, so a bypassed secret scan or commit-message
 // check is caught per commit, and a commit that skipped the other checks is
 // caught only if that tree still fails them or review notices. It does not
 // repeat the pre-push push-email check (scripts/check-push-email.ts), which
