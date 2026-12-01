@@ -840,20 +840,126 @@ describe("isAllowed", () => {
 });
 
 /**
+ * The Lefthook config at `<cwd>/lefthook.yml` as Lefthook reads it, dumped
+ * as JSON in `cwd`. LEFTHOOK_CONFIG names that file, so a developer's
+ * lefthook-local.yml elsewhere is never merged in.
+ */
+function dumpConfig(cwd: string) {
+  const lefthook = join(ROOT, "node_modules", ".bin", "lefthook");
+  return JSON.parse(
+    execFileSync(lefthook, ["dump", "--format", "json"], {
+      cwd,
+      env: { ...env, LEFTHOOK_CONFIG: join(cwd, "lefthook.yml") },
+      encoding: "utf8",
+    }),
+  );
+}
+
+/**
  * The tracked `lefthook.yml` as Lefthook reads it, dumped in the throwaway
  * repository: a developer's lefthook-local.yml in the checkout would
  * otherwise be merged in.
  */
 function lefthookDump() {
   copyFileSync(join(ROOT, "lefthook.yml"), join(dir, "lefthook.yml"));
-  const lefthook = join(ROOT, "node_modules", ".bin", "lefthook");
-  return JSON.parse(
-    execFileSync(lefthook, ["dump", "--format", "json"], {
-      cwd: dir,
-      env: { ...env, LEFTHOOK_CONFIG: join(dir, "lefthook.yml") },
-      encoding: "utf8",
-    }),
+  return dumpConfig(dir);
+}
+
+/**
+ * A package runner: Bun's, npm's, pnpm's or Yarn's way to run a package's
+ * binary, which can resolve it from PATH, a cache or a registry (step 157,
+ * R2-1 to R2-3, S4.1, S7.1). Case-insensitive, any whitespace.
+ */
+const RUNNER =
+  /\b(bunx|bun\s*x|npx|pnpx|pnpm\s+dlx|yarn\s+dlx|npm\s+(?:exec|x))\b/i;
+
+/**
+ * A Lefthook job, legacy command or script, or hook, as `lefthook dump`
+ * prints it: only the fields that hold something the shell runs.
+ */
+type Job = {
+  run?: unknown;
+  files?: unknown;
+  script?: unknown;
+  runner?: unknown;
+  skip?: unknown;
+  only?: unknown;
+  group?: { jobs?: Job[] };
+};
+type Hook = Job & {
+  jobs?: Job[];
+  commands?: Record<string, Job>;
+  scripts?: Record<string, Job>;
+};
+
+/**
+ * The `run` commands of a `skip` or `only` condition: each `{ run }` entry of
+ * a list (a lone `{ run }` too, which `lefthook validate` refuses but `dump`
+ * prints). `true`, `merge`, `rebase` and `{ ref }` entries run nothing.
+ */
+function conditionRuns(condition: unknown): string[] {
+  return (Array.isArray(condition) ? condition : [condition]).flatMap(
+    (entry: unknown) =>
+      typeof entry === "object" &&
+      entry !== null &&
+      typeof (entry as { run?: unknown }).run === "string"
+        ? [(entry as { run: string }).run]
+        : [],
   );
+}
+
+/**
+ * What one job, command, script or hook runs itself, its group aside: `run`,
+ * a string `files` command, the `runner` with the script it starts (a script
+ * job without a runner runs the script itself), and the `run` of each `skip`
+ * and `only` condition. `name` is the script's name for a legacy `scripts:`
+ * entry, whose key is the script.
+ */
+function ownRuns(job: Job, name?: string): string[] {
+  const script = typeof job.script === "string" ? job.script : name;
+  const launch = [job.runner, script].filter(
+    (part): part is string => typeof part === "string",
+  );
+  return [
+    ...(typeof job.run === "string" ? [job.run] : []),
+    ...(typeof job.files === "string" ? [job.files] : []),
+    ...(launch.length === 0 ? [] : [launch.join(" ")]),
+    ...conditionRuns(job.skip),
+    ...conditionRuns(job.only),
+  ];
+}
+
+/** Every executable string of `jobs`, in order, nested groups included. */
+function runs(jobs: Job[]): string[] {
+  return jobs.flatMap((job) => [
+    ...ownRuns(job),
+    ...runs(job.group?.jobs ?? []),
+  ]);
+}
+
+/**
+ * Every executable string of every hook in a `lefthook dump` result, as
+ * [hook, command] pairs: the hook's own `files`, `skip` and `only`, its
+ * jobs, and legacy `commands:` and `scripts:` entries.
+ */
+function hookCommands(dump: Record<string, unknown>): [string, string][] {
+  return Object.entries(dump)
+    .filter(
+      (entry): entry is [string, Hook] =>
+        typeof entry[1] === "object" &&
+        entry[1] !== null &&
+        !Array.isArray(entry[1]),
+    )
+    .flatMap(([hook, config]) =>
+      [
+        ...ownRuns(config),
+        ...runs(config.jobs ?? []),
+        ...runs(Object.values(config.commands ?? {})),
+        ...Object.entries(config.scripts ?? {}).flatMap(([name, script]) =>
+          ownRuns(script, name),
+        ),
+      ].map((command): [string, string] => [hook, command]),
+    );
 }
 
 describe("lefthook.yml pre-push", () => {
@@ -937,57 +1043,19 @@ describe("lefthook.yml pre-push", () => {
 // A direct path does none of that: in a checkout without node_modules the
 // command is missing and the hook stops (step 157, Codex round 2, R2-1 to
 // R2-3; this replaces the `bunx --no-install` forms of security lane run 1,
-// S1.1 and S1.2). Every command in every hook is checked, nested groups
-// included. A package runner anywhere in one fails, and so does a tool
-// named anywhere in one unless the command starts with its local path, so
-// `FOO=1 biome`, `env vitest` and `npx knip` all fail (security lane run 6,
-// S6.1). `scripts/ci.sh` runs Biome the same way.
+// S1.1 and S1.2). The collector reads every string Lefthook executes, at
+// every depth: `run`, `files`, a script job's runner and script, and the
+// `run` of each `skip` and `only` condition, legacy `commands:` and
+// `scripts:` included. The collected list must equal the approved list
+// exactly, so any added, changed or extended command fails, whatever its
+// shell syntax (`&& "biome" ci .`, `sh -c "biome …"`, `npm x -y biome@latest`;
+// Codex round 3, R3-2 and R3-3, security lane run 7, S7.1); a name-matching
+// deny-list could not follow the shell's quoting. A package runner anywhere in
+// a command fails too, with a message naming it. `scripts/ci.sh` runs Biome
+// the same way.
 describe("lefthook.yml tool commands", () => {
-  type Job = { run?: string; group?: { jobs: Job[] } };
-
-  const RUNNER = /\b(bunx|bun\s*x|npx|pnpm\s+dlx|yarn\s+dlx|npm\s+exec)\b/i;
-  const TOOL = /(^|[\s/])(biome|commitlint|knip|vitest)(?=\s|$)/g;
-
-  function runs(jobs: Job[]): string[] {
-    return jobs.flatMap((job) => [
-      ...(job.run === undefined ? [] : [job.run]),
-      ...(job.group === undefined ? [] : runs(job.group.jobs)),
-    ]);
-  }
-
-  /** Every `run` command of every hook, as [hook, command] pairs. */
-  function hookCommands(): [string, string][] {
-    return Object.entries(lefthookDump())
-      .filter(
-        (entry): entry is [string, { jobs: Job[] }] =>
-          typeof entry[1] === "object" &&
-          entry[1] !== null &&
-          "jobs" in entry[1],
-      )
-      .flatMap(([hook, { jobs }]) =>
-        runs(jobs).map((run): [string, string] => [hook, run]),
-      );
-  }
-
-  /**
-   * One [hook, tool, local] entry per tool named in a command, where
-   * `local` says this mention is the command's head,
-   * `./node_modules/.bin/<tool>`, so a second mention later is not local.
-   */
-  function toolCalls(
-    commands: [string, string][],
-  ): [string, string, boolean][] {
-    return commands.flatMap(([hook, run]) =>
-      [...run.matchAll(TOOL)].map((match): [string, string, boolean] => {
-        const start = (match.index ?? 0) + (match[1] ?? "").length;
-        const tool = match[2] ?? "";
-        return [hook, tool, run.slice(0, start) === "./node_modules/.bin/"];
-      }),
-    );
-  }
-
-  it("runs no command through bunx, bun x, npx, pnpm dlx, yarn dlx or npm exec", () => {
-    const commands = hookCommands().map(([, run]) => run);
+  it("runs no command through a package runner", () => {
+    const commands = hookCommands(lefthookDump()).map(([, run]) => run);
     expect(commands.length).toBeGreaterThan(5);
     expect(commands.filter((run) => RUNNER.test(run))).toEqual([]);
   });
@@ -996,32 +1064,149 @@ describe("lefthook.yml tool commands", () => {
     "bunx biome check .",
     "FOO=1 bun  x knip",
     "npx biome check .",
+    "pnpx knip",
     "pnpm dlx knip",
     "yarn  dlx vitest run",
     "NPM EXEC commitlint --edit {1}",
+    "npm x -y biome@latest check .",
   ])("treats %j as a package runner", (run) => {
     expect(RUNNER.test(run)).toBe(true);
   });
 
-  it("runs Biome, commitlint, Knip and Vitest from ./node_modules/.bin", () => {
-    expect(toolCalls(hookCommands())).toEqual([
-      ["commit-msg", "commitlint", true],
-      ["pre-commit", "biome", true],
-      ["pre-push", "biome", true],
-      ["pre-push", "knip", true],
-      ["pre-push", "vitest", true],
+  it.each([
+    "./node_modules/.bin/biome check .",
+    "bun run typecheck",
+    "bash scripts/check-ci-stamp.sh",
+    "bun ../check-push-email.ts",
+  ])("does not treat %j as a package runner", (run) => {
+    expect(RUNNER.test(run)).toBe(false);
+  });
+
+  it("runs exactly the approved commands, conditions and script jobs included", () => {
+    expect(hookCommands(lefthookDump())).toEqual([
+      ["commit-msg", "./node_modules/.bin/commitlint --edit {1}"],
+      ["pre-commit", "gitleaks git --staged --pre-commit --redact"],
+      [
+        "pre-commit",
+        "./node_modules/.bin/biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}",
+      ],
+      ["pre-commit", "bun run typecheck"],
+      ["pre-push", "bun ../check-push-email.ts"],
+      ["pre-push", "bash scripts/check-ci-stamp.sh"],
+      ["pre-push", "bun run typecheck"],
+      ["pre-push", "bun run build >/dev/null"],
+      ["pre-push", "./node_modules/.bin/biome check ."],
+      ["pre-push", "./node_modules/.bin/knip"],
+      ["pre-push", "bun run check:integrations"],
+      ["pre-push", "bun run fallow"],
+      ["pre-push", "bun run fallow:health"],
+      ["pre-push", "./node_modules/.bin/vitest run --passWithNoTests"],
     ]);
   });
 
-  it.each([
-    ["FOO=1 biome check .", "biome"],
-    ["env vitest run", "vitest"],
-    ["npx biome check .", "biome"],
-    ["pnpm dlx knip", "knip"],
-    ["/usr/local/bin/commitlint --edit {1}", "commitlint"],
-    ["./node_modules/.bin/biome check . && biome ci .", "biome"],
-  ])("flags %j as not run from ./node_modules/.bin", (run, tool) => {
-    expect(toolCalls([["hook", run]])).toContainEqual(["hook", tool, false]);
+  it("collects a nested job's skip condition", () => {
+    const commands = runs([
+      {
+        group: {
+          jobs: [
+            {
+              run: "./node_modules/.bin/knip",
+              skip: [{ run: "bunx knip --version" }],
+            },
+          ],
+        },
+      },
+    ]);
+    expect(commands).toEqual([
+      "./node_modules/.bin/knip",
+      "bunx knip --version",
+    ]);
+    expect(commands.filter((run) => RUNNER.test(run))).toEqual([
+      "bunx knip --version",
+    ]);
+  });
+
+  it("collects a nested job's only condition, and skips conditions that run nothing", () => {
+    const commands = runs([
+      {
+        group: {
+          jobs: [
+            {
+              run: "./node_modules/.bin/vitest run",
+              skip: true,
+              only: ["merge", { ref: "main" }, { run: "npx vitest --version" }],
+            },
+          ],
+        },
+      },
+    ]);
+    expect(commands).toEqual([
+      "./node_modules/.bin/vitest run",
+      "npx vitest --version",
+    ]);
+  });
+
+  // A config Lefthook 2.2.2 dumps with every executable field this collector
+  // reads, so the field names and shapes are Lefthook's, not assumed.
+  it("collects every executable field of a real dump, at hook, job and group depth", () => {
+    writeFileSync(
+      join(dir, "lefthook.yml"),
+      [
+        "pre-commit:",
+        "  files: hook-files",
+        "  skip:",
+        "    - merge",
+        "    - run: hook-skip",
+        "  only:",
+        "    - run: hook-only",
+        "  jobs:",
+        "    - name: job",
+        "      run: job-run",
+        "      files: job-files",
+        "      only:",
+        "        - ref: main",
+        "        - run: job-only",
+        "    - name: script",
+        "      script: job-script.sh",
+        "      runner: job-runner",
+        "    - group:",
+        "        jobs:",
+        "          - run: nested-run",
+        "            skip:",
+        "              - run: nested-skip",
+        "  commands:",
+        "    legacy:",
+        "      run: legacy-run",
+        "      files: legacy-files",
+        "      skip:",
+        "        - run: legacy-skip",
+        "  scripts:",
+        '    "legacy.sh":',
+        "      runner: legacy-runner",
+        "      only:",
+        "        - run: legacy-only",
+        "source_dir: scripts/",
+        "",
+      ].join("\n"),
+    );
+    expect(hookCommands(dumpConfig(dir))).toEqual(
+      [
+        "hook-files",
+        "hook-skip",
+        "hook-only",
+        "job-run",
+        "job-files",
+        "job-only",
+        "job-runner job-script.sh",
+        "nested-run",
+        "nested-skip",
+        "legacy-run",
+        "legacy-files",
+        "legacy-skip",
+        "legacy-runner legacy.sh",
+        "legacy-only",
+      ].map((run) => ["pre-commit", run]),
+    );
   });
 
   it("runs Biome in scripts/ci.sh from ./node_modules/.bin", () => {
@@ -1114,7 +1299,20 @@ describe("lefthook.yml pre-commit", () => {
     );
   }
 
+  /**
+   * Runs Lefthook's pre-commit hook on the throwaway repository's
+   * lefthook.yml, after checking every command in it, so a package runner
+   * there stops the test before anything runs (R3-1).
+   */
   function runPreCommit(args: string[], path: string[] = []) {
+    const runners = hookCommands(dumpConfig(dir)).filter(([, run]) =>
+      RUNNER.test(run),
+    );
+    if (runners.length > 0) {
+      throw new Error(
+        `the copied lefthook.yml runs a package runner, so Lefthook is not started: ${JSON.stringify(runners)}`,
+      );
+    }
     return spawnSync(LEFTHOOK, ["run", "pre-commit", ...args], {
       cwd: dir,
       env: {
@@ -1169,6 +1367,27 @@ describe("lefthook.yml pre-commit", () => {
 
   /** The arguments the wrapped Biome was run with, one per element; [] when it never ran. */
   const biomeArgs = () => log("biome.log").split("\n").filter(Boolean);
+
+  // A hook that regressed to a package runner must fail these tests before
+  // Lefthook runs it: run, a package runner can fetch and execute a package
+  // from the caller's registry before any assertion sees it (Codex round 3,
+  // R3-1, S5.1). A stub `bunx` first on PATH records whether it ran.
+  it("refuses to run a copied hook that uses a package runner, and runs nothing", () => {
+    hookRepo(0);
+    writeFileSync(
+      join(dir, "lefthook.yml"),
+      "pre-commit:\n  jobs:\n    - name: probe\n      run: bunx --version\n",
+    );
+    const stubs = stubBin();
+    writeFileSync(
+      join(stubs, "bunx"),
+      `#!/bin/sh\necho ran >> '${join(dir, "bunx.log")}'\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    stage("a.txt", "a\n");
+    expect(() => runPreCommit([], [stubs])).toThrow(/package runner/);
+    expect(existsSync(join(dir, "bunx.log"))).toBe(false);
+  });
 
   // Path (a): nothing Biome can check is staged, so Biome is skipped and the
   // group goes on. The deleted file is a JSON module, which an import can name
