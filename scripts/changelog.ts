@@ -13,21 +13,38 @@
 //   bun run changelog --tag vX.Y.Z
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+  existsSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const FILE = `${ROOT}CHANGELOG.md`;
 
-const UNRELEASED = /^## \[unreleased\]\s*$/i;
+/** A level-2 ATX heading line, which starts a section. */
+const SECTION = /^ {0,3}##(?:[ \t]|$)/;
+const UNRELEASED = /^ {0,3}##[ \t]+\[unreleased\][ \t]*$/i;
+/** The exact heading git-cliff prints for a release (cliff.toml). */
 const RELEASE = /^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$/;
+/**
+ * A release's heading in the file, however it is spaced: Markdown renders `## [0.2.0] - date  `
+ * and `##  [0.2.0]` as the same heading as the one git-cliff prints.
+ */
+const RELEASED = /^ {0,3}##[ \t]+\[(\d+\.\d+\.\d+)\](?:[ \t]|$)/;
 // CommonMark fences: a backtick fence's info string holds no backtick (so ```code``` is a code
 // span, not a fence), and a closing fence carries nothing but spaces after its marker.
 const OPEN_FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/;
 const CLOSE_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 /** An ATX heading line, such as a `### Fixed` group heading; `#123` is text, not a heading. */
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+/** A list item's marker with no text after it, such as a bare `-` or `1.`. */
+const EMPTY_ITEM = /^\s*(?:[-*+]|\d+[.)])\s*$/;
 /** `vX.Y.Z`, each number 0 or digits with no leading zero, as semantic versioning requires. */
 const TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/;
 
@@ -70,7 +87,7 @@ function sectionStarts(lines: readonly string[]): number[] {
     const open = OPEN_FENCE.exec(line);
     if (open !== null) {
       fence = open[1] ?? open[2];
-    } else if (line.startsWith("## ")) {
+    } else if (SECTION.test(line)) {
       starts.push(i);
     }
   });
@@ -80,8 +97,9 @@ function sectionStarts(lines: readonly string[]): number[] {
 /**
  * Moves the entries under `## [Unreleased]` below `heading`, the release's `## [X.Y.Z] - date`
  * line, and puts an empty `## [Unreleased]` above it. Throws, changing nothing, unless the file's
- * first section is its only `## [Unreleased]` and holds an entry (a line that is neither blank
- * nor a heading), and `heading` names `version`, which the file does not name yet. The heading is
+ * first section is its only `## [Unreleased]` and holds an entry (a line that is neither blank,
+ * nor a heading, nor a list marker with no text), and `heading` names `version`, which no heading
+ * of the file names yet, however that heading is spaced. The heading is
  * spliced in after the `## [Unreleased]` line, with that line's ending: every other byte of the
  * file, line endings and whitespace included, is returned as it was.
  */
@@ -110,11 +128,13 @@ export function release(
       "CHANGELOG.md must have one ## [Unreleased] section, above every release",
     );
   }
-  if (starts.some((i) => RELEASE.exec(lines[i] ?? "")?.[1] === version)) {
+  if (starts.some((i) => RELEASED.exec(lines[i] ?? "")?.[1] === version)) {
     throw new Error(`CHANGELOG.md already has a section for ${version}`);
   }
   const body = lines.slice(at + 1, starts[1] ?? lines.length);
-  if (!body.some((line) => line.trim() !== "" && !ATX_HEADING.test(line))) {
+  const entry = (line: string) =>
+    line.trim() !== "" && !ATX_HEADING.test(line) && !EMPTY_ITEM.test(line);
+  if (!body.some(entry)) {
     throw new Error(
       "CHANGELOG.md has nothing under ## [Unreleased] to release",
     );
@@ -178,10 +198,31 @@ function cliff(tag: string): CliffResult {
   };
 }
 
+/**
+ * Replaces `file`'s text with `text` by writing a temporary file beside it and renaming that over
+ * it, so a failed write (a full disk, say) leaves `file` as it was. The temporary file is removed
+ * when the write fails. `write` writes a file; tests replace it.
+ */
+export function writeAtomic(
+  file: string,
+  text: string,
+  write: (path: string, text: string) => void = (path, t) =>
+    writeFileSync(path, t, { flag: "wx" }),
+): void {
+  const temporary = `${file}.tmp.${process.pid}.${randomBytes(6).toString("hex")}`;
+  try {
+    write(temporary, text);
+    renameSync(temporary, file);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
+}
+
 const files: ReleaseIo = {
   cliff,
   read: () => readFileSync(FILE, "utf8"),
-  write: (text) => writeFileSync(FILE, text),
+  write: (text) => writeAtomic(FILE, text),
 };
 
 /** Releases the `## [Unreleased]` entries under the version `args` names; returns the exit code. */

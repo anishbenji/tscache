@@ -124,10 +124,12 @@ that each protection on the path from `main` to npm is still in place.
      heading, with the date of the run in UTC, and leaves an empty `## [Unreleased]` above it; every
      other byte of the file stays as it is. It refuses, changing nothing, when the tag is not a plain
      `vX.Y.Z` (a number with a leading zero, such as `v0.03.0`, included), when `## [Unreleased]` is
-     missing, holds no entry (only blank lines or group headings such as `### Fixed`) or is not the
-     first section, or when the file already has an `X.Y.Z` section. Do not run git-cliff on
-     `CHANGELOG.md` directly: `--prepend` puts the new heading above `## [Unreleased]`, away from the
-     entries, and `-o` rewrites the whole file;
+     missing, holds no entry (only blank lines, group headings such as `### Fixed`, or list markers
+     with no text, such as a bare `-`) or is not the first section, or when the file already has an
+     `X.Y.Z` section, however its heading is spaced. It writes the result to a temporary file beside
+     `CHANGELOG.md` and renames it over the file, so a failed write leaves the file as it was. Do not
+     run git-cliff on `CHANGELOG.md` directly: `--prepend` puts the new heading above
+     `## [Unreleased]`, away from the entries, and `-o` rewrites the whole file;
    - write the release notes in `docs/releases/X.Y.Z.md`; this file becomes the GitHub release text.
 2. Open a pull request, let CI pass and merge it.
 3. Run a dry run on `main` (see [Dry run](#dry-run)) and check that it passes with no warning: with the

@@ -1,6 +1,7 @@
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -14,6 +15,7 @@ import {
   release,
   run,
   versionOf,
+  writeAtomic,
 } from "./changelog";
 
 const HEADER = `# Changelog
@@ -99,6 +101,21 @@ describe("release", () => {
 
   it("writes the heading as [Unreleased] whatever its case was", () => {
     const before = `${HEADER}\n## [unreleased]\n\n- An entry.\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n- An entry.\n\n${OLDER}`,
+    );
+  });
+
+  it("reads an indented or extra-spaced level-2 heading as a section, as Markdown does", () => {
+    const indented = OLDER.replace("## [0.2.0]", "   ## [0.2.0]");
+    expect(() =>
+      release(
+        `${HEADER}\n${UNRELEASED}\n${indented}`,
+        "## [0.2.0] - 2026-12-05",
+        "0.2.0",
+      ),
+    ).toThrow("already has a section for 0.2.0");
+    const before = `${HEADER}\n ##  [Unreleased]\t\n\n- An entry.\n\n${OLDER}`;
     expect(release(before, HEADING, "0.3.0")).toBe(
       `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n- An entry.\n\n${OLDER}`,
     );
@@ -212,6 +229,25 @@ describe("release", () => {
     ).toThrow("nothing under ## [Unreleased] to release");
   });
 
+  it("refuses an unreleased section whose only list items are empty", () => {
+    for (const marker of ["-", "*", "+", "1.", "2)", "  -  "]) {
+      expect(() =>
+        release(
+          `${HEADER}\n## [Unreleased]\n\n### Fixed\n\n${marker}\n\n${OLDER}`,
+          HEADING,
+          "0.3.0",
+        ),
+      ).toThrow("nothing under ## [Unreleased] to release");
+    }
+  });
+
+  it("takes a list item with text for an entry", () => {
+    const before = `${HEADER}\n## [Unreleased]\n\n-\n- A fix.\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n-\n- A fix.\n\n${OLDER}`,
+    );
+  });
+
   it("takes a line starting with # but no heading for an entry", () => {
     const before = `${HEADER}\n## [Unreleased]\n\n#123 is fixed.\n\n${OLDER}`;
     expect(release(before, HEADING, "0.3.0")).toBe(
@@ -227,6 +263,22 @@ describe("release", () => {
         "0.2.0",
       ),
     ).toThrow("already has a section for 0.2.0");
+  });
+
+  it("refuses a version the file already has under a heading with extra spaces", () => {
+    for (const older of [
+      OLDER.replace("## [0.2.0] - 2026-11-17", "## [0.2.0] - 2026-11-17  "),
+      OLDER.replace("## [0.2.0] - 2026-11-17", "##  [0.2.0]  -  2026-11-17"),
+      OLDER.replace("## [0.2.0] - 2026-11-17", "## [0.2.0]"),
+    ]) {
+      expect(() =>
+        release(
+          `${HEADER}\n${UNRELEASED}\n${older}`,
+          "## [0.2.0] - 2026-12-05",
+          "0.2.0",
+        ),
+      ).toThrow("already has a section for 0.2.0");
+    }
   });
 
   it("refuses a heading for another version or of another shape", () => {
@@ -259,6 +311,46 @@ describe("cliffCommand", () => {
     expect(() => cliffCommand("/nonexistent-tscache-root/")).toThrow(
       /^git-cliff is not installed in this workspace \(no \/nonexistent-tscache-root\/.*cli\.js\): run bun install --frozen-lockfile$/,
     );
+  });
+});
+
+describe("writeAtomic", () => {
+  /** Runs `body` with a new temporary folder, removed afterwards. */
+  const inFolder = (body: (dir: string) => void) => {
+    const dir = mkdtempSync(join(tmpdir(), "changelog-"));
+    try {
+      body(dir);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  };
+
+  it("replaces the file's text and leaves no other file", () => {
+    inFolder((dir) => {
+      const file = join(dir, "CHANGELOG.md");
+      writeFileSync(file, "old\n");
+      writeAtomic(file, "new\n");
+      expect(readFileSync(file, "utf8")).toBe("new\n");
+      expect(readdirSync(dir)).toEqual(["CHANGELOG.md"]);
+    });
+  });
+
+  it("leaves the file untouched and removes its temporary file when the write fails", () => {
+    inFolder((dir) => {
+      const file = join(dir, "CHANGELOG.md");
+      writeFileSync(file, "old\n");
+      const failing = (path: string, text: string) => {
+        writeFileSync(path, text.slice(0, 2));
+        throw Object.assign(new Error("no space left on device"), {
+          code: "ENOSPC",
+        });
+      };
+      expect(() => writeAtomic(file, "new text\n", failing)).toThrow(
+        "no space left on device",
+      );
+      expect(readFileSync(file, "utf8")).toBe("old\n");
+      expect(readdirSync(dir)).toEqual(["CHANGELOG.md"]);
+    });
   });
 });
 
