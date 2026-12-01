@@ -17,9 +17,9 @@ may break the API, a patch release never does.
   again and never takes it for a confirmed gap. Pages a pending read is using
   and pages holding a provisional bar are never evicted, so the budget can be
   exceeded while they are held. With a persisted cache, an evicted page is
-  also deleted from storage at the next write, so storage holds no more than
-  memory did, as a successful flush deletes evicted pages' records. Without a
-  budget nothing changes.
+  also deleted from storage at the next write, so stored points stay within
+  what memory held once a flush succeeds; covered ranges with no point keep
+  their small records. Without a budget nothing changes.
 - **`memoryStats()`** on the client and the engine reports the budget in
   force, the bytes the cached points hold, how much of that is pinned, the
   pages evicted so far and one row per cache.
@@ -44,13 +44,15 @@ may break the API, a patch release never does.
   still share one worker. A worker URL that redirects counts as the URL the
   page passed.
 - **The `superseded` event and `client.superseded`.** When SharedWorkers of
-  two deploys run on one origin, the older one stops writing to storage, so
-  the database has one writer again, and its tabs hear `superseded`. They
-  keep working from memory and their fetcher, and a reload joins the newer
-  worker; the library never reloads a page itself. The older worker's
+  two deploys run on one origin, the lower-ranked one (the lower tscache
+  version, else the earlier start) stops writing to storage, so the database
+  has one writer again, and its tabs hear `superseded`. They keep working
+  from memory and their fetcher, and a reload into the newer build joins its
+  worker; the library never reloads a page itself. The superseded worker's
   persisted caches report `persistStopped` with the new reason
-  `'superseded'`, and its invalidations and clears still delete what they
-  remove from storage.
+  `'superseded'`, and its invalidations and clears still try to delete what
+  they remove from storage
+  ([Persistence, Failures](https://anishbenji.github.io/tscache/guides/persistence#failures)).
 - **`clearAll` reaches the other workers.** A logout's `clearAll` is relayed
   to every SharedWorker of 0.3.0 or later on the origin, and each clears its
   memory and storage, so an older deploy's worker no longer writes the data
@@ -116,8 +118,9 @@ may break the API, a patch release never does.
   [Sensitive data and logout](https://anishbenji.github.io/tscache/guides/persistence#sensitive-data-and-logout).
 - A tab that opens while the shared credentials are refused, carrying the
   same refused credentials, no longer marks them valid again: reads keep
-  returning `auth-pending` for what is not cached until `updateAuth` supplies
-  new ones, and the application reads those ranges again.
+  returning `auth-pending` for what is not cached until `updateAuth`, or a
+  tab that opens with other credentials, supplies new ones, and the
+  application reads those ranges again.
 - `encodeSnapshot` and `decodeSnapshot` throw `TscacheError` on a big-endian
   host, where they used to produce snapshots that decode to wrong numbers.
 - In the framework integrations, a server snapshot that fails to apply no
