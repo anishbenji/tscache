@@ -87,9 +87,12 @@ sequenceDiagram
    1000 ms) after the last change, but no later than `maxDelayMs` (default 5000 ms) after the first.
 3. **Removals are due at once.** A `remove` or `clear` change makes the flush due immediately. The
    server runs every op that names a cache through the persistence: when the op recorded a removal, its
-   answer, success or failure, waits until that removal is durable or the cache's persistence has
-   stopped. A superseded worker has stopped every cache already, and still tries to write each removal
-   as a deletion that the call waits for: see [Failures](/guides/persistence#failures).
+   answer, success or failure, comes once that removal is durable or, after the cache's persistence has
+   stopped, once the persister releases it
+   ([architecture §4.10.1](https://github.com/anishbenji/tscache/blob/main/docs/architecture.md#4101-public-surface-all-additive);
+   What can outlive a removal says what the answer guarantees after a stop). A superseded worker has
+   stopped every cache already, and still tries to write each removal as a deletion that the call waits
+   for: see [Failures](/guides/persistence#failures).
 4. **One writer.** The persister runs one job at a time, removal-carrying jobs first. A flush builds its
    plan from memory alone, without reading the disk: the dirty pages' records (or every record after a
    clear or a version change) and the cache record. The store writes the plan in one transaction, with
@@ -119,7 +122,8 @@ sequenceDiagram
 2. **Every tab hears it.** The persister calls its `onStopped`, which the SharedWorker's server turns
    into a `persistStopped` event for every ready port, with the cache id, the reason and the error. On
    the page, `client.on('persistStopped')` and the handle's `on` (filtered to its cache) receive it.
-3. **The records go.** A cleanup job deletes the cache's records. Its own failure is ignored.
+3. **A cleanup follows.** A cleanup job tries to delete the cache's records; its failure is ignored, and
+   records can then remain on disk.
 4. **Other failures retry first.** Any other rejected write puts its dirty state back and is retried
    after `debounceMs`, under the deadline it had (`timeoutMs` from when the flush was due). When the
    deadline passes, the cache stops with `'error'`, or `'unavailable'` when no attempt had failed yet.

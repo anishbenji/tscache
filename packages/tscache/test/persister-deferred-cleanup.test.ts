@@ -10,7 +10,14 @@ import {
   writes,
 } from "./persist-harness";
 import { deferred, type MemoryStore } from "./persist-memory-store";
-import { batch, config, fixture, tracked } from "./persist-test-helpers";
+import {
+  all,
+  allPages,
+  batch,
+  config,
+  fixture,
+  tracked,
+} from "./persist-test-helpers";
 
 // Implementer tests (user decision 113 A, §4.10.6 Failures): a clearAll is
 // the first removal of a cache stopped by its load. Its clear job deletes
@@ -299,7 +306,7 @@ describe("the deferred cleanup across the failure paths (step 132 class map)", (
     expect(h.store.records("later")).toEqual({ cache: undefined, pages: [] });
   });
 
-  it("is armed for a cache whose load a removal abandoned before the opening failed", async () => {
+  it("queues the cleanup at the stop when a removal abandoned the load: a later removal writes nothing", async () => {
     const h = harness();
     h.engine.cache(config());
     h.store.seed("persist", fixture({}, [0, 4]));
@@ -340,6 +347,277 @@ describe("the deferred cleanup across the failure paths (step 132 class map)", (
 
     expect(durable.done).toBe(true);
     expect(h.store.log.slice(before)).toEqual([]);
+  });
+});
+
+describe("a removal pending when its cache stops (user decisions 131 A and 156 A1)", () => {
+  const seeded = fixture({}, [0, 4]);
+  const failed = () => new DOMException("open failed", "UnknownError");
+  const stopped = { cacheId: "persist", reason: "unavailable" };
+  const empty = { cache: undefined, pages: [] };
+
+  function invalidate(
+    h: ReturnType<typeof harness>,
+    id = "persist",
+    range = { start: 0, end: 0 },
+  ) {
+    return tracked(
+      Promise.resolve(
+        durably(h.persister, id, () => h.engine.invalidate(id, range)),
+      ).then(() => undefined),
+    );
+  }
+
+  async function pending() {
+    const h = harness();
+    h.engine.cache(config());
+    h.store.seed("persist", seeded);
+    const opening = deferred<MemoryStore>();
+    h.openStore.mockReturnValueOnce(opening.promise);
+    const loading = h.persister.open("persist");
+    await tick();
+    const removal = invalidate(h);
+    return { h, opening, loading, removal };
+  }
+
+  it("waits for the cleanup queued when the opening fails, and deletes the records once", async () => {
+    const { h, opening, loading, removal } = await pending();
+    const cleanup = h.store.gate("write");
+    opening.reject(failed());
+    await finish(loading);
+    await tick();
+
+    expect(h.stopped).toEqual([
+      { ...stopped, error: { name: "UnknownError", message: "open failed" } },
+    ]);
+    expect(writes(h.store)).toHaveLength(1);
+    expect(removal.done).toBe(false);
+    expect(h.openStore.mock.calls).toHaveLength(2);
+    expect(h.openStore.mock.calls.at(-1)).toEqual([{ ifExists: true }]);
+
+    cleanup.release();
+    await finish(removal.promise);
+    expect(writes(h.store)).toMatchObject([
+      {
+        cacheId: "persist",
+        settled: true,
+        plan: {
+          strict: true,
+          deletePages: allPages,
+          putPages: [],
+          putCache: null,
+        },
+      },
+    ]);
+    expect(h.store.records("persist")).toEqual(empty);
+
+    const later = invalidate(h);
+    await tick();
+    expect(later.done).toBe(true);
+    expect(writes(h.store)).toHaveLength(1);
+  });
+
+  it("answers when the cleanup's own opening rejects and keeps the records", async () => {
+    const { h, opening, loading, removal } = await pending();
+    const retry = deferred<MemoryStore>();
+    h.openStore.mockReturnValueOnce(retry.promise);
+    opening.reject(failed());
+    await finish(loading);
+    await tick();
+
+    expect(removal.done).toBe(false);
+    expect(h.openStore).toHaveBeenCalledTimes(2);
+    retry.reject(new DOMException("cleanup open failed", "UnknownError"));
+    await finish(removal.promise);
+    expect(writes(h.store)).toEqual([]);
+    expect(h.store.records("persist")).toEqual(seeded);
+  });
+
+  it("R9-1: a rejected cleanup opening releases only that cache's removal", async () => {
+    const h = harness();
+    const shared = deferred<MemoryStore>();
+    const cleanupA = deferred<MemoryStore>();
+    const cleanupB = deferred<MemoryStore>();
+    h.openStore
+      .mockReturnValueOnce(shared.promise)
+      .mockReturnValueOnce(cleanupA.promise)
+      .mockReturnValueOnce(cleanupB.promise);
+    for (const id of ["A", "B"]) {
+      h.engine.cache(config({ id }));
+      h.store.seed(id, fixture({ id }, [0, 4]));
+    }
+    const opens = Promise.all([h.persister.open("A"), h.persister.open("B")]);
+    const removalA = invalidate(h, "A");
+    const removalB = invalidate(h, "B");
+
+    shared.reject(failed());
+    await opens;
+    await tick();
+    expect(h.openStore).toHaveBeenCalledTimes(2);
+    expect(removalA.done).toBe(false);
+    expect(removalB.done).toBe(false);
+
+    cleanupA.reject(failed());
+    await finish(removalA.promise);
+    expect.soft(h.openStore).toHaveBeenCalledTimes(3);
+    expect.soft(removalB.done).toBe(false);
+
+    cleanupB.resolve(h.store);
+    await finish(removalB.promise);
+    expect(writes(h.store).map((write) => write.cacheId)).toEqual(["B"]);
+    expect(h.store.records("B")).toEqual(empty);
+  });
+
+  it("answers at the cleanup's deadline when its own opening hangs and keeps the records", async () => {
+    const { h, opening, loading, removal } = await pending();
+    h.openStore.mockReturnValueOnce(deferred<MemoryStore>().promise);
+    opening.reject(failed());
+    await finish(loading);
+    await tick(4999);
+    expect(removal.done).toBe(false);
+    await tick(1);
+    expect(removal.done).toBe(true);
+    expect(h.store.records("persist")).toEqual(seeded);
+  });
+
+  it("R8-4: a supersede while the cleanup's own opening hangs answers at once, and no delete follows", async () => {
+    const { h, opening, loading, removal } = await pending();
+    const retry = deferred<MemoryStore>();
+    h.openStore.mockReturnValueOnce(retry.promise);
+    opening.reject(failed());
+    await finish(loading);
+    await tick();
+    expect(removal.done).toBe(false);
+
+    h.persister.supersede();
+    await tick();
+    expect(removal.done).toBe(true);
+
+    retry.resolve(h.store);
+    await tick(10_000);
+    expect(writes(h.store)).toEqual([]);
+    expect(h.store.records("persist")).toEqual(seeded);
+  });
+
+  it("waits for the cleanup of another cache removed during the failed opening's stop reports", async () => {
+    let removal: ReturnType<typeof tracked> | undefined;
+    const h = harness({
+      onStopped: ({ cacheId }) => {
+        if (cacheId === "A") removal = invalidate(h, "B", all);
+      },
+    });
+    const opening = deferred<MemoryStore>();
+    h.openStore.mockReturnValueOnce(opening.promise);
+    const a = fixture({ id: "A" }, [0, 4]);
+    h.store.seed("A", a);
+    h.store.seed("B", fixture({ id: "B" }, [0, 4]));
+    h.engine.cache(config({ id: "A" }));
+    h.engine.cache(config({ id: "B" }));
+    const opens = Promise.all([h.persister.open("A"), h.persister.open("B")]);
+    await tick();
+
+    const cleanup = h.store.gate("write");
+    opening.reject(failed());
+    await opens;
+    await tick();
+    expect(removal?.done).toBe(false);
+    expect(writes(h.store)).toMatchObject([{ cacheId: "B", settled: false }]);
+
+    cleanup.release();
+    await tick();
+    expect(removal?.done).toBe(true);
+    expect(h.store.records("B")).toEqual(empty);
+    expect(h.store.records("A")).toEqual(a);
+  });
+
+  async function stoppedWithQueuedCleanups() {
+    const h = harness();
+    const opening = deferred<MemoryStore>();
+    h.openStore.mockReturnValueOnce(opening.promise);
+    for (const id of ["A", "B"]) {
+      h.engine.cache(config({ id }));
+      h.store.seed(id, fixture({ id }, [0, 4]));
+    }
+    const opens = Promise.all([h.persister.open("A"), h.persister.open("B")]);
+    await tick();
+    const removalA = invalidate(h, "A");
+    const removalB = invalidate(h, "B");
+
+    const cleanupA = h.store.gate("write");
+    opening.reject(failed());
+    await opens;
+    await tick();
+    await cleanupA.entered;
+    expect(h.stopped).toMatchObject([
+      { cacheId: "A", reason: "unavailable" },
+      { cacheId: "B", reason: "unavailable" },
+    ]);
+    expect(writes(h.store)).toMatchObject([{ cacheId: "A", settled: false }]);
+    expect(removalA.done).toBe(false);
+    expect(removalB.done).toBe(false);
+    return { h, cleanupA, removalB };
+  }
+
+  // R7-1: a later clearAll keeps the cleanups that the stop already queued.
+  it("settles B's removal before the later clearAll finishes", async () => {
+    const { h, cleanupA, removalB } = await stoppedWithQueuedCleanups();
+    const clear = h.store.gate("clearAll");
+    const clearing = tracked(clearAll(h));
+    cleanupA.release();
+    await tick();
+    await clear.entered;
+
+    expect(
+      h.store.log.map((call) =>
+        call.kind === "write" ? `write:${call.cacheId}` : call.kind,
+      ),
+    ).toEqual(["write:A", "write:B", "clearAll"]);
+    expect(clearing.done).toBe(false);
+    expect(removalB.done).toBe(true);
+
+    clear.release();
+    await finish(clearing.promise);
+  });
+
+  it("deletes B's records even when the later clearAll fails at its deadline", async () => {
+    const { h, cleanupA, removalB } = await stoppedWithQueuedCleanups();
+    h.store.fail("clearAll", Infinity);
+    const clearing = tracked(clearAll(h));
+    cleanupA.release();
+    await tick(4999);
+    expect(clearing.done).toBe(false);
+    await tick(1);
+    expect(clearing.done).toBe(true);
+    expect(removalB.done).toBe(true);
+    expect(h.store.records("B")).toEqual(empty);
+  });
+
+  it("cleans up when a hung opening resolves after the flush deadline", async () => {
+    const { h, opening, removal } = await pending();
+    await tick(5000);
+    expect(h.stopped).toEqual([stopped]);
+    expect(removal.done).toBe(false);
+
+    await tick(100);
+    opening.resolve(h.store);
+    await finish(removal.promise);
+    expect(writes(h.store)).toMatchObject([
+      { cacheId: "persist", settled: true, plan: { strict: true } },
+    ]);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
+  it("answers at the cleanup deadline when the original opening never settles", async () => {
+    const { h, removal } = await pending();
+    await tick(5000);
+    expect(h.stopped).toEqual([stopped]);
+    expect(removal.done).toBe(false);
+
+    await tick(4999);
+    expect(removal.done).toBe(false);
+    await tick(1);
+    expect(removal.done).toBe(true);
+    expect(h.store.records("persist")).toEqual(seeded);
   });
 });
 
