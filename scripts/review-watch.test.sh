@@ -51,6 +51,86 @@ scripts/codex-review.sh 0102 --print-prompt >/dev/null 2>&1; check "zero-padded 
 scripts/review-watch.sh 0102 --print-prompt >/dev/null 2>&1
 check "watchdog rejects a zero-padded step" 2 $?
 
+# ── --ci-only and --reuse-ci (HEAD-bound stamp) ─────────────────────────
+git config user.name test || exit 1
+git config user.email test@users.noreply.github.com || exit 1
+printf 'stubs/\nprompt.txt\n.reviews/\n' >.gitignore
+git add .gitignore scripts/ || exit 1
+git commit -q -m "chore: seed scratch" || exit 1
+head_sha=$(git rev-parse HEAD)
+git_dir=$(git rev-parse --git-dir)
+
+# Reject combining --ci-only and --reuse-ci.
+scripts/codex-review.sh 100 --ci-only --reuse-ci >/dev/null 2>&1
+check "rejects combining --ci-only and --reuse-ci" 2 $?
+
+# Missing stamp -> exit 79.
+scripts/codex-review.sh 100 --reuse-ci >/dev/null 2>&1
+check "--reuse-ci exits 79 when stamp is missing" 79 $?
+
+# Dirty tree (untracked file) -> exit 79 even with matching stamp.
+printf 'head=%s\nexit=0\n' "$head_sha" >"$git_dir/ci-verified-stamp"
+echo "dirty" >untracked.txt
+scripts/codex-review.sh 100 --reuse-ci >/dev/null 2>&1
+check "--reuse-ci exits 79 when tree is dirty" 79 $?
+rm -f untracked.txt
+
+# Stale stamp (wrong HEAD) -> exit 79.
+printf 'head=0000000000000000000000000000000000000000\nexit=0\n' >"$git_dir/ci-verified-stamp"
+scripts/codex-review.sh 100 --reuse-ci >/dev/null 2>&1
+check "--reuse-ci exits 79 when stamp HEAD is stale" 79 $?
+
+# Valid PASS stamp + clean tree -> runs codex without running bun, and omits vitest invite.
+printf 'head=%s\nexit=0\n' "$head_sha" >"$git_dir/ci-verified-stamp"
+printf 'all green\n' >"$git_dir/ci-verified-tail.log"
+cat >stubs/codex <<'STUB'
+#!/bin/sh
+# Capture stdin prompt and write -o output file.
+out=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-o" ]; then out=$2; shift 2; else shift; fi
+done
+cat >"$out.prompt"
+printf 'Verdict: merge\n' >"$out"
+exit 0
+STUB
+chmod +x stubs/codex
+scripts/review-watch.sh 100 --reuse-ci >/dev/null 2>&1
+check "--reuse-ci PASS runs codex without invoking bun" 0 $?
+/usr/bin/grep -q "PASS (exit 0, verified clean HEAD $head_sha)" .reviews/step-100/round-1.md.prompt
+check "--reuse-ci prompt includes verified PASS report" 0 $?
+/usr/bin/grep -q "Do not run full test suites" .reviews/step-100/round-1.md.prompt
+check "--reuse-ci prompt omits heavy vitest invite" 0 $?
+
+# Valid FAIL stamp -> also reused (reports FAIL to Codex).
+printf 'head=%s\nexit=1\n' "$head_sha" >"$git_dir/ci-verified-stamp"
+printf 'boom line\n' >"$git_dir/ci-verified-tail.log"
+scripts/review-watch.sh 100 --reuse-ci >/dev/null 2>&1
+check "--reuse-ci FAIL runs codex with FAIL report" 0 $?
+/usr/bin/grep -q "FAIL (exit 1, verified clean HEAD $head_sha)" .reviews/step-100/round-2.md.prompt
+check "--reuse-ci prompt includes FAIL report" 0 $?
+/usr/bin/grep -q "boom line" .reviews/step-100/round-2.md.prompt
+check "--reuse-ci prompt includes tail log" 0 $?
+
+# --ci-only runs bun run ci and does not invoke codex or create round-*.md.
+cat >stubs/bun <<'STUB'
+#!/bin/sh
+echo "ci ok"
+exit 0
+STUB
+chmod +x stubs/bun
+cat >stubs/codex <<'STUB'
+#!/bin/sh
+echo "codex must not run in --ci-only" >&2
+exit 97
+STUB
+chmod +x stubs/codex
+scripts/review-watch.sh 100 --ci-only >/dev/null 2>&1
+check "--ci-only runs bun without invoking codex" 0 $?
+[[ ! -f .reviews/step-100/round-3.md ]]
+check "--ci-only does not create a round-*.md file" 0 $?
+rm -f "$git_dir/ci-verified-stamp" "$git_dir/ci-verified-tail.log"
+
 stand_in() { printf '#!/usr/bin/env bash\n%s\n' "$1" > scripts/codex-review.sh; chmod +x scripts/codex-review.sh; }
 export REVIEW_POLL_SECONDS=1 REVIEW_SILENCE_SECONDS=3
 

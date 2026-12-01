@@ -4,6 +4,8 @@
   // so are the SSR examples' server entries, which their Vite config names.
   "entry": [
     "packages/*/src/entries/*.ts",
+    // Standalone Bun worker for bound-5 persistence event-order checks.
+    "packages/*/test/run-orders-fast.ts",
     // Bundled by scripts/bench.ts and scripts/bench-e2e.ts, not imported.
     "packages/*/bench/entry.ts",
     "packages/*/bench/e2e.ts",
