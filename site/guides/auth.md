@@ -15,13 +15,14 @@ With tokens, the flow is:
    once each time credentials become invalid, with the `context` the refused fetch carried. With a
    SharedWorker that is every tab of the origin; in a fallback it is one tab (see below).
 4. While credentials are invalid, no fetch runs: `get` does not wait, and the affected ranges come back
-   at once as misses with reason `'auth-pending'`. A tab opened while credentials are invalid gets
-   `'auth-pending'` too, and hears the same `authInvalid` once, right after it connects (a listener
-   attached right after `await createClient(...)` receives it), so its own handler refreshes or adopts
-   the current tokens. Opening a tab never makes credentials valid again, whatever context it brings:
-   only `updateAuth` does, or a `clearAll`. A `clearAll` while credentials are invalid makes them valid
-   again and forgets the current refusal, so a tab opened after the clear has run in its worker is not
-   sent that refusal. It keeps
+   at once as misses with reason `'auth-pending'`. A tab that connects while credentials are still
+   invalid gets `'auth-pending'` too, and hears the same `authInvalid` once, right after it connects (a
+   listener attached right after `await createClient(...)` receives it), so its own handler refreshes
+   or adopts the current tokens. A tab opened while an `updateAuth` is pending waits for it, and hears
+   nothing if that update restores the credentials. Opening a tab never makes credentials valid again,
+   whatever context it brings: only `updateAuth` does, or a `clearAll`. A `clearAll` while credentials
+   are invalid makes them valid again and forgets the current refusal, so a tab opened after the clear
+   has run in its worker is not sent that refusal. It keeps
    the context in place, and the next fetch carries it: a later refusal of that context, by the next
    fetch or by one in flight at the clear, starts a new episode whose `authInvalid` names it again, to
    the tabs connected then and to a tab opened during that episode, until `updateAuth` replaces it. A
