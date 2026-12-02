@@ -172,7 +172,7 @@ may break the API, a patch release never does.
   a tab opens while they are refused, and that a server creating snapshots
   must be little-endian. Its diagrams moved to Mermaid 12 with the earlier
   look, the tab-sharing diagram draws again, and every diagram is now checked
-  when the site is built.
+  before the site is published.
 - **A Changelog page** on the site shows this file.
 
 ## [0.2.0] - 2026-11-17
