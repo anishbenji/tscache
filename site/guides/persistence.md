@@ -183,8 +183,8 @@ cookie. So with a cookie session, always call `clearAll()` again once the sign-o
 succeeded (the server confirmed the session is revoked): that clear drops the responses of fetches
 issued before it, and a fetch after it no longer carries a session the server accepts. Stopping those
 reads before the logout only avoids fetching in between; it does not replace the second clear. A
-sign-out that fails is a failed logout: keep the reads stopped, retry it, then call `clearAll()`
-again.
+sign-out that fails is a failed logout: stop those reads (or keep them stopped), retry it, then call
+`clearAll()` again.
 
 `updateAuth` reaches the calling client's worker, or in-process its engine, and no other: a tab served
 by another worker, or by an engine of its own, replaces its own context at its logout.
