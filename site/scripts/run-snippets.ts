@@ -13,6 +13,7 @@
 // does where workers are missing.
 
 import { readdirSync } from "node:fs";
+import { inspect } from "node:util";
 import {
   type Dtype,
   decodeSnapshot,
@@ -651,8 +652,14 @@ const RUNS: Record<string, Run> = {
       error: { name: "Error", message: "401" },
       context: { token: secret },
     });
-    // Every depth: a credential nested deep in what is logged still counts.
-    const said = Bun.inspect(logs.slice(before), { depth: Infinity });
+    // Every depth, array item and string length: a credential nested deep
+    // in what is logged still counts. Bun.inspect stops at 100 array items
+    // and has no option to lift that, so node:util's inspect does the work.
+    const said = inspect(logs.slice(before), {
+      depth: Infinity,
+      maxArrayLength: Infinity,
+      maxStringLength: Infinity,
+    });
     check(
       said.includes("credentials refused") && !said.includes(secret),
       `the authInvalid listener logged ${said}`,
@@ -1313,32 +1320,35 @@ for (const file of unlisted) {
     `✗ ${file}: neither run nor skipped; add it to RUNS or SKIPPED`,
   );
 }
-// The snippets log what they show (log, warn and error): collect it for the runs to check,
-// and keep the output to the verdicts.
+// The snippets log what they show, through any console method (log, info,
+// debug, warn, error, dir, table, trace and the rest): collect it for the
+// runs to check, and keep the output to the verdicts. `Console` is the
+// constructor, not an output method.
+const sink = console as unknown as Record<string, unknown>;
+const methods = Object.entries(sink).filter(
+  ([key, value]) => key !== "Console" && typeof value === "function",
+);
 const log = console.log;
-const warn = console.warn;
 const error = console.error;
 for (const [name, run] of Object.entries(RUNS)) {
   const logs: unknown[][] = [];
-  console.log =
-    console.warn =
-    console.error =
-      (...line: unknown[]) => logs.push(line);
+  for (const [key] of methods) {
+    sink[key] = (...line: unknown[]) => logs.push(line);
+  }
+  let print = log;
+  let verdict = `ok   ${name}`;
   try {
     await run(logs);
-    console.log = log;
-    console.warn = warn;
-    console.error = error;
-    log(`ok   ${name}`);
   } catch (failure) {
-    console.log = log;
-    console.warn = warn;
-    console.error = error;
     failed = true;
-    console.error(
-      `✗ ${name}: ${failure instanceof Error ? failure.message : String(failure)}`,
-    );
+    print = error;
+    verdict = `✗ ${name}: ${failure instanceof Error ? failure.message : String(failure)}`;
+  } finally {
+    for (const [key, value] of methods) {
+      sink[key] = value;
+    }
   }
+  print(verdict);
 }
 for (const [name, reason] of Object.entries(SKIPPED)) {
   log(`skip ${name}: ${reason}`);
