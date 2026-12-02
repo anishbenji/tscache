@@ -13,7 +13,6 @@
 // does where workers are missing.
 
 import { readdirSync } from "node:fs";
-import { inspect } from "node:util";
 import {
   type Dtype,
   decodeSnapshot,
@@ -29,6 +28,7 @@ import {
   decodeColumns,
   encodeColumns,
 } from "@examples/mock-backend/columns";
+import { listenerOutput } from "./listener-output";
 
 const SNIPPETS = new URL("../snippets/", import.meta.url);
 const FETCHER = new URL("fetcher.ts", SNIPPETS).href;
@@ -621,7 +621,7 @@ const RUNS: Record<string, Run> = {
     const probe = await createClient({ mode: "in-process" });
     await probe.dispose();
     const client = Object.getPrototypeOf(probe) as TscacheClient;
-    type Listener = (payload: unknown) => void;
+    type Listener = (payload: unknown) => unknown;
     type On = (this: TscacheClient, event: string, fn: Listener) => () => void;
     const on = client.on;
     const listeners: Listener[] = [];
@@ -646,20 +646,16 @@ const RUNS: Record<string, Run> = {
     // The listener logs a refusal without its context, which holds the
     // credential (step 142, R7-3 and R8-4).
     const secret = "sentinel-secret-token-r8";
-    const before = logs.length;
-    check(listeners.length === 1, `${listeners.length} authInvalid listeners`);
-    listeners[0]?.({
-      error: { name: "Error", message: "401" },
-      context: { token: secret },
-    });
-    // Every depth, array item and string length: a credential nested deep
-    // in what is logged still counts. Bun.inspect stops at 100 array items
-    // and has no option to lift that, so node:util's inspect does the work.
-    const said = inspect(logs.slice(before), {
-      depth: Infinity,
-      maxArrayLength: Infinity,
-      maxStringLength: Infinity,
-    });
+    const [listener] = listeners;
+    check(
+      listener !== undefined && listeners.length === 1,
+      `${listeners.length} authInvalid listeners`,
+    );
+    const said = await listenerOutput(
+      listener,
+      { error: { name: "Error", message: "401" }, context: { token: secret } },
+      logs,
+    );
     check(
       said.includes("credentials refused") && !said.includes(secret),
       `the authInvalid listener logged ${said}`,
