@@ -33,39 +33,11 @@ With tokens, the flow is:
    logout therefore replaces the context with `updateAuth` before it clears with `clearAll`, since the
    context in place is what the next fetch sends: no fetch issued after the switch carries the earlier
    session's context, and a refusal that arrives after it, of a fetch issued before it, is ignored, as
-   below. A tab that connects afterwards with the earlier context, because it read the stored token
-   before the logout, brings that context back, and so does a refresh that finishes after the switch,
-   since it passes the tokens it saved to `updateAuth`. So log out in every tab, and in each remove the
-   stored credential, call `updateAuth` and then `clearAll` under the refresh's Web Lock, by the same
-   `lockName` ([below](#refreshing-once-across-tabs)): the lock closes the race with a refresh in
-   progress, since the refresh calls `updateAuth` before it releases the lock. It does not cover a tab
-   still starting unless the tab takes it too: one that read the stored token before the logout
-   brings it back when it connects, and never logs out if the logout was announced before it had a
-   client. So each tab starts under that lock: in one hold it reads the stored credential, awaits
-   `createClient` with it and attaches its listener for the logout announcement, which a logout sends
-   no earlier than it takes the lock. Inside that hold it neither logs out nor awaits a refresh, since
-   the lock is not re-entrant. A sign-in that replaces a stored credential follows a logout, or stores
-   the new one and calls `updateAuth` under the same lock, or it can land between a starting tab's
-   read and its connection ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
-   The refresh snippet
-   needs Web Locks, so a secure context; without them it reports the session lost instead of
-   refreshing, and the logout's steps and a starting tab's connection run unlocked, which leaves both
-   races open. A rejected removal or switch is a failed logout: retry it, then call
-   `clearAll()` again. A logout waits for a refresh in progress, for a tab starting under the lock and
-   for its own credential removal, so the refresh's `load`, `refresh` and `save` must each be bounded,
-   for example with `AbortSignal.timeout`, and so must an asynchronous removal, the fetcher module's
-   loading and its `updateAuth` hook, which `createClient` can wait for; a timeout that releases the
-   lock early does not help, since a late connection still installs the credential the tab read. Keep
-   the removal local, and send any sign-out request to the server after the logout resolves, so that an offline network cannot skip
-   the switch. A session cookie, or any credential sent outside the context, survives
-   `updateAuth(undefined)`, and views that read again after the clear send it until the server revokes
-   the session, as does a `get` already in flight at the clear when it asks once more for what is
-   missing. So call `clearAll()` again once the sign-out request has succeeded (the server confirmed
-   the session is revoked), even if you stop those reads before the logout, which only avoids fetching
-   in between. That clear does not reach another tab's dedicated worker or in-process engine, so in
-   practice every tab clears again once it learns the sign-out request succeeded, and keeps its reads
-   stopped until then; a sign-out that fails is a failed logout — stop those reads (or keep them stopped), retry
-   it, then call `clearAll()` again ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
+   below. A logout acts on one worker: another worker keeps its context until one of its own tabs
+   replaces it, and a tab that read the stored token before the logout, or a refresh that finishes
+   after it, brings the earlier context back. The lock a logout takes, its failures, the second clear a
+   session cookie needs, and cache IDs scoped by user for an application that switches accounts in one
+   browser profile are in [Sensitive data and logout](/guides/persistence#sensitive-data-and-logout).
 5. Any tab refreshes and calls `client.updateAuth(newContext)`. The fetcher's optional `updateAuth` hook
    runs, the new context takes effect, and fetching resumes.
 6. Tabs read again; the ranges that were `'auth-pending'` are fetched.

@@ -131,43 +131,44 @@ after the clear carries a credential the earlier session's fetcher context held,
 the responses of fetches issued before it ([Credentials and refresh](/guides/auth)), until the earlier
 session's credential is installed again. A credential sent outside the context, such as a session
 cookie, needs one more step, below.
-A tab that read the stored token before the logout brings it back when it connects afterwards, and a
-refresh in progress brings it back when it finishes, since it saves its new tokens and passes them to
-`updateAuth`. So log out in every tab, and in each run the three steps (remove the stored credential,
-`updateAuth`, `clearAll`) under the Web Lock the
-[refresh snippet](/guides/auth#refreshing-once-across-tabs) takes. The lock closes the race with a
-refresh in progress: that refresh finishes first and the logout overwrites what it installed, and one
-queued behind the logout finds no refresh token and ends the session through `onSessionLost`:
+Two hazards can bring the earlier credential back after a logout: a tab that read the stored token
+before the logout brings it back when it connects afterwards, and a refresh in progress brings it back
+when it finishes, since it saves its new tokens and passes them to `updateAuth`. Run the three steps
+(remove the stored credential, `updateAuth`, `clearAll`) under the Web Lock the
+[refresh snippet](/guides/auth#refreshing-once-across-tabs) takes. For a refresh in a tab that shares
+the logging-out tab's worker, the lock orders the two: that refresh finishes first and the logout
+overwrites what it installed, and one queued behind the logout finds no refresh token and ends the
+session through `onSessionLost`:
 
 <<< @/snippets/persistence.ts#logout{ts}
 
-The lock does not cover a tab still starting unless the tab takes it too. One that read the stored
-credential before the logout and connects after it installs the earlier credential again, and if the
-logout was announced to the tabs before it had a client, it never runs `logout` itself. So start each
-tab under the same lock: in one hold, read the stored credential, await `createClient` with it, and
-attach the tab's listener for the logout announcement, then release the lock. A logout then either
-finished before the read, so the tab reads no credential or the next session's, or waits until the
-connection is made and overwrites what it installed. Announce a logout no earlier than it takes the
-lock; the `storage` event of its removal qualifies. Web Locks are not re-entrant, so inside that hold
-the tab must not call `logout` or await a refresh, which would wait for the hold itself; an
-`authInvalid` the tab hears right after its handshake is harmless, since `refreshOnAuthInvalid` queues
-behind the hold. The lock orders only the writers that take it: a sign-in that replaces a stored
-credential must follow a logout, or store the new credential and call `updateAuth` under the same
-lock, or it can land between a starting tab's read and its connection.
+The lock orders them only when both take the same one: pass `logout` the `lockName` the refresh is
+given (both default to `tscache-auth-refresh`). It orders them only because the refresh calls
+`updateAuth` before it releases the lock, as the refresh snippet does: a refresh that switches after
+releasing it can switch after the logout and bring the earlier session back. Web Locks exist only in
+secure contexts (HTTPS, and `localhost`), and the refresh snippet needs them: without them it
+refreshes nothing and reports the session lost through `onSessionLost`, and the logout snippet runs
+the same steps unlocked. It runs them unlocked too when the lock request is refused before the steps
+begin (an opaque origin, a document no longer fully active); a refresh in progress in another tab can
+then still bring the earlier session back.
 
-The lock closes these races only when every party takes the same one: pass `logout` the `lockName`
-the refresh is given (both default to `tscache-auth-refresh`), and start tabs under it too. It closes
-the refresh race only because the refresh calls `updateAuth` before it releases the lock, as the
-refresh snippet does: a refresh that switches after releasing it can switch after the logout and bring
-the earlier session back. Web Locks exist only in secure contexts (HTTPS, and `localhost`), and the
-refresh snippet needs them: without them it refreshes nothing and reports the session lost through
-`onSessionLost`, and the logout snippet runs the same steps unlocked. It runs them unlocked too when
-the lock request is refused before the steps begin (an opaque origin, a document no longer fully
-active); a refresh in progress in another tab can then still bring the earlier session back. In both
-cases a starting tab connects unlocked as well, so the startup race stays open too. An app that
-repairs it after connecting, by reading the stored credential again and passing it to `updateAuth`,
-must then call `clearAll()` after that switch: `updateAuth` drops nothing the earlier credential
-fetched, and a fetch issued under it is still applied after the switch.
+A logout acts on one worker. Its switch reaches the calling tab's worker, or in-process its engine,
+and no other: another worker keeps its context, and what it fetched, until one of its own tabs
+replaces that context. A tab that connects with another account's credential, or an `updateAuth` with
+it, switches the context but drops nothing: what the earlier account fetched stays cached and is
+served, and a fetch issued under the earlier credential is still applied after the switch. So an
+application that switches accounts in one browser profile without relying on coordination between its
+tabs should scope its cache IDs by user or session, for example with the user's ID in every cache ID
+(`u/${userId}/candles/ACME/1m`), and bind each fetch to that same user: either the backend authorises
+the user the request names, or, with a token credential, the fetcher refuses a request whose `cacheId`
+names a user other than its context's, by throwing instead of fetching. With a session cookie only the
+backend can check, since the fetcher never sees the cookie. Without that binding, a worker still
+holding the earlier account's credential fetches the earlier account's data into the new account's
+cache. Scoping isolates reads between accounts by construction, but it does not delete the earlier
+account's records, in memory or on disk: only `clearAll()` removes them, and a tab still holding the
+earlier session can fetch them again afterwards. A reload does not take the place of the logout or of
+scoping: it resets only the page, and a SharedWorker keeps its context and memory while other tabs
+hold it.
 
 A step that rejects must not hold up the clear, hence the `finally`. A removal that rejects skips the
 switch and leaves the stored credential for a tab or a refresh to read again; a fetcher `updateAuth`
@@ -183,13 +184,7 @@ neither wait. A refresh in progress in any tab holds the lock until it finishes,
 `load`, `refresh` and `save` must each be bounded, for example with `AbortSignal.timeout` on a request
 they make, as the React example's `refreshTokens` does. A fetcher `updateAuth` hook that never settles
 holds up the logout too, since the switch waits for it, so bound the hook's own work, with a timeout on
-any request it makes. A tab starting under the lock holds it until `createClient` resolves, and
-`createClient` waits for the worker's import of the fetcher module and for the auth updates queued
-before the tab joins, neither of which tscache bounds: an import that never settles, or an earlier
-update whose hook never settles, holds up every logout and refresh in every tab. So keep the fetcher
-module's own loading bounded as well. Releasing the lock early on a timeout does not help: a
-connection made after the timeout still installs the credential the tab read, after a logout that ran
-meanwhile. The logout's own `removeStoredCredential` runs under the same lock, so keep it
+any request it makes. The logout's own `removeStoredCredential` runs under the same lock, so keep it
 local: it removes the credential this browser stores and sends nothing over the network. An
 asynchronous removal, such as one from IndexedDB, must also settle within a bound, or it holds up the
 logout, its `clearAll` and the refreshes of other tabs. Send any sign-out request to your server after

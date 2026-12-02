@@ -70,8 +70,8 @@ housekeeping; to refetch a range for one view, `invalidate` it. `cache.clear()` 
 only. A `clearAll` keeps the fetcher's context in place, so a logout replaces the context with
 `updateAuth` first, then calls `client.clearAll()`, which also reaches the other SharedWorkers of the
 origin of 0.3.0 or later, with the limits in the persistence guide ("Sensitive data and logout",
-`site/guides/persistence.md`). `updateAuth` reaches only the caller's worker, so log out in every tab:
-each replaces its own worker's context before its clear. In a browser without SharedWorker (Samsung
+`site/guides/persistence.md`). `updateAuth` reaches only the caller's worker: another worker keeps its
+context until one of its own tabs replaces it. In a browser without SharedWorker (Samsung
 Internet, for example), each tab has its own dedicated worker and a `cache.clear()` stays in that tab.
 
 ## Credentials
@@ -159,8 +159,8 @@ const candles = await client.cache({
 - **Sensitive data.** The records are readable by every script of the origin and outlive the session.
   Keep per-user or sensitive caches in memory; that is why `persist` is per cache.
 - **Logout.** A logout replaces the fetcher's context with `updateAuth` first, since a clear keeps the
-  context in place. `updateAuth` reaches only the caller's worker, so log out in every tab: each
-  replaces its own worker's context before its clear. Then one `client.clearAll()` from a tab of the
+  context in place. `updateAuth` reaches only the caller's worker: another worker keeps its context
+  until one of its own tabs replaces it. Then one `client.clearAll()` from a tab of the
   SharedWorker empties every cache, tries to empty the database, and resolves once that clear has
   settled. From 0.3.0 it also reaches every
   other SharedWorker of the origin of 0.3.0 or later that takes part in the workers' channel

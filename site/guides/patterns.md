@@ -50,7 +50,7 @@ reaches its own worker only; for a logout across workers, replace the context wi
 first, since a clear keeps it in place, then call `clearAll()`, which also reaches the
 other SharedWorkers of the origin of 0.3.0 or later, within its
 [documented limits](/guides/persistence#sensitive-data-and-logout). `updateAuth` reaches only the
-caller's worker, so log out in every tab: each replaces its own worker's context before its clear.
+caller's worker: another worker keeps its context until one of its own tabs replaces it.
 
 ## Memory
 
