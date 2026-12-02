@@ -1,6 +1,6 @@
 # Step 165 — the changelog on the site, the Unreleased workflow, and the backfill since 0.2.0
 
-Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Rounds: 5 · Status: Codex round 5 fixed; awaiting round 6
+Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Status: Codex round 7 fixed; awaiting round 8
 
 ## Scope
 
@@ -740,7 +740,9 @@ dependencies in the same commit that imports them: no new package is installed. 
 `bun install` also wrote a nested `"@tscache/site/typedoc"` entry (`bun.lock:1726`) beside the
 hoisted `"typedoc"` entry (`bun.lock:1590`): both resolve `typedoc@0.28.20` with the same sha512
 integrity (`uSKqkh8…Appmplg==`), so no new tarball is trusted, and `bun install --frozen-lockfile`
-exits 0 with no changes (S10.1).
+exits 0 with no changes (S10.1). The promotion was taken under the user's standing grant of
+2026-11-28, which covers dev dependencies, is logged as decision #179, and is approved by the user's
+merge of this pull request, since `package.json` is a protected path (R7-7).
 
 | #    | Finding (Codex)                                                                              | Check        | Miss class                                                                 | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ---- | -------------------------------------------------------------------------------------------- | ------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1026,6 +1028,91 @@ and 102 passed).
 | `bun run docs:check`                                                                                              | exit 0: `doc-anchors: 249 anchors in 43 pages resolve`, `mermaid: 12 diagrams in 107 pages parse` |
 | `biome check` on the four changed files, `bun run typecheck`, `tsc --noEmit -p site/scripts`                      | exit 0                                                                                            |
 | `CHANGELOG.md` from `## [0.2.0]` on (both `0.2.0` and `0.1.0`), this branch against `main` (`6d4a6a21`), `shasum` | identical (`47fae674…`); `CHANGELOG.md` is not changed by this settle                             |
+
+`bun run ci` runs under the heavy-job lock on the commit that records this section; its result goes
+to the director's report, since recording it here would change the head it ran on.
+
+## Finding check (claude-fable-5-2), round 7
+
+`reviews/step-165/check-7.md` in `tscache-reports`, head `068a7da7`: 6 valid, 1 partly, 0 invalid,
+1 decision. After the check there is no P0 and no valid P1: R7-2 and R7-3 are P2, the other six
+nits. The round file holds eight findings; the trailing nit is R7-8.
+
+## Round 7 (Codex, head 068a7da7)
+
+Codex round 7 (`.reviews/step-165/round-7.md`): 0 P0, 3 P1, 4 P2, 1 nit, `Verdict: merge after
+fixes`. Every finding is resolved with the check's fix. `packages/tscache/src/` and
+`site/.vitepress/config.ts` are not changed, and no dependency is added.
+
+| #    | Finding (Codex)                                                      | Check          | Miss class                                                                     | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---- | -------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R7-1 | P1. A valid Markdown link reference blocks a release                 | valid (nit)    | Lane A, prose precision: a fail-safe refusal worded as a fact                  | `f8e2338a`. The refusal stays: markdown-it's key reads a tab as a space, so `[^a b]` (a link on the site) cannot be told from `[^a<TAB>b]` (a footnote) without a hand-written scan, the family decision #179 ended. `scripts/changelog.ts:260` now says the line "defines a link label starting with `^`, which the site can read as a footnote"; the `refuseFootnoteReferences` and `release` TSDoc and `docs/releasing.md:134-136` and `:229-231` say the same. `scripts/changelog.test.ts:565` pins Codex's input as refused on line 11                                                                                                                                                                                                                                                                                                              |
+| R7-2 | P1. A formatted duplicate Unreleased heading survives a release      | valid (P2)     | Lane A, model gap: R6-1 moved only the version guard to shown text             | `f8e2338a`. `scripts/changelog.ts:291-305` (`unreleasedOf`): the section cut is still the first whose raw text is `[Unreleased]` in any case, since the splice rewrites that line; any other section whose `rendered` text matches `/\bunreleased\b/i` is refused. TSDoc and `docs/releasing.md:131-133` say a heading such as `## Unreleased notes` is refused too. `scripts/changelog.test.ts:272`: `## **[Unreleased]**`, `## [Unreleased](url)`, `## \[Unreleased\]`, `## Unreleased`, `## [Unreleased] - TBD`, `## unreleased notes`, `## [Un&#114;eleased]` and a setext `**[Unreleased]**` refused; `## Notes on unreleasedness` released                                                                                                                                                                                                         |
+| R7-3 | P1. A checked placeholder can cut an empty release                   | valid (P2)     | Lane A, lens gap: R6-2's class (a VitePress extension the script does not run) | `f8e2338a`. Instance: `scripts/changelog.ts:64` (`TASK`, the plugin's predicate: `[`, `x`, `X`, space or no-break space, `]`, space or no-break space) and `:187-199` (`hasEntry`): an `inline` token after `paragraph_open` and `list_item_open` whose text starts with `TASK` is read without its first child's first three characters, as the plugin slices them. `scripts/changelog.test.ts:767` refuses `- [x] ...`, `- [ ] ...`, `- [X] ---`, `- [x]\u00a0...`, `1. [x] ...` and `- - [x] ...`; `:788` releases `- [x] Fixed a crash.`, `- [x]`, `[x] ...` and `> [x] ...`. Class: `scripts/changelog.ts:43-51`, the `release` TSDoc and `docs/releasing.md:138-143`, `:231-234` name emoji shortcodes, attribute braces, custom containers and `[[toc]]` as kept out by rule and call the entry check a CommonMark floor against an empty section |
+| R7-4 | P2. A multiline include points the diagnostic at an omitted line     | valid (nit)    | Lane A, edge case: third shape of one rule (after R6-3 and SR6-F4)             | `c4e2c6ca`. `site/scripts/check-doc-anchors.ts:622-642` (`holdsInlineInclude`, `isOwnLine`) replaces the per-line `assemblesLine`: a file holds an inline include when any `INCLUDE_DIRECTIVE` match over its whole source is not on its own line as VitePress's `isOwnLine` reads it (`chunk-BjrVv9r8.js:19361-19364`), which covers inline, adjacent and multi-line directives. `site/scripts/check-doc-anchors.test.ts:694`: Codex's split `PART.txt` directive is reported on line 13 of the expanded page; `:715`: an own-line include split over three lines still names `INNER.md:3`                                                                                                                                                                                                                                                              |
+| R7-5 | P2. The changelog promises supersession without the workers' channel | partly (nit)   | Lane D, prose precision: a guarantee stated without its condition              | `b59723cc`. `CHANGELOG.md:49-54` and `docs/releases/0.3.0.md:50-53` say "one writer again, within the limits in [What takes no part](…/guides/workers#what-takes-no-part)", the form the `clearAll` entries use. That section says a SharedWorker without `BroadcastChannel` takes no part and that every browser with `SharedWorker` has it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| R7-6 | P2. The backfill omits the stale-worker version warning              | valid (nit)    | Lane D, scope: a development diagnostic of N136 left out of the backfill       | `b59723cc`. `CHANGELOG.md:115-117` and Compatibility in `docs/releases/0.3.0.md:104-106`: a development build also warns once when the worker script a page reaches is of another tscache version or reports none (`warnWorkerLib`, `client/dev.ts:96-106`); nothing is refused for it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| R7-7 | P2. The root dependency additions lack recorded user approval        | decision (nit) | Record: whose approval the round 5 record names                                | No code change. The round 5 record above now says the promotion of `markdown-it` and `@types/markdown-it`, already in `bun.lock`, was taken under the user's standing grant of 2026-11-28, which covers dev dependencies, is logged as decision #179, and is approved by the user's merge of this pull request (`package.json` is a protected path)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| R7-8 | nit. The review summary still says round 6 is pending                | valid (nit)    | Record: a hand-kept count on the status line (second time, after F11)          | This commit. Line 3 drops the round count and reads "Status: Codex round 7 fixed; awaiting round 8"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+
+`docs/INDEX.md` is re-measured in `6a53566d` (`wc -c`, 1 KB = 1,000 bytes): `docs/releasing.md`
+23,660 bytes (22.7 to 23.7 KB), `docs/releases/` 30,245 bytes (29.9 to 30.2 KB), `CHANGELOG.md`
+62,100 bytes (61.9 to 62.1 KB). The 43 tracked site pages (`site/api/` excluded) are unchanged at
+311,145 bytes. `56d68d6b` rewraps two doc comments the fixes ran past 100 columns.
+
+R7-2 refuses on doubt, as R6-1 does: any other top-level heading naming "unreleased" as a word
+blocks a cut. R7-1 also refuses on doubt: rename a `^` link label to release.
+
+### Fail-first runs
+
+| Command                                                                                                                                        | Before the fix                                                                                                                                                                                                                                                         | After      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| The new `scripts/changelog.test.ts` against `068a7da7`'s `scripts/changelog.ts` (`git show HEAD:…` over the file, put back after, `cmp` equal) | 4 failed, 65 passed: R7-2's formatted-heading test, R7-3's task-list refusal test, and the R7-1 test and "refuses a footnote definition CommonMark reads as a link reference definition", both on the old message only (the refusal itself is unchanged)               | 69 passed  |
+| The new `site/scripts/check-doc-anchors.test.ts` against `068a7da7`'s `site/scripts/check-doc-anchors.ts`                                      | 1 failed, 103 passed: the R7-4 split-directive test reported `FRAG.md:2: src/a.ts#gone: src/a.ts declares no gone` instead of `site/page.md, line 13 of the page with its includes expanded: …`. The own-line guard passed (the old per-line check also attributed it) | 104 passed |
+
+### Mutants
+
+Each was applied as a one-occurrence string replace to the fixed file, run with the file's tests,
+and the fixed file copied back from a saved copy (`cmp` equal); the file then ran green again (69
+and 104 passed).
+
+- mutant: broke `/\bunreleased\b/i.test(s.rendered)` to `/\bunreleased\b/i.test(s.text)` at
+  `scripts/changelog.ts:300` -> "refuses a second unreleased heading however it is formatted (step
+  165 R7-2)" failed (`## [Un&#114;eleased]`); restored & green.
+- mutant: broke `/\bunreleased\b/i` to `/unreleased/i` at `scripts/changelog.ts:300` -> the same
+  test failed (`## Notes on unreleasedness` refused); restored & green.
+- mutant: broke `visible(child, task && i === 0 ? child.content.slice(3) : undefined)` to
+  `visible(child, undefined)` at `scripts/changelog.ts:173` -> "refuses an unreleased section whose
+  only task-list items show no text (step 165 R7-3)" failed; restored & green.
+- mutant: removed `tokens[i - 2]?.type === "list_item_open" &&` at `scripts/changelog.ts:195` ->
+  "takes a task-list item with text for an entry (step 165 R7-3)" failed (`[x] ...` at the top
+  level); restored & green.
+- mutant: broke `TASK`'s `][ \u00a0]` to `][ ]` at `scripts/changelog.ts:64` -> "refuses an
+  unreleased section whose only task-list items show no text (step 165 R7-3)" failed
+  (`- [x]\u00a0...`); restored & green. Dropping the no-break space inside the box instead survives:
+  a box of a space or a no-break space holds no letter or digit, so reading it or not changes no
+  result. The test's `- [\u00a0] ...` case, which could not tell, was replaced by `- [x]\u00a0...`.
+- mutant: broke `holdsInlineInclude(raw.join("\n")),` to `raw.some(holdsInlineInclude),` (the
+  per-line check) at `site/scripts/check-doc-anchors.ts:592` -> "reports the expanded-page line for
+  an anchor an include split over two lines assembles inside an own-line include (step 165 R7-4)"
+  failed; restored & green.
+- mutant: broke `!isOwnLine(text, match.index, match[0].length)` to
+  `!isOwnLine(text, match.index, match[0].length) || match[0].includes("\n")` at
+  `site/scripts/check-doc-anchors.ts:624` -> "reports an anchor on the included file's own line when
+  an own-line include runs over two lines (step 165 R7-4)" failed; restored & green.
+- mutant: broke `src.slice(offset + length, after).trim() === ""` to `true` at
+  `site/scripts/check-doc-anchors.ts:638` -> the R6-3 and R7-4 expanded-page tests failed; restored &
+  green.
+
+### Verification after the fixes
+
+| Command                                                                                                  | Result                                                                                            |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `bunx vitest run scripts/changelog.test.ts` and `bunx vitest run site/scripts/check-doc-anchors.test.ts` | 69 passed; 104 passed                                                                             |
+| `bun run docs:check`                                                                                     | exit 0: `doc-anchors: 249 anchors in 43 pages resolve`, `mermaid: 12 diagrams in 107 pages parse` |
+| `biome check` on the four changed script files, `bun run typecheck`                                      | exit 0                                                                                            |
+| A `release()` dry run on this branch's `CHANGELOG.md` for `9.9.9`, and for `0.2.0`                       | succeeds (25 bytes added); refuses with `already has a section for 0.2.0`                         |
+| `CHANGELOG.md` from `## [0.2.0]` on (both `0.2.0` and `0.1.0`), this branch against `main`, `shasum`     | identical (`47fae674…`)                                                                           |
 
 `bun run ci` runs under the heavy-job lock on the commit that records this section; its result goes
 to the director's report, since recording it here would change the head it ran on.
