@@ -1,6 +1,6 @@
 # Step 142 — a join never restores auth, and a tab joining while auth is invalid is told
 
-Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 6 · Status: Codex round 6 fixed; awaiting the next gate round
+Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 7 · Status: Codex round 7 fixed; awaiting round 8
 
 ## Scope
 
@@ -1004,3 +1004,74 @@ P76. **`site/guides/patterns.md:49` (F3).** Before: "for a logout across workers
 ### Cross-family re-check (Gemini 4 Neon, not the gate)
 
 Re-check of `61111970..a3351578` against F1–F6: 0 P0, 0 P1, 0 P2, 2 P3 review-file wording nits fixed in this commit (`:650` past tense "before settle round 1 changed", `:978` P72 `step 3` → `step 4`). No code or user-facing doc changed after `a3351578`.
+
+## Round 7 (Codex, head bbceb1d9)
+
+Run on `bbceb1d9` (`.reviews/step-142/round-7.md`): no P0, one P1 and four P2 findings, verdict "merge after fixes". No change to `packages/tscache/src/`, `reference/` or `examples/`: `git diff --name-only bbceb1d9..HEAD -- packages/tscache/src reference examples` is empty. The edits are prose, `docs/INDEX.md` and the `auth` region of `site/snippets/client.ts`.
+
+## Finding check (claude-fable-5-2), round 7
+
+`~/code/tscache-reports/reviews/step-142/check-7.md`: 3 valid, 2 partly, 0 invalid, 0 decision. It found R7-1 a P1 for cookie sessions, or any credential sent outside the fetcher context, and unaffected for a token carried in the context; R7-4 and R7-5 nits.
+
+## Round 7 triage
+
+Miss classes follow `review-settle.md` §3: the lane that should have caught the finding, and why.
+
+| #    | Sev | Finding                                                                          | Check        | Resolution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Miss class                                                                                                       | Commit     |
+| ---- | --- | -------------------------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------- |
+| R7-1 | P1  | The logout recipe can repopulate a cache while the session cookie is still valid | valid        | `site/guides/persistence.md:130-133` scopes the guarantee to a credential the fetcher context held (P77); `:176-182` adds the cookie case: stop the reads before the logout, or call `clearAll()` again once the sign-out request has resolved (P78). `site/guides/auth.md:45-48`, step 4, says the same (P79), and the cookie sections, `site/guides/auth.md:6-7` and `docs/guides/patterns.md:79-81`, point to it (P80, P81)                                                                                         | Lane B/D lens gap: no lens paired a credential outside the context (a cookie) with the post-clear sign-out order | `e2f4022e` |
+| R7-2 | P2  | The pattern guides leave the credential installed in other workers               | valid        | `site/guides/patterns.md:52-53` (P82), `docs/guides/patterns.md:73-74` (P83) and `:160-161` (P84): `updateAuth` reaches only the caller's worker, so log out in every tab, each replacing its own worker's context before its clear. The pointers to "Sensitive data and logout" stay                                                                                                                                                                                                                                  | Lane D context gap: settle round 1's F3 fix was checked without the per-worker scope of `updateAuth`             | `4b258e77` |
+| R7-3 | P2  | The startup listener example logs the full refused credential                    | valid        | `site/snippets/client.ts:61-67`: the listener takes no argument and logs the fixed "credentials refused", which does not start with `tscache:` (`site/scripts/run-snippets.ts:621-623` counts exactly two such lines), under the comment "Never log the refused context: it holds the credential." The comment on `updateAuth` now says it reaches this client's worker, and the listener of each tab does the same for its own (it said "in every worker"). Shown in `site/guides/auth.md` and `site/usage/client.md` | Lane B scope gap: a pre-existing log deferred at pre-review 7 (security run 12), widened by the startup replay   | `8b158d6c` |
+| R7-4 | P2  | The replay guidance overstates which pending updates a join waits for            | partly (nit) | `site/guides/auth.md:22-23` (P85) and `docs/releases/0.3.0.md:133-135` (P86)                                                                                                                                                                                                                                                                                                                                                                                                                                           | Lane D prose nit                                                                                                 | `55b13bb2` |
+| R7-5 | P2  | The replay guidance omits a second `clearAll` as an end to the new episode       | partly (nit) | `site/guides/auth.md:29` (P87) and `docs/releases/0.3.0.md:142-143` (P88)                                                                                                                                                                                                                                                                                                                                                                                                                                              | Lane D prose nit                                                                                                 | `55b13bb2` |
+
+`55b13bb2` also re-measures `docs/INDEX.md` for all four commits.
+
+Sibling sweep: `git grep -n "console.log(.*context" -- site/` finds no match after `8b158d6c`. `examples/react-lwcharts/src/auth.ts:106` logs the first 11 characters of the demo's access token (`short` in `examples/react-lwcharts/src/tokens.ts:92-93`) to the page's own log; left as is, since this round edits no file under `examples/`. `git grep -n "updateAuth. replaces it\|pending .updateAuth\|updateAuth. is pending" -- ':!docs/reviews'` finds only `docs/architecture.md:1701`, which already says "the updates queued before it". The `## [Unreleased]` entry in `CHANGELOG.md` names neither the logout steps nor the join's wait, so it is unchanged.
+
+### Red run (round 7)
+
+- mutant: broke the cookie section's new link at `site/guides/auth.md:7` (`/guides/persistence` to `/guides/persistenc`, Edit tool) -> `bun run docs:build`: exit 1, "Found dead link /guides/persistenc in file …/site/guides/auth.md:5", "1 dead link(s) found"; restored with the Edit tool & green (`bun run docs:build` exit 0). The same mutant with the hash changed instead (`#sensitive-data-and-logouts`) passed both `docs:check` and `docs:build`: neither checks a page link's hash. No test covers the `authInvalid` listener's log line, since no `client.ts` run is refused.
+
+### Spec text (for approval at merge)
+
+Line numbers before are `bbceb1d9`'s, after are `55b13bb2`'s.
+
+P77. **`site/guides/persistence.md:129-131`, the logout guarantee (R7-1).** Before: "… no fetch issued after the clear carries the earlier session's credential, and the clear drops the responses of fetches issued before it (…), until the earlier session's credential is installed again." After (`:129-133`): "… no fetch issued after the clear carries a credential the earlier session's fetcher context held, and the clear drops the responses of fetches issued before it (…), until the earlier session's credential is installed again. A credential sent outside the context, such as a session cookie, needs one more step, below."
+
+P78. **`site/guides/persistence.md:176-182`, new paragraph after the logout's waits (R7-1).** Added: "`updateAuth(undefined)` revokes nothing the browser or the fetcher sends outside the context, such as a session cookie. Views that read again after the clear, as the integrations' subscribed views do, then fetch with that cookie until the server revokes the session, and their responses are stored again, on disk too for a `persist: true` cache. So with a cookie session, either stop those reads before the logout, or call `clearAll()` again once the sign-out request has resolved: that clear drops the responses of fetches issued before it, and a fetch after it no longer carries a session the server accepts."
+
+P79. **`site/guides/auth.md:44-45`, step 4 (R7-1).** Before: "… so that an offline network cannot skip the switch ([Sensitive data and logout](…))." After (`:44-48`): "… so that an offline network cannot skip the switch. A session cookie, or any credential sent outside the context, survives `updateAuth(undefined)`, and views that read again after the clear send it until the server revokes the session: stop those reads before the logout, or call `clearAll()` again once the sign-out request has resolved ([Sensitive data and logout](…))."
+
+P80. **`site/guides/auth.md:5-6`, Cookies need nothing (R7-1).** Added after "… as with any same-origin request.": "Since `updateAuth` does not revoke a cookie, a logout takes one more step ([Sensitive data and logout](…))."
+
+P81. **`docs/guides/patterns.md:78`, Credentials (R7-1).** Added after "… cookies go with the worker's fetches.": "Since `updateAuth` does not revoke a cookie, a logout takes one more step (persistence guide, "Sensitive data and logout")."
+
+P82. **`site/guides/patterns.md:52`, A clear reaches every tab (R7-2).** Added after "… within its [documented limits](…).": "`updateAuth` reaches only the caller's worker, so log out in every tab: each replaces its own worker's context before its clear."
+
+P83. **`docs/guides/patterns.md:73-74` (R7-2).** The same sentence as P82, added after "… (\"Sensitive data and logout\", `site/guides/persistence.md`)."
+
+P84. **`docs/guides/patterns.md:157-158`, Logout (R7-2).** The same sentence as P82, added after "… since a clear keeps the context in place." and before "Then one `client.clearAll()` …".
+
+P85. **`site/guides/auth.md:21-22`, step 4 (R7-4).** Before: "A tab that connects while an `updateAuth` is pending waits for it, and hears nothing if that update restores the credentials." After: "A tab waits for the auth updates already queued when it connects, and hears nothing if they restore the credentials."
+
+P86. **`docs/releases/0.3.0.md:133-135` (R7-4).** Before: "(one that connects during a pending `updateAuth` waits for it, and hears nothing if that update restores the credentials)". After: "(it waits for the auth updates already queued when it connects, and hears nothing if they restore the credentials)".
+
+P87. **`site/guides/auth.md:27-28`, step 4 (R7-5).** Before: "… to a tab that connects while that episode is still open, until `updateAuth` replaces it." After: "… to a tab that connects while that episode is still open."
+
+P88. **`docs/releases/0.3.0.md:142-143` (R7-5).** Before: "… also to a tab that connects while that episode is still open, until `updateAuth` replaces it." After: "… also to a tab that connects while that episode is still open."
+
+Not normative: the `auth` region of `site/snippets/client.ts` (R7-3). `docs/decisions/N142-auth-on-join.md` is unchanged: its "queued before it" already states the cutoff.
+
+`docs/INDEX.md`, re-measured with this round's edits (`wc -c`, 1 KB = 1,000 bytes): `docs/guides/patterns.md` 14.3 KB (14,257 bytes; was 13,871); `docs/releases/` 30.8 KB (30,841 bytes; was 30,880, 30.9 KB); `site/` 321.2 KB (321,233 bytes; was 319,972) of Markdown in 42 tracked pages, `site/api/` excluded.
+
+### Results (round 7)
+
+- `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams in 106 pages parse).
+- `bun run build`, then `bun run docs:run`: both exit 0, 13 snippets ok, `client.ts` and `persistence.ts` included.
+- `bun run docs:build`: exit 0.
+- `bun run typecheck` and `./node_modules/.bin/tsc -p site --noEmit`: exit 0. `bunx biome check site/snippets/`: exit 0.
+- `bun run knip`: exit 0 (two configuration hints only).
+- `bun scripts/test-clocks.ts`: 253 files clean.
+- Each commit's pre-commit hook (gitleaks, Biome, typecheck) and commit-msg hook (commitlint) passed.
+- Full CI (`heavy-run.sh "142 r7-fixes ci" bun run ci`) runs on the clean commit that adds this record, so its verification stamp names that commit; its result is reported with the step.
