@@ -123,7 +123,7 @@ describe("release", () => {
 
   it("does not take a heading inside fenced code for a section", () => {
     const entries =
-      "- Headings in a fence:\n\n  ```md\n## [0.3.0] - 2026-12-05\n  ```\n\n~~~~\n## [Unreleased]\n~~~\n~~~~";
+      "- Headings in a fence:\n\n  ```md\n  ## [0.3.0] - 2026-12-05\n  ```\n\n~~~~\n## [Unreleased]\n~~~\n~~~~";
     const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
     expect(release(before, HEADING, "0.3.0")).toBe(
       `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n\n${OLDER}`,
@@ -133,7 +133,7 @@ describe("release", () => {
   it("ends a fence only at a line holding nothing but the fence", () => {
     // A backtick line with an info string opens a fence but never closes one.
     const entries =
-      "- A fence:\n\n  ```md\n  ```ts\n## [0.3.0] - 2026-12-05\n  ```\n\n- After.";
+      "- A fence:\n\n  ```md\n  ```ts\n  ## [0.3.0] - 2026-12-05\n  ```\n\n- After.";
     const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
     expect(release(before, HEADING, "0.3.0")).toBe(
       `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n\n${OLDER}`,
@@ -313,6 +313,8 @@ describe("release", () => {
       "[0.2.0] changed the name:\n\n---",
       "[0.2.0] changed the name:\n=====\n---",
       "[0.2.0] changed the name:\n- - -",
+      // A fence's opening line ends the run, so the hyphens below the fence are a rule.
+      "[0.2.0] changed the name:\n```\nx\n```\n---",
     ]) {
       const before = `${HEADER}\n## [Unreleased]\n\n- A fix.\n\n${text}\n\n${OLDER}`;
       expect(release(before, HEADING, "0.3.0"), text).toBe(
@@ -360,6 +362,10 @@ describe("release", () => {
       "Fixed\nmore\n-----",
       "Fixed\n=====",
       "Fixed\n-",
+      // A heading-only list item opens no paragraph, so `Added` starts a setext heading.
+      "- ### Fixed\nAdded\n---",
+      // A fence's info string is not an entry.
+      "```md\n```",
     ]) {
       expect(
         () =>
@@ -384,6 +390,8 @@ describe("release", () => {
       "- item\n---",
       "Fixed\n\n---",
       "Fixed\n***\n---",
+      // A list item with text opens a paragraph, which `A fix.` continues: an entry above a rule.
+      "- ...\nA fix.\n---",
     ]) {
       const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
       expect(release(before, HEADING, "0.3.0"), entries).toBe(
