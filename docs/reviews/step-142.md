@@ -647,7 +647,7 @@ Not normative: `examples/react-lwcharts/src/client.ts`, whose header names `keep
 `5448cd41` merges `origin/main` at `7366ca1e` (step 150, #185; step 158, #186). `bun.lock` did not change. Two files conflicted:
 
 - `packages/tscache/src/rpc/server.ts`: only the comment on `#afterInit`. The resolution keeps step 142's sentence on replaying the last refusal's `authInvalid` and adds step 158's "and the first constructor URL". The code merged without conflict: step 142's replay after the `superseded` event and step 158's `#script`, kept at `#init` and passed to `onFirstInit(this.#module, this.#script)`, are both in place.
-- `docs/INDEX.md`: the architecture row (415.1 KB) and the decisions row (150 files, N1 to N142, 251.5 KB) are re-measured on the merged tree. The `docs/guides/patterns.md` (13.7 KB) and `docs/releases/` (29.3 KB) rows, whose files this step changed without re-measuring them, are re-measured too. The `AGENTS.md` and `docs/benchmarks/mutation.md` rows are stale on `main` as well and are left to a step that touches those files.
+- `docs/INDEX.md`: the architecture row (415.1 KB) and the decisions row (150 files, N1 to N142, 251.5 KB) are re-measured on the merged tree. The `docs/releases/` row (29.3 KB), whose files this step changed without re-measuring them, is re-measured too, and so is the `docs/guides/patterns.md` row (13.7 KB), which was stale on `main`: no step 142 commit changes that file, and at `7366ca1e` it is 13,662 bytes against a 13.5 KB row, after step 150's `57f3b8a7` and `cd2807a6` changed it. (Corrected in settle round 1, F6: this sentence first said this step changed both files.) The `AGENTS.md` and `docs/benchmarks/mutation.md` rows are stale on `main` as well and are left to a step that touches those files.
 
 The size gate passes against `main`'s budgets, which are unchanged (`worker` 21.60 kB of 22.08 kB brotli).
 
@@ -786,7 +786,7 @@ Not normative: the React example's README bullet (R4-5), which now matches `src/
 
 - `packages/tscache/src/rpc/server.ts`, `#init`: step 147's `url = await this.#orchestrator.load(fetcher)` and `this.#installed(url)`, so the identity is the URL `load()` resolves with, and step 142's `else` branch, where an `init` that names no fetcher awaits `this.#orchestrator.settled()`. The order is unchanged: `load()` or `settled()`, then `ready = true`, `init-ok` and `#afterInit` in the same step; `#afterInit` sends the `superseded` replay, then the `authInvalid` replay, then calls `onFirstInit(this.#module, this.#script)` with the imported URL. `#installed` and `#afterInit` merged without conflict and keep both steps' comments.
 - `packages/tscache/src/orchestrator/orchestrator.ts` merged without conflict and was checked by hand: `load()` returns `Promise<string>`. The first load returns the URL `#import` gives (`importedUrl(module)`); a joining load awaits `#loading` for the URL, then runs step 142's `#update(context, true)` for other material or awaits `#authUpdate`, and returns the URL after it. `settled()` still returns `#authUpdate`, and `#update`'s `joining` path still never restores auth.
-- `docs/architecture.md`, §4.7 Loading (N30): step 142's text on joins, `settled()` and the unbounded wait, with step 147's sentence on `load()`'s identity added after N141's. Step 147's "The fetcher's identity" bullet and step 142's handshake replay text merged without conflict.
+- `docs/architecture.md`, §4.9 Loading (N30): step 142's text on joins, `settled()` and the unbounded wait, with step 147's sentence on `load()`'s identity added after N141's. Step 147's "The fetcher's identity" bullet and step 142's handshake replay text merged without conflict.
 - `CHANGELOG.md`: one `## [Unreleased]` with one `### Fixed`, in merge order: #191 (step 152), #188 (step 144), #193 (step 147), then step 142's bullet.
 - `docs/INDEX.md`, re-measured on the merged tree (`wc -c`, 1 KB = 1,000 bytes): `docs/architecture.md` 426.2 KB (426,229 bytes), `docs/decisions/` 257.3 KB (257,292 bytes), 150 files, N1 to N142, `docs/releases/` 30.7 KB (30,725 bytes). `site/` stays 318.6 KB of Markdown in 42 pages, `site/api/` excluded (step 147 changed no page). Every other sized row measured as listed.
 
@@ -897,7 +897,7 @@ Not normative: the `auth` region of `site/snippets/client.ts` (R6-3).
 
 ## Merge of `origin/main` (`6d4a6a21`)
 
-`ef0e3aea` merges `origin/main` at `6d4a6a21` (#194, #195, #197, #198, #199, #200 and #201) with no conflict; `git merge-tree --write-tree origin/main f210855a` exited 0 before it. `bun.lock` changed (the Vite 8.4, Biome 2.6.9, Knip 6.49, Fallow 3.50 and Lefthook 2.2.4 bump), so `bun install --frozen-lockfile` ran in the worktree, then `bunx --no-install lefthook install` in the main checkout; `/usr/bin/grep -l 'worktrees' .git/hooks/*` there finds nothing (exit 1). The merge brings no change to a file this step edits.
+`ef0e3aea` merges `origin/main` at `6d4a6a21` (#194, #195, #197, #198, #199, #200 and #201) with no conflict; `git merge-tree --write-tree origin/main f210855a` exited 0 before it. `bun.lock` changed (the Vite 8.4, Biome 2.6.9, Knip 6.49, Fallow 3.50 and Lefthook 2.2.4 bump), so `bun install --frozen-lockfile` ran in the worktree, then `bunx --no-install lefthook install` in the main checkout; `/usr/bin/grep -l 'worktrees' .git/hooks/*` there finds nothing (exit 1). Of the files this step edits, the merge changes only `docs/INDEX.md`, where it brings `main`'s re-measured `docs/review-checklist.md` row (19.5 KB to 21.0 KB) beside this step's rows (`git diff --name-only f210855a ef0e3aea` intersected with `git diff --name-only origin/main...f210855a`). (Corrected in settle round 1, F6: this sentence first said the merge changed no file this step edits.)
 
 ## Pre-review 7 (Fable 5.2) and security lane 12, not the gate
 
@@ -944,3 +944,55 @@ P70. **`site/guides/auth.md:41-45`, step 4 (S12.1; refines P68).** Before: "… 
 - `bun run build`, then `bun run docs:run`: both exit 0, 13 snippets ok, `persistence.ts` included.
 - `git diff --name-only f210855a..HEAD -- 'packages/tscache/src/*' 'reference/shared/src/*' 'examples/*/src/*'`: empty (the merge of `6d4a6a21` changes no file there either).
 - Full CI (`heavy-run.sh "142 pre-r7 ci" bun run ci`) runs on the clean commit that adds this record, so its `ci-verified-stamp` names that commit; its result is reported with the step.
+
+## Internal settle round 1 (not the gate)
+
+Lanes A, B, C and D and a Fable validity check, all on the frozen HEAD `61111970` (`~/code/tscache-reports/reviews/step-142/settle-1-*.md`). The validity check found 0 valid P0, 0 valid P1, 3 valid P2 (F2, F3, F4), 3 valid P3 (F1, which it lowered from P1, F5 and F6) and one decision with no change (O1). No change to `packages/tscache/src/` or `docs/decisions/N142-auth-on-join.md`.
+
+| #   | Sev | Finding                                                                                                                                | Resolution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Commit      |
+| --- | --- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| F2  | P2  | The reference clients' `/api/auth/refresh` request has no timeout (`reference/shared/src/auth.ts:67-74`, `:114`), unlike the example's | `post()` takes `signal: AbortSignal \| null = null` (`auth.ts:67-79`), and `replacement` passes `AbortSignal.timeout(REFRESH_TIMEOUT_MS)`, 90,000 ms as in `examples/react-lwcharts/src/tokens.ts:72` (`auth.ts:113`, `:127-133`). Tests: `reference/shared/test/auth.test.ts:262` (`refreshOnAuthInvalid`: the signal reaches `fetch`; an abort loses the session, stores `refresh: null`, and calls neither `updateAuth` nor `reportError`) and `:305` (`refreshAccess` rejects with the abort reason)                    | `f4634889`  |
+| F3  | P2  | The pattern guides' logout sentences omit switching the context with `updateAuth` before `clearAll`                                    | `docs/guides/patterns.md:70-72` and `:156-158`, `site/guides/patterns.md:49-51`; `docs/INDEX.md` re-measured                                                                                                                                                                                                                                                                                                                                                                                                                | `6542e361`  |
+| F4  | P2  | No test reaches `refreshTokens`' timeout signal (`examples/react-lwcharts/src/tokens.ts:79-80`)                                        | New `examples/react-lwcharts/test/tokens.test.ts`: `:31` (the request carries the 90,000 ms signal, its method and body, and the tokens come back), `:51` (a 401 throws), `:59` (an aborted signal rejects a stalled refresh)                                                                                                                                                                                                                                                                                               | `f3f5b343`  |
+| F1  | P3  | `site/guides/auth.md:98` "the same scheme" can be read as including the snippet's `"locks" in navigator` fallback                      | `site/guides/auth.md:102-104` says the reference clients assume Web Locks (`localhost` or HTTPS) and leave out the fallback. `reference/shared/src/live.ts` and the reference's unguarded `navigator.locks.request` are unchanged (scoped out at `:590`)                                                                                                                                                                                                                                                                    | `f4634889`  |
+| F5  | P3  | "A tab opened while an `updateAuth` is pending" keys on opening, while the wait is in `#init` (`server.ts:431`, `:443`)                | `site/guides/auth.md:21` and `docs/releases/0.3.0.md:133-134` say "connects"                                                                                                                                                                                                                                                                                                                                                                                                                                                | `dbf7ec6d`  |
+| F6  | P3  | Inaccuracies in this file                                                                                                              | `:789` now says §4.9 Loading (N30) (`docs/architecture.md:1701`, inside §4.9 at `:1636`). `:650` no longer says step 142 changed `docs/guides/patterns.md`: `git log --oneline origin/main..61111970 -- docs/guides/patterns.md` lists only the three merges, and the file's size at `7366ca1e` was 13,662 bytes against `main`'s 13.5 KB row. `:900` now names `docs/INDEX.md`, the one file in both `git diff --name-only f210855a ef0e3aea` and `git diff --name-only origin/main...f210855a`. `:3` unchanged (accurate) | this commit |
+
+O1 (an own clear posted twice against N142's "one more fetch"): no change, as the validity check found N142 accurate as written.
+
+Not changed: the reference clients' `/api/auth/login` request (`reference/shared/src/auth.ts:84`) and the example's (`tokens.ts:56`) carry no timeout; no guide requires the sign-in to be bounded, since a logout never waits for it.
+
+### Red runs (settle round 1)
+
+Each mutant is a one-line edit made with the Edit tool and reversed with the same tool.
+
+- mutant: broke the refresh bound by dropping `signal` from `post("/api/auth/refresh", …)` at `reference/shared/src/auth.ts:132` -> `bunx vitest run reference/shared/test/auth.test.ts`: 2 failed, 3 passed (`:262` and `:305`, each "expected null to be AbortSignal { aborted: false }"); restored & green (5 passed).
+- mutant: broke the refresh bound by dropping `signal` from `post("/api/auth/refresh", { refresh }, signal)` at `examples/react-lwcharts/src/tokens.ts:80` -> `bunx vitest run examples/react-lwcharts/test/tokens.test.ts`: 2 failed, 1 passed (`:31` and `:59`, each "expected null to be AbortSignal { aborted: false }"); restored & green (3 passed).
+
+### Spec text (for approval at merge)
+
+Line numbers before are `61111970`'s.
+
+P71. **`site/guides/auth.md:101-102`, the reference clients (F1, F2).** After "…which a logout there must pass as `lockName`." add: "Their refresh request is bounded with `AbortSignal.timeout`, as the React example's is. They assume Web Locks, since they run on `localhost` or HTTPS, so they leave out the snippet's `"locks" in navigator` fallback."
+
+P72. **`site/guides/auth.md:21`, step 3 (F5).** Before: "A tab opened while an `updateAuth` is pending waits for it". After: "A tab that connects while an `updateAuth` is pending waits for it".
+
+P73. **`docs/releases/0.3.0.md:133-134` (F5).** Before: "(one opened during a pending `updateAuth` waits for it". After: "(one that connects during a pending `updateAuth` waits for it".
+
+P74. **`docs/guides/patterns.md:70-71` (F3).** Before: "For a logout, call `client.clearAll()`: it also reaches the other SharedWorkers of the origin of 0.3.0 or later, …". After: "A `clearAll` keeps the fetcher's context in place, so a logout replaces the context with `updateAuth` first, then calls `client.clearAll()`, which also reaches the other SharedWorkers of the origin of 0.3.0 or later, …".
+
+P75. **`docs/guides/patterns.md:155`, Logout (F3).** Before: "**Logout.** One `client.clearAll()` from a tab of the SharedWorker empties every cache, …". After: "**Logout.** A logout replaces the fetcher's context with `updateAuth` first, since a clear keeps the context in place. Then one `client.clearAll()` from a tab of the SharedWorker empties every cache, …".
+
+P76. **`site/guides/patterns.md:49` (F3).** Before: "for a logout across workers, call `clearAll()`, which also reaches …". After: "for a logout across workers, replace the context with `updateAuth` first, since a clear keeps it in place, then call `clearAll()`, which also reaches …".
+
+`docs/INDEX.md`, re-measured with these edits (`wc -c`, 1 KB = 1,000 bytes): `docs/guides/patterns.md` 13.9 KB (13,871 bytes); `site/` 320.0 KB (319,972 bytes) of Markdown in 42 tracked pages, `site/api/` excluded; `docs/releases/` stays 30.9 KB (30,880 bytes).
+
+### Results (settle round 1)
+
+- `bunx vitest run reference/shared/test/auth.test.ts examples/react-lwcharts/test/tokens.test.ts examples/react-lwcharts/test/auth-refresh.test.ts examples/react-lwcharts/test/keep-client.test.ts`: 4 files, 17 tests passed.
+- `bunx tsc --noEmit -p reference/shared` and `bunx tsc --noEmit -p examples/react-lwcharts` (both `include` `test`): exit 0. Each commit's pre-commit hook ran Biome and the typecheck: passed.
+- `bun run knip` after adding `tokens.test.ts`: no issue (two configuration hints only).
+- `bun scripts/test-clocks.ts`: 253 files clean.
+- `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams in 106 pages parse).
+- `bun run build`, then `bun run docs:run`: both exit 0, 13 snippets ok.
+- Full CI (`heavy-run.sh "142 s1-fixes ci" bun run ci`) runs on the clean commit that adds this record, so its `ci-verified-stamp` names that commit; its result is reported with the step.
