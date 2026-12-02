@@ -132,13 +132,18 @@ that each protection on the path from `main` to npm is still in place.
      for a Keep a Changelog file, not a full CommonMark parser: it reads `##` (ATX) release headings
      only, and checks the `## [Unreleased]` entries line by line. It refuses on doubt any line of
      hyphens below a run of lines one of which starts with `[Unreleased]` or `[X.Y.Z]`, so a setext
-     release heading, on one line or wrapped over several, is never missed; a run ends at a blank
-     line, a fence, a heading, a thematic break, a setext underline or a list or block-quote line, so
+     release heading, on one line or wrapped over several, is refused; a run ends at a blank line, a
+     fence, a heading, a thematic break, a setext underline or a list or block-quote line, so
      `Notes on` / `[0.3.0]` / `---` is refused too: write such text so that no line starts with the
-     bracketed version. By design the entry check does not parse HTML comments or character
-     entities (one with a letter in it counts as an entry), nor a link reference definition's title
-     on a line of its own, and does not read a setext heading inside a block quote or a list item as
-     a heading; these are documented limits, not bugs. It writes the result to a temporary file
+     bracketed version. A marker line that cannot interrupt a CommonMark paragraph, such as
+     `2) note`, a bare `*` or a marker indented four spaces, still ends the run, so a setext heading
+     wrapped over such a line is not refused. A fence opened inside a list item is held open until
+     its closing fence, not closed by a line at column 0 that ends the list item, so a `##` heading
+     before that closing fence is not read. By design the entry check does not parse HTML comments
+     or character entities (one with a letter in it counts as an entry), nor a link reference
+     definition's title on a line of its own, and does not read a setext heading inside a block
+     quote or a list item as a heading; these are documented limits, not bugs. It writes the result
+     to a temporary file
      beside `CHANGELOG.md` and renames it over the file, so a failed write leaves the file as it
      was. Do not run git-cliff on `CHANGELOG.md` directly: `--prepend` puts the new heading above
      `## [Unreleased]`, away from the entries, and `-o` rewrites the whole file;

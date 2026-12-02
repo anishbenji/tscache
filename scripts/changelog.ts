@@ -238,11 +238,15 @@ function hasEntry(body: readonly string[]): boolean {
  *   (`## [Unreleased] ##`, `##  [0.2.0]  -  date`).
  * - Headings it refuses: a line of hyphens below a run of lines any of which starts with
  *   `[Unreleased]` or `[X.Y.Z]` throws, so a setext release heading, on one line or wrapped over
- *   several, is never missed. A run ends at a blank line, a fence, an ATX heading, a thematic
- *   break, a setext underline or a line with a list or block-quote marker. The check refuses on
- *   doubt: such text below other words (`Notes on` / `[0.3.0]` / `---`) throws too.
+ *   several, is refused. A run ends at a blank line, a fence, an ATX heading, a thematic break, a
+ *   setext underline or a line with a list or block-quote marker. The check refuses on doubt: such
+ *   text below other words (`Notes on` / `[0.3.0]` / `---`) throws too. A marker line that cannot
+ *   interrupt a CommonMark paragraph (`2) note`, a bare `*`, a marker indented four spaces) still
+ *   ends the run, so a setext heading wrapped over such a line is not refused.
  * - Headings it does not read: ones inside a block quote or a list item, and HTML headings; the
- *   file uses none.
+ *   file uses none. A fence opened inside a list item is held open until its closing fence, not
+ *   closed by a line at column 0 that ends the list item, so a `##` heading before that closing
+ *   fence is not read.
  * - Entries, checked line by line: an entry is a line, not a heading once its leading list and
  *   block-quote markers are removed (`> ### Fixed` is a heading), that still holds a letter or a
  *   digit: `- -`, `> -`, `- 1.` and `---` are not entries, nor is a link reference definition's
