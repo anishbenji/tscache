@@ -76,6 +76,7 @@ describe("versionOf", () => {
       ["--tag", "v0.3.00"],
       ["v0.3.0"],
       ["--tag", "v0.3.0", "--prepend"],
+      ["--other", "v0.3.0"],
     ]) {
       expect(() => versionOf(args)).toThrow(/usage: bun run changelog/);
     }
@@ -138,6 +139,24 @@ describe("release", () => {
     // A backtick line with an info string opens a fence but never closes one.
     const entries =
       "- A fence:\n\n  ```md\n  ```ts\n  ## [0.3.0] - 2026-12-05\n  ```\n\n- After.";
+    const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n\n${OLDER}`,
+    );
+  });
+
+  it("ends a fence only at a line of its own fence character", () => {
+    // A tilde line does not close a backtick fence, so the 0.3.0 heading is still code.
+    const entries =
+      "- A fence:\n\n  ```md\n  ~~~\n  ## [0.3.0] - 2026-12-05\n  ```\n\n- After.";
+    const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n\n${OLDER}`,
+    );
+  });
+
+  it("takes fenced code holding text for an entry", () => {
+    const entries = "```ts\nconst x = 1;\n```";
     const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
     expect(release(before, HEADING, "0.3.0")).toBe(
       `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n\n${OLDER}`,
@@ -368,6 +387,8 @@ describe("release", () => {
       "Fixed\n-",
       // A heading-only list item opens no paragraph, so `Added` starts a setext heading.
       "- ### Fixed\nAdded\n---",
+      // An empty list item opens no paragraph either.
+      "-\nFixed\n---",
       // A fence's info string is not an entry.
       "```md\n```",
     ]) {
