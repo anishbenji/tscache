@@ -691,6 +691,44 @@ describe("check-doc-anchors: the command", () => {
     ]);
   });
 
+  it("reports the expanded-page line for an anchor an include split over two lines assembles inside an own-line include (step 165 R7-4)", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // VitePress matches a directive across a line break, so the PART.txt include still assembles
+    // the line that reads the same as FRAG.md:2, though neither of its lines holds a directive.
+    const code = await runRepository({
+      "site/page.md": "Intro.\n\n<!--@include: ../OUTER.md-->\n",
+      "OUTER.md": `Outer.\n\n<!--@include: ./FRAG.md{1,1}-->\n\n<!--@include:\n./PART.txt-->(${BLOB}${A})\n`,
+      "FRAG.md": `Fragment.\n[\`${A}#gone\`](${BLOB}${A})\n`,
+      "PART.txt": `[\`${A}#gone\`]`,
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [
+        `site/page.md, line 13 of the page with its includes expanded: ${A}#gone: ${A} declares no gone`,
+      ],
+    ]);
+  });
+
+  it("reports an anchor on the included file's own line when an own-line include runs over two lines (step 165 R7-4)", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Alone on its lines, the split directive is an own-line include: VitePress writes the pair
+    // around INNER.md, and every line inside it is a raw line's copy.
+    const code = await runRepository({
+      "site/page.md": "Intro.\n\n<!--@include:\n  ../INNER.md\n-->\n",
+      "INNER.md": `Inner.\n\n[\`${A}#gone\`](${BLOB}${A})\n`,
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [`INNER.md:3: ${A}#gone: ${A} declares no gone`],
+    ]);
+  });
+
   it("reports the expanded-page line for an anchor two adjacent includes assemble inside an own-line include", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     // With nothing but the two directives on its line, the line still assembles one no raw line

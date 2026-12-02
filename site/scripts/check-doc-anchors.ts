@@ -27,11 +27,12 @@
 //     and `<!-- @include-end -->` lines VitePress writes around one) names
 //     the included file's own line when exactly one raw line of the page
 //     and the files it includes reads the same, and that line, its file
-//     read on its own, holds the anchor, and no raw line of the page or of
-//     the files it includes holds an inline include (an include directive
-//     beside other text on its line), which can assemble a line that reads
-//     the same as one a range leaves out. Otherwise it names its line on
-//     the expanded page.
+//     read on its own, holds the anchor, and neither the page nor a file it
+//     includes holds an inline include (an include directive with other
+//     text before its start or after its end on those lines, matched over
+//     the whole file as VitePress matches it, so also across a line
+//     break), which can assemble a line that reads the same as one a range
+//     leaves out. Otherwise it names its line on the expanded page.
 //   - Sources are parsed by TypeScript 6's compiler API (the site's TypeDoc
 //     pins it; TypeScript 7 has no JS API). A symbol resolves when the file
 //     declares it at top level (a function, class, variable, type,
@@ -540,10 +541,9 @@ interface Shown {
  * lines (`insideIncludes`), which it writes around an own-line Markdown include, is reported on the
  * included file's own line when exactly one raw line of the page and the files it includes reads
  * the same, and that line, its file read on its own, holds an anchor with the same file and symbol,
- * unless a raw line of the page or of the files it includes holds an inline include
- * (`assemblesLine`); any other is `expanded`. An included file whose own parse throws (a range can
- * leave out frontmatter that does not parse) attributes nothing: its anchors are reported on the
- * expanded page. An anchor two pages show at the same place with the same target is listed once.
+ * unless the page or a file it includes holds an inline include (`holdsInlineInclude`); any other
+ * is `expanded`. An included file whose own parse throws (a range can leave out frontmatter that
+ * does not parse) attributes nothing: its anchors are reported on the expanded page. An anchor two pages show at the same place with the same target is listed once.
  * Also returns the Markdown files the includes read (`Shown.included`).
  */
 async function shownAnchors(
@@ -588,7 +588,7 @@ async function shownAnchors(
     // Only an inline include assembles a line no raw line holds whole; with none, every line inside
     // a pair is a raw line's copy, so a unique text match places it exactly.
     const assembles = [pageText, ...files.map((f) => f.lines)].some((raw) =>
-      raw.some(assemblesLine),
+      holdsInlineInclude(raw.join("\n")),
     );
     for (const a of find(page, src)) {
       const line = toPage(a.line);
@@ -613,14 +613,28 @@ async function shownAnchors(
 const INCLUDE_DIRECTIVE = /<!--\s*@include:\s*(.*?)\s*-->/g;
 
 /**
- * Whether `line` holds an include directive beside other text or beside another directive: an
- * inline include.
+ * Whether `text`, a file's whole source, holds an inline include: an include directive that is not
+ * on its own line as VitePress's `isOwnLine` reads it, with other text before its start or after
+ * its end on those lines. The source is matched whole, as VitePress matches it, so a directive
+ * that runs over several lines counts, and a directive beside another one is beside other text.
  */
-function assemblesLine(line: string): boolean {
-  const hits = line.match(INCLUDE_DIRECTIVE) ?? [];
+function holdsInlineInclude(text: string): boolean {
+  return [...text.matchAll(INCLUDE_DIRECTIVE)].some(
+    (match) => !isOwnLine(text, match.index, match[0].length),
+  );
+}
+
+/**
+ * VitePress's `isOwnLine` (`plugins/include.ts`): `src` holds nothing but whitespace before
+ * `offset` on its line and after `offset + length` on its line.
+ */
+function isOwnLine(src: string, offset: number, length: number): boolean {
+  const before = src.lastIndexOf("\n", offset - 1) + 1;
+  const newline = src.indexOf("\n", offset + length);
+  const after = newline === -1 ? src.length : newline;
   return (
-    hits.length > 1 ||
-    (hits.length === 1 && line.replace(INCLUDE_DIRECTIVE, "").trim() !== "")
+    src.slice(before, offset).trim() === "" &&
+    src.slice(offset + length, after).trim() === ""
   );
 }
 
