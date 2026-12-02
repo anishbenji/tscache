@@ -14,10 +14,13 @@ With tokens, the flow is:
 2. The fetcher sends it, and **throws `AuthInvalidError`** when the backend refuses it.
 3. The worker marks credentials invalid and **broadcasts `authInvalid` to every tab connected to it**,
    once each time credentials become invalid, with the `context` the refused fetch carried. With a
-   SharedWorker that is every tab of the origin; in a fallback it is one tab (see below).
+   SharedWorker those are the tabs that share that worker, not always every tab of the origin: a
+   deploy's two generations run separate SharedWorkers, and so do pages that name the fetcher module by
+   different strings ([One SharedWorker per generation](/guides/workers#one-sharedworker-per-generation));
+   in a fallback it is one tab (see below).
 4. While credentials are invalid, no fetch runs: `get` does not wait, and the affected ranges come back
-   at once as misses with reason `'auth-pending'`. A tab that connects while credentials are still
-   invalid gets `'auth-pending'` too, and hears the same `authInvalid` once, right after it connects (a
+   at once as misses with reason `'auth-pending'`. A tab that connects to that worker while credentials
+   are still invalid gets `'auth-pending'` too, and hears the same `authInvalid` once, right after it connects (a
    listener attached right after `await createClient(...)` receives it), so its own handler refreshes
    or adopts the current tokens. A tab waits for the auth updates already queued when it connects, and
    hears nothing if they restore the credentials. Opening a tab never makes credentials valid again,
@@ -35,7 +38,10 @@ With tokens, the flow is:
    since it passes the tokens it saved to `updateAuth`. So log out in every tab, and in each remove the
    stored credential, call `updateAuth` and then `clearAll` under the refresh's Web Lock, by the same
    `lockName` ([below](#refreshing-once-across-tabs)): the lock closes the race with a refresh in
-   progress, since the refresh calls `updateAuth` before it releases the lock. The refresh snippet needs
+   progress, since the refresh calls `updateAuth` before it releases the lock. It does not cover a tab
+   still starting, which read the stored token before the logout or had no client yet when the logout
+   was announced: once its `createClient` resolves, it reads the stored credential again and logs out
+   if it is gone. The refresh snippet needs
    Web Locks, so a secure context; without them it reports the session lost instead of refreshing, and
    the logout's steps run unlocked. A rejected removal or switch is a failed logout: retry it, then call
    `clearAll()` again. A logout waits for a refresh in progress and for its own credential removal, so
@@ -47,7 +53,9 @@ With tokens, the flow is:
    the session, as does a `get` already in flight at the clear when it asks once more for what is
    missing. So call `clearAll()` again once the sign-out request has succeeded (the server confirmed
    the session is revoked), even if you stop those reads before the logout, which only avoids fetching
-   in between; a sign-out that fails is a failed logout — stop those reads (or keep them stopped), retry
+   in between. That clear does not reach another tab's dedicated worker or in-process engine, so in
+   practice every tab clears again once it learns the sign-out request succeeded, and keeps its reads
+   stopped until then; a sign-out that fails is a failed logout — stop those reads (or keep them stopped), retry
    it, then call `clearAll()` again ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 5. Any tab refreshes and calls `client.updateAuth(newContext)`. The fetcher's optional `updateAuth` hook
    runs, the new context takes effect, and fetching resumes.
@@ -74,7 +82,7 @@ hosting a tab has.
 
 ## Refreshing once across tabs
 
-With a SharedWorker, every tab hears `authInvalid`. With a rotating refresh token, each refresh token works once, and many
+With a SharedWorker, every tab connected to it hears `authInvalid`. With a rotating refresh token, each refresh token works once, and many
 servers revoke the whole session when a spent one comes back; if every tab refreshed, all but the first
 would present a spent token. The examples' snippet refreshes under a Web Lock, one tab at a time: a tab
 that gets the lock after another's refresh compares the stored access token with the refused one (the

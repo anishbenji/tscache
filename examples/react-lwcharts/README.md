@@ -41,9 +41,10 @@ token can be used once, and the backend counts any second use as `reused`.
 
 **Decision shown: `authInvalid` reaches every tab, with the refused
 context.** The next tail fetch is refused, the fetcher throws
-`AuthInvalidError`, and the worker sends `authInvalid` to every tab,
-together with the fetcher context the refused fetch carried (N33). Each tab
-runs the refresh snippet (`src/auth-refresh.ts`), which waits on a Web Lock.
+`AuthInvalidError`, and the worker sends `authInvalid` to every tab
+connected to it, together with the fetcher context the refused fetch
+carried (N33). Each tab runs the refresh snippet (`src/auth-refresh.ts`),
+which waits on a Web Lock.
 The first tab to get the lock refreshes and stores the new tokens in
 `localStorage`; each tab after it finds that the refused token was already
 replaced and adopts the new tokens instead of refreshing again. All tabs

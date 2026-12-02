@@ -81,8 +81,10 @@ Cookie-based authentication needs no tscache code: cookies go with the worker's 
 and logout").
 
 With tokens, the fetcher receives them in its `context`, throws `AuthInvalidError` (from
-`@anishbenji/tscache/fetcher`) when the backend refuses one, and every tab hears `authInvalid` with the refused
-context (design (b), architecture §6.2, N33). That holds with a SharedWorker. With dedicated workers each tab has its own worker, and in-process
+`@anishbenji/tscache/fetcher`) when the backend refuses one, and every tab connected to the worker whose fetch was
+refused hears `authInvalid` with the refused context (design (b), architecture §6.2, N33). With a SharedWorker those
+are the tabs that share it, not always every tab of the origin: a deploy's two generations run separate
+SharedWorkers, and so do pages that name the fetcher module by different strings. With dedicated workers each tab has its own worker, and in-process
 (no worker) each client has its own engine, each with its own credential state, so `authInvalid`
 reaches only the tab whose fetch was refused and `updateAuth` restores only that tab's worker, or that
 client's engine. The other tabs hear their own

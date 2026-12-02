@@ -141,6 +141,13 @@ queued behind the logout finds no refresh token and ends the session through `on
 
 <<< @/snippets/persistence.ts#logout{ts}
 
+The lock does not cover a tab still starting. One that read the stored credential before the logout
+and connects after it, or that had no client yet when the logout was announced to the tabs, installs
+the earlier credential again and never runs `logout`. Close that race in the starting tab: once
+`createClient` resolves, and the tab listens for the logout announcement, read the stored credential
+again and run `logout` if it is gone. Alternatively, read the stored credential and connect under the
+same lock, which then holds up every logout and refresh until the connection is made.
+
 The lock closes that race only when both take the same one: pass `logout` the `lockName` the refresh
 is given (both default to `tscache-auth-refresh`). It closes it only because the refresh calls
 `updateAuth` before it releases the lock, as the refresh snippet does: a refresh that switches after
@@ -182,9 +189,13 @@ what is missing ([Versions and watermarks](/concepts/freshness#the-dataset-versi
 cookie. So with a cookie session, always call `clearAll()` again once the sign-out request has
 succeeded (the server confirmed the session is revoked): that clear drops the responses of fetches
 issued before it, and a fetch after it no longer carries a session the server accepts. Stopping those
-reads before the logout only avoids fetching in between; it does not replace the second clear. A
-sign-out that fails is a failed logout: stop those reads (or keep them stopped), retry it, then call
-`clearAll()` again.
+reads before the logout only avoids fetching in between; it does not replace the second clear. That
+clear reaches the calling tab's worker or engine and, through the relay below, the SharedWorkers that
+take part in the workers' channel, but not another tab's dedicated worker or in-process engine, which
+keeps what its own reads fetched with the cookie. So the second clear must run in every tab whose
+worker or engine the relay does not reach: in practice, every tab calls `clearAll()` again once it
+learns the sign-out request succeeded, and keeps its reads stopped until then. A sign-out that fails
+is a failed logout: stop those reads (or keep them stopped), retry it, then call `clearAll()` again.
 
 `updateAuth` reaches the calling client's worker, or in-process its engine, and no other: a tab served
 by another worker, or by an engine of its own, replaces its own context at its logout.

@@ -388,9 +388,10 @@ type RequestId = string;
 
 interface ClientEvents {
   // ── client-scoped ──
-  /** Fetcher signaled auth failure. Broadcast to ALL tabs (design "b").
-      A tab that connects while auth is invalid receives it once, right
-      after its handshake (#106 C, step 142).
+  /** Fetcher signaled auth failure. Broadcast to every tab connected to
+      the worker whose fetch was refused (design "b"). A tab that
+      connects to that worker while auth is invalid receives it once,
+      right after its handshake (#106 C, step 142).
       `context` is the fetcher context the refused fetch was issued with
       (N33), so a tab refreshes only when its credential is the refused one. */
   authInvalid: { error: { name: string; message: string }; context: unknown };
