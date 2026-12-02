@@ -127,9 +127,13 @@ that each protection on the path from `main` to npm is still in place.
      missing, holds no entry (only blank lines, group headings such as `### Fixed` or
      `> ### Fixed`, link reference definitions such as `[unreleased]: <url>`, wrapped ones
      included, HTML comments, or text with no letter or digit, such as `-`, `- -`, `- ...` or
-     `---`) or is not the first section, or when the file already has an `X.Y.Z`
-     section, however its heading is spaced (`##  [X.Y.Z]`, `## X.Y.Z`). It reads the file with
-     markdown-it, the CommonMark parser the documentation site renders it with: a section starts at
+     `---`) or is not the first section, when a line of text under `## [Unreleased]` starts like a
+     footnote definition (`[^note]: text`), or when a level-2 heading of the file already names
+     `X.Y.Z` anywhere in its text (`##  [X.Y.Z]`, `## [X.Y.Z](<url>) - <date>`, `## vX.Y.Z`; not
+     `1X.Y.Z` or `X.Y.Z1`). It reads the file as CommonMark with markdown-it, the parser the
+     documentation site renders it with, but without VitePress's extensions: site-only syntax (raw
+     HTML, Vue interpolation, footnotes) is kept out of entries by the entry rule in
+     [The changelog](#the-changelog), not read as the site renders it. A section starts at
      a level-2 heading at the top level of the file, so a heading inside fenced or indented code, a
      list item or a block quote starts none, and a fence opened in a list item or a block quote
      ends where CommonMark ends it. It refuses a level-2 setext heading (text underlined with
@@ -215,7 +219,8 @@ hand for the people who use the package or read the documentation site, which sh
   entry under `## [Unreleased]`, in the same pull request. An entry says what changed for a user and
   why it matters. It names no step, review round, decision number, internal tool or agent. It holds
   no raw HTML and no `{{ ... }}` outside code spans: the site compiles the file as a VitePress page,
-  where both are read as Vue template.
+  where both are read as Vue template. It uses no footnotes: the site drops a footnote nothing
+  refers to, and `bun run changelog` refuses a footnote definition under `## [Unreleased]`.
 - Entries go under the group that fits: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, or
   `Documentation` for a change to the documentation site alone. A breaking change says so at the
   start of its entry. A fix to something added since the last release changes that entry instead

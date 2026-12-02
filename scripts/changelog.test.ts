@@ -435,6 +435,69 @@ describe("release", () => {
     }
   });
 
+  it("refuses a version the file names anywhere in a heading's text (step 165 R6-1)", () => {
+    for (const named of [
+      "## [0.2.0]- 2026-11-17",
+      "## [0.2.0](https://example.com) - 2026-11-17",
+      "## v0.2.0",
+      "## **0.2.0**",
+      "## \\[0.2.0\\]",
+      "## `0.2.0`",
+      "## 0&#46;2.0",
+    ]) {
+      expect(
+        () =>
+          release(
+            `${HEADER}\n${UNRELEASED}\n${OLDER.replace("## [0.2.0] - 2026-11-17", named)}`,
+            "## [0.2.0] - 2026-12-05",
+            "0.2.0",
+          ),
+        named,
+      ).toThrow("already has a section for 0.2.0");
+    }
+    // A setext heading's line break separates `1` from `0.2.0`; it does not make `10.2.0`.
+    expect(() =>
+      release(
+        `${HEADER}\n${UNRELEASED}\n${TOP}Notes 1\n0.2.0\n---\n\n${OLDER.replace("## [0.2.0]", "## [0.1.5]")}`,
+        "## [0.2.0] - 2026-12-05",
+        "0.2.0",
+      ),
+    ).toThrow("already has a section for 0.2.0");
+  });
+
+  it("does not read a version inside a longer one (step 165 R6-1)", () => {
+    for (const other of [
+      "## [10.2.0] - 2026-11-17",
+      "## [0.2.01] - 2026-11-17",
+    ]) {
+      const before = `${HEADER}\n${UNRELEASED}\n${OLDER.replace("## [0.2.0] - 2026-11-17", other)}`;
+      expect(release(before, "## [0.2.0] - 2026-12-05", "0.2.0"), other).toBe(
+        before.replace(
+          "## [Unreleased]\n",
+          "## [Unreleased]\n\n## [0.2.0] - 2026-12-05\n",
+        ),
+      );
+    }
+  });
+
+  it("refuses a footnote definition under unreleased (step 165 R6-2)", () => {
+    for (const [entries, line] of [
+      ["[^background]: Pending issue for next cycle.", 9],
+      ["- A fix.\n- [^a]: some text", 10],
+      ["> A note\n> [^a]: some text", 10],
+    ] as const) {
+      const before = `${HEADER}\n## [Unreleased]\n\n### Fixed\n\n${entries}\n\n${OLDER}`;
+      expect(() => release(before, HEADING, "0.3.0"), entries).toThrow(
+        `CHANGELOG.md line ${line} defines a footnote, which the changelog does not use`,
+      );
+    }
+    // A footnote's text in a code span is no definition.
+    const before = `${HEADER}\n## [Unreleased]\n\n- Explains \`[^a]: note\` syntax.\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+    );
+  });
+
   it("reads a setext heading that names no release as a section, as the site does", () => {
     // `Notes` underlined is a level-2 heading, so `- A fix.` is under it, not under unreleased.
     expect(() =>

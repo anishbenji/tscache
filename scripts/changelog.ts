@@ -31,12 +31,6 @@ const FILE = `${ROOT}CHANGELOG.md`;
 /** The exact heading git-cliff prints for a release (cliff.toml). */
 const RELEASE = /^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$/;
 /**
- * A release's heading text in the file, however it is spaced: Markdown renders `## [0.2.0] - date  `
- * and `##  [0.2.0]` as the same heading as the one git-cliff prints, and `## 0.2.0` names the
- * version too.
- */
-const RELEASED = /^(?:\[(\d+\.\d+\.\d+)\]|(\d+\.\d+\.\d+))(?:\s|$)/;
-/**
  * A line of heading text that starts like a release heading (`[Unreleased]` or `[X.Y.Z]`), not a
  * link reference definition (`[0.2.0]: url`).
  */
@@ -47,10 +41,15 @@ const WORDY = /[\p{L}\p{N}]/u;
 const TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/;
 
 /**
- * The CommonMark parser the documentation site renders the file with (VitePress uses markdown-it
- * with raw HTML enabled), so the script reads the file's blocks as the site shows them.
+ * The site's parser, markdown-it with raw HTML enabled, as VitePress configures it, but without
+ * VitePress's extensions: the script reads the file as CommonMark. Site-only syntax (raw HTML, Vue
+ * interpolation, footnotes) is kept out of entries by the entry rule in docs/releasing.md, not
+ * read as the site renders it; a footnote definition under `## [Unreleased]` is refused
+ * (`refuseFootnotes`).
  */
 const md = new MarkdownIt({ html: true });
+/** A footnote definition's start (`[^note]:`), which markdown-it without its plugin reads as text. */
+const FOOTNOTE = /^\[\^[^\s\]]+\]:/;
 
 /**
  * The version a `--tag vX.Y.Z` argument names, as `X.Y.Z`; throws on anything else, a number with
@@ -80,6 +79,11 @@ interface Section {
   line: number;
   /** Its text as written, without the `##` markers or the setext underline. */
   text: string;
+  /**
+   * Its text as the site shows it: link, emphasis and escape markup dropped, code spans' text
+   * kept, and a line break read as one.
+   */
+  rendered: string;
   /** Whether it is a setext heading, underlined with hyphens, rather than a `##` heading. */
   setext: boolean;
 }
@@ -93,15 +97,32 @@ function sections(tokens: readonly Token[]): Section[] {
       token.tag === "h2" &&
       token.level === 0
     ) {
+      const inline = tokens[open + 1];
       found.push({
         open,
         line: token.map?.[0] ?? 0,
-        text: (tokens[open + 1]?.content ?? "").trim(),
+        text: (inline?.content ?? "").trim(),
+        rendered: (inline?.children ?? []).map(renderedText).join(""),
         setext: token.markup === "-",
       });
     }
   });
   return found;
+}
+
+/** The text an inline child shows, with a line break as `\n` so it never joins two numbers. */
+function renderedText(child: Token): string {
+  switch (child.type) {
+    case "text":
+    case "text_special":
+    case "code_inline":
+      return child.content;
+    case "softbreak":
+    case "hardbreak":
+      return "\n";
+    default:
+      return "";
+  }
 }
 
 /** Whether an inline child shows a letter or a digit: text, a code span, or an image. */
@@ -170,6 +191,25 @@ function linesOf(changelog: string): { raw: string[]; lines: string[] } {
 }
 
 /**
+ * Throws on a line of text in `tokens`, the body of the `## [Unreleased]` section, that starts like
+ * a footnote definition (`[^note]: text`), naming that line of the file. The site reads it as a
+ * footnote and drops it when nothing refers to it; this script would read it as text and so as an
+ * entry.
+ */
+function refuseFootnotes(tokens: readonly Token[]): void {
+  for (const token of tokens.filter((t) => t.type === "inline")) {
+    const at = token.content
+      .split("\n")
+      .findIndex((text) => FOOTNOTE.test(text.trimStart()));
+    if (at !== -1) {
+      throw new Error(
+        `CHANGELOG.md line ${(token.map?.[0] ?? 0) + at + 1} defines a footnote, which the changelog does not use`,
+      );
+    }
+  }
+}
+
+/**
  * Throws on a setext level-2 heading any line of whose text starts like a release heading
  * (`RELEASE_TEXT`), naming that line of the file.
  */
@@ -192,7 +232,7 @@ function refuseSetextReleases(
 
 /**
  * The `## [Unreleased]` section among `found`; throws unless it is the first section and the only
- * one, or when a section already names `version`.
+ * one, or when a section already names `version` anywhere in its text.
  */
 function unreleasedOf(found: readonly Section[], version: string): Section {
   const unreleased = found.filter(
@@ -207,11 +247,12 @@ function unreleasedOf(found: readonly Section[], version: string): Section {
       "CHANGELOG.md must have one ## [Unreleased] section, above every release",
     );
   }
-  const names = (s: Section) => {
-    const named = RELEASED.exec(s.text);
-    return (named?.[1] ?? named?.[2]) === version;
-  };
-  if (found.some(names)) {
+  // Anywhere in the shown text, so no heading shape (`## [X.Y.Z](url)`, `## [X.Y.Z]- date`,
+  // `## vX.Y.Z`) escapes it; a version is never read inside a longer one (`1X.Y.Z`, `X.Y.Z1`).
+  const named = new RegExp(
+    `(?<![\\d.])${version.replaceAll(".", "\\.")}(?![\\d.])`,
+  );
+  if (found.some((s) => named.test(s.rendered))) {
     throw new Error(`CHANGELOG.md already has a section for ${version}`);
   }
   return first;
@@ -221,11 +262,13 @@ function unreleasedOf(found: readonly Section[], version: string): Section {
  * Moves the entries under `## [Unreleased]` below `heading`, the release's `## [X.Y.Z] - date`
  * line, and puts an empty `## [Unreleased]` above it. Throws, changing nothing, unless the file's
  * first section is its only `## [Unreleased]` and holds an entry, and `heading` names `version`,
- * which no section of the file names yet, however its heading is spaced. The heading is spliced in
- * after the `## [Unreleased]` line, with that line's ending: every other byte of the file, line
- * endings and whitespace included, is returned as it was.
+ * which no section's heading names anywhere in its text yet (`## [X.Y.Z](url)`, `## vX.Y.Z`; not
+ * `1X.Y.Z` or `X.Y.Z1`). The heading is spliced in after the `## [Unreleased]` line, with that
+ * line's ending: every other byte of the file, line endings and whitespace included, is returned
+ * as it was.
  *
- * It reads the file with markdown-it, the CommonMark parser of the documentation site:
+ * It reads the file as CommonMark with markdown-it, the site's parser without VitePress's
+ * extensions:
  *
  * - A section starts at a level-2 heading at the top level of the file. A heading inside fenced or
  *   indented code, a list item or a block quote starts none, and a fence opened inside a list item
@@ -236,6 +279,8 @@ function unreleasedOf(found: readonly Section[], version: string): Section {
  * - An entry is a letter or a digit that the section shows outside its headings (`hasEntry`): not
  *   `- ...`, `---`, an empty list item, an HTML comment, or a link reference definition, however
  *   it is wrapped (`[ref]:` above an indented URL).
+ * - A line of text under `## [Unreleased]` that starts like a footnote definition (`[^note]:`) is
+ *   refused (`refuseFootnotes`): the changelog uses no footnotes.
  * - A carriage return that is not followed by a line feed is refused (`linesOf`).
  */
 export function release(
@@ -256,7 +301,9 @@ export function release(
   refuseSetextReleases(found, lines);
   const unreleased = unreleasedOf(found, version);
   // The section's tokens: after its heading's open, inline and close tokens, up to the next section.
-  if (!hasEntry(tokens.slice(unreleased.open + 3, found[1]?.open))) {
+  const body = tokens.slice(unreleased.open + 3, found[1]?.open);
+  refuseFootnotes(body);
+  if (!hasEntry(body)) {
     throw new Error(
       "CHANGELOG.md has nothing under ## [Unreleased] to release",
     );
