@@ -321,9 +321,9 @@ function unreleasedOf(found: readonly Section[], version: string): Section {
  * first section is its only `## [Unreleased]` and holds an entry, and `heading` names `version`,
  * which no section's heading names anywhere in its text yet (`## [X.Y.Z](url)`, `## vX.Y.Z`; not
  * `1X.Y.Z` or `X.Y.Z1`), and no other section's heading names "unreleased" as a word, in any case
- * and however it is formatted (`## **[Unreleased]**`, `## Unreleased`, `## Unreleased notes`). The heading is spliced in after the `## [Unreleased]` line, with that
- * line's ending: every other byte of the file, line endings and whitespace included, is returned
- * as it was.
+ * and however it is formatted (`## **[Unreleased]**`, `## Unreleased`, `## Unreleased notes`).
+ * The heading is spliced in after the `## [Unreleased]` line, with that line's ending: every other
+ * byte of the file, line endings and whitespace included, is returned as it was.
  *
  * It reads the file as CommonMark with markdown-it, the site's parser without VitePress's
  * extensions:

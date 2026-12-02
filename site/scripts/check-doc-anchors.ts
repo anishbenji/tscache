@@ -543,8 +543,9 @@ interface Shown {
  * the same, and that line, its file read on its own, holds an anchor with the same file and symbol,
  * unless the page or a file it includes holds an inline include (`holdsInlineInclude`); any other
  * is `expanded`. An included file whose own parse throws (a range can leave out frontmatter that
- * does not parse) attributes nothing: its anchors are reported on the expanded page. An anchor two pages show at the same place with the same target is listed once.
- * Also returns the Markdown files the includes read (`Shown.included`).
+ * does not parse) attributes nothing: its anchors are reported on the expanded page. An anchor two
+ * pages show at the same place with the same target is listed once. Also returns the Markdown files
+ * the includes read (`Shown.included`).
  */
 async function shownAnchors(
   pages: readonly string[],
