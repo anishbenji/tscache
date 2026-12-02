@@ -17,10 +17,14 @@
 // agent types by accident (octal or backslash-newline tricks, fd-prefixed
 // heredocs, clustered wrapper options, spliced heredoc delimiters, shell
 // options between -c and its body). Closing them means reimplementing bash.
-// The backstop is `bun run ci`, which re-runs gitleaks and commitlint over
-// every commit on the branch, so a hook bypass is caught before merge however
-// it was done. For the same reason a guard crash lets the command through
-// rather than blocking every Bash call.
+// The backstop is `bun run ci`: it re-runs gitleaks and commitlint over
+// every commit on the branch, and the type check, Biome, Knip and the tests
+// on the checked-out tree, not per commit, so a bypassed secret scan or commit-message
+// check is caught per commit, and a commit that skipped the other checks is
+// caught only if that tree still fails them or review notices. It does not
+// repeat the pre-push push-email check (scripts/check-push-email.ts), which
+// needs the refs being pushed. Because `bun run ci` backs the guard up, a
+// guard crash lets the command through rather than blocking every Bash call.
 //
 // Frozen (user decision, 2026-10-03): change this file only in response to an
 // accident actually observed in this repository, with a regression case. It
