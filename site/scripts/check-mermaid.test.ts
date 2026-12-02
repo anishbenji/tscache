@@ -123,6 +123,32 @@ describe("check-mermaid: pages", () => {
     }
   });
 
+  it("counts a bare CR or a CRLF as a line ending when called directly", async () => {
+    // e2e/docs/pages.ts passes a page's raw text, not the text run() has made LF. The include
+    // makes the expanded text differ from the page, so its lines are mapped back to the page's.
+    const page = `# Page\n\nA.\n\n${FLOWCHART}\n<!--@include: ./part.md-->\n\nB.\n\n${SEQUENCE}`;
+    const dir = fixture({ "part.md": "Part.\n\nMore.\n" });
+    try {
+      const path = join(dir, "page.md");
+      for (const eol of ["\n", "\r", "\r\n"]) {
+        const diagrams = await find(
+          "page.md",
+          page.replaceAll("\n", eol),
+          path,
+        );
+        expect(
+          diagrams.map((d) => [d.line, d.expanded]),
+          JSON.stringify(eol),
+        ).toEqual([
+          [5, undefined],
+          [16, undefined],
+        ]);
+      }
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
   it("rejects a page with a hand-written Mermaid tag, naming the page", async () => {
     const tag = '<Mermaid id="m1" graph="x" />';
     for (const page of [

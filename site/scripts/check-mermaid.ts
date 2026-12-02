@@ -142,7 +142,10 @@ export async function diagramReader(
   root: string = ROOT,
 ): Promise<FindDiagrams> {
   const md = await renderer(root);
-  return async (file, markdown, path = file) => {
+  return async (file, raw, path = file) => {
+    // LF line endings, as VitePress reads a page, so a page with bare CRs or CRLFs maps its lines
+    // as `run` does for a caller that passes the file's raw text (e2e/docs/pages.ts).
+    const markdown = raw.replace(/\r\n?/g, "\n");
     const rendered: { path: string; src?: string } = { path };
     await md.renderAsync(markdown, rendered);
     const src = rendered.src ?? markdown;
