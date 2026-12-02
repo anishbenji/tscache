@@ -49,7 +49,8 @@ clearing](/concepts/invalidation)). For one view's housekeeping, `invalidate` in
 reaches its own worker only; for a logout across workers, replace the context with `updateAuth`
 first, since a clear keeps it in place, then call `clearAll()`, which also reaches the
 other SharedWorkers of the origin of 0.3.0 or later, within its
-[documented limits](/guides/persistence#sensitive-data-and-logout).
+[documented limits](/guides/persistence#sensitive-data-and-logout). `updateAuth` reaches only the
+caller's worker, so log out in every tab: each replaces its own worker's context before its clear.
 
 ## Memory
 
