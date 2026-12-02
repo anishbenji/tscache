@@ -975,3 +975,57 @@ file's tests, and the fixed file copied back; the file then ran green again (62 
 
 `bun run ci` runs under the heavy-job lock on the commit that records this section; its result goes
 to the director's report, since recording it here would change the head it ran on.
+
+## Post-round-6 settle (Neon re-check + Security run 12), not the gate
+
+Head `e2eef729`. Two reviews read `0d7b7bdc..e2eef729` (in `tscache-reports`,
+`reviews/step-165/`): the Neon re-check of lanes C and D (Gemini 4 Neon, `settle-r6-recheck.md`)
+raised 2 (1 P1, 1 P2), and security run 12 (Claude Opus 5.5, `security-12.md`) raised 3 (1
+low-medium, 1 low, 1 nit). Neon's P1 and S12.1 are the same finding, so 4 are unique. Every one is
+fixed. `packages/tscache/src/` and runtime code are not changed.
+
+| #      | Finding                                                                                                                                                                                                                                                                                                                                     | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SR6-F1 | Neon P1, S12.1. A footnote definition shaped like a link reference definition (`[^1]: https://example.com` above a lazy line, or `[^background]: foo` above a blank line and an indented paragraph) left no `inline` token, so `refuseFootnotes` missed it, while the site's footnote plugin read both lines as a footnote and dropped them | `43e57824`. `scripts/changelog.ts:216-239` (`refuseFootnoteReferences`, called at `:338-342` after `refuseFootnotes`) parses the Unreleased section's lines alone, from its heading's end to the next section, with an `env` object, and refuses when `env.references` holds a key starting with `^`, naming the line at which a prefix of the section first defines one. A definition in fenced or indented code never enters `env.references`, and one in an older section is outside the range. `scripts/changelog.test.ts:519`: both scenarios, and `> [^1]: url`, refused on their lines; a fenced `[^1]: url` under Unreleased and `[^old]: url` below `## [0.1.0]` are released |
+| SR6-F2 | S12.2. `FOOTNOTE` refused any whitespace in a label; the site's plugin refuses only U+0020, so `[^a<TAB>b]: Fixed the bug.` counted as an entry the site drops                                                                                                                                                                              | `43e57824`. `scripts/changelog.ts:56`: `FOOTNOTE` is `/^\[\^[^ \]]+\]:/`. `scripts/changelog.test.ts:512` refuses `[^a\tb]: Fixed the bug.` on line 9                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| SR6-F3 | S12.3 (nit). The lookahead `(?![\d.])` also rejected a trailing full stop, so `## Release 0.2.0.` did not name 0.2.0                                                                                                                                                                                                                        | `43e57824`. `scripts/changelog.ts:283`: the lookahead is `(?!\.?\d)`. `scripts/changelog.test.ts:468` refuses `## Release 0.2.0.`; "does not read a version inside a longer one (step 165 R6-1)" adds `## [0.2.0.1] - 2026-11-17`, still released                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| SR6-F4 | Neon P2. `<!--@include: ./PART1.txt--><!--@include: ./PART2.txt-->` stripped to an empty line under the `/g` replace, so `assemblesLine` returned false and the assembled line was attributed to a raw line                                                                                                                                 | `2db830b9`. `site/scripts/check-doc-anchors.ts:619-625` (`assemblesLine`) counts the directives with `line.match(INCLUDE_DIRECTIVE)` (which leaves `lastIndex` at 0): two or more, or one beside other text, assemble a line. `site/scripts/check-doc-anchors.test.ts:694`: two adjacent includes in an own-line `OUTER.md` assemble a dead link, reported as `site/page.md, line 13 of the page with its includes expanded`                                                                                                                                                                                                                                                           |
+
+### Fail-first runs
+
+| Command                                                                                                                                                                         | Before the fix                                                                                                                                                                                                                                                                                            | After                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `bunx vitest run scripts/changelog.test.ts site/scripts/check-doc-anchors.test.ts` with the new tests, `e2eef729`'s two source files copied over the fixed ones, put back after | 4 failed, 163 passed: "refuses a version followed by a full stop", "refuses a footnote label with a tab, …", "refuses a footnote definition CommonMark reads as a link reference definition" and "reports the expanded-page line for an anchor two adjacent includes assemble inside an own-line include" | 167 passed (65, 102) |
+
+### Mutants
+
+Each was applied with a one-occurrence string replace to the fixed file, run with the file's tests,
+and the fixed file copied back from a saved copy (`cmp` equal); the file then ran green again (65
+and 102 passed).
+
+- mutant: broke `key.startsWith("^")` to `key.startsWith("^^")` at `scripts/changelog.ts:231` ->
+  "refuses a footnote definition CommonMark reads as a link reference definition" failed; restored
+  & green.
+- mutant: broke `found[1]?.line ?? lines.length,` to `lines.length,` at `scripts/changelog.ts:341`
+  -> the same test failed (the `[^old]: url` below `## [0.1.0]` was refused); restored & green.
+- mutant: broke `FOOTNOTE`'s `[^ \]]` back to `[^\s\]]` at `scripts/changelog.ts:56` -> "refuses a
+  footnote label with a tab, which the site still reads as a footnote" failed; restored & green.
+- mutant: broke `(?!\\.?\\d)` back to `(?![\\d.])` at `scripts/changelog.ts:283` -> "refuses a
+  version followed by a full stop" failed; restored & green.
+- mutant: broke `(?!\\.?\\d)` to `(?!\\d)` at `scripts/changelog.ts:283` -> "does not read a
+  version inside a longer one (step 165 R6-1)" failed (`[0.2.0.1]`); restored & green.
+- mutant: broke `hits.length > 1 ||` to `false ||` at `site/scripts/check-doc-anchors.ts:622` ->
+  "reports the expanded-page line for an anchor two adjacent includes assemble inside an own-line
+  include" failed; restored & green.
+
+### Verification after the fixes
+
+| Command                                                                                                           | Result                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `bunx vitest run scripts/changelog.test.ts site/scripts/check-doc-anchors.test.ts`                                | 2 files, 167 passed (65, 102)                                                                     |
+| `bun run docs:check`                                                                                              | exit 0: `doc-anchors: 249 anchors in 43 pages resolve`, `mermaid: 12 diagrams in 107 pages parse` |
+| `biome check` on the four changed files, `bun run typecheck`, `tsc --noEmit -p site/scripts`                      | exit 0                                                                                            |
+| `CHANGELOG.md` from `## [0.2.0]` on (both `0.2.0` and `0.1.0`), this branch against `main` (`6d4a6a21`), `shasum` | identical (`47fae674…`); `CHANGELOG.md` is not changed by this settle                             |
+
+`bun run ci` runs under the heavy-job lock on the commit that records this section; its result goes
+to the director's report, since recording it here would change the head it ran on.
