@@ -152,23 +152,23 @@ the same steps unlocked. It runs them unlocked too when the lock request is refu
 begin (an opaque origin, a document no longer fully active); a refresh in progress in another tab can
 then still bring the earlier session back.
 
-A logout acts on one worker. Its switch reaches the calling tab's worker, or in-process its engine,
-and no other: another worker keeps its context, and what it fetched, until one of its own tabs
-replaces that context. A tab that connects with another account's credential, or an `updateAuth` with
-it, switches the context but drops nothing: what the earlier account fetched stays cached and is
-served, and a fetch issued under the earlier credential is still applied after the switch. So an
-application that switches accounts in one browser profile without relying on coordination between its
-tabs should scope its cache IDs by user or session, for example with the user's ID in every cache ID
-(`u/${userId}/candles/ACME/1m`), and bind each fetch to that same user: either the backend authorises
-the user the request names, or, with a token credential, the fetcher refuses a request whose `cacheId`
-names a user other than its context's, by throwing instead of fetching. With a session cookie only the
-backend can check, since the fetcher never sees the cookie. Without that binding, a worker still
-holding the earlier account's credential fetches the earlier account's data into the new account's
-cache. Scoping isolates reads between accounts by construction, but it does not delete the earlier
-account's records, in memory or on disk: only `clearAll()` removes them, and a tab still holding the
-earlier session can fetch them again afterwards. A reload does not take the place of the logout or of
-scoping: it resets only the page, and a SharedWorker keeps its context and memory while other tabs
-hold it.
+A logout acts on one worker. Its switch reaches the calling tab's worker, or in-process its engine, and
+no other: another worker keeps its context until one of its own tabs replaces it, since the `clearAll`
+relay empties a worker's caches but leaves its context in place. A tab that connects with another
+account's credential, or an `updateAuth` with it, switches the context but drops nothing: what the
+earlier account fetched stays cached and is served, and a fetch issued under the earlier credential is
+still applied after the switch. So an application that switches accounts in one browser profile without
+relying on coordination between its tabs should scope its cache IDs by user or session, for example
+with the user's ID in every cache ID (`u/${userId}/candles/ACME/1m`), and bind each fetch to that same
+user: either the backend authorises the user the request names, or, with a token credential, the
+fetcher refuses a request whose `cacheId` names a user other than its context's, by throwing instead of
+fetching. With a session cookie only the backend can check, since the browser, not the fetcher,
+attaches the cookie. Without that binding, a worker still holding the earlier account's credential
+fetches the earlier account's data into the new account's cache. Scoping isolates reads between
+accounts by construction, but it does not delete the earlier account's records, in memory or on disk:
+only `clearAll()` removes them, and a tab still holding the earlier session can fetch them again
+afterwards. A reload does not take the place of the logout or of scoping: it resets only the page, and
+a SharedWorker keeps its context and memory while other tabs hold it.
 
 A step that rejects must not hold up the clear, hence the `finally`. A removal that rejects skips the
 switch and leaves the stored credential for a tab or a refresh to read again; a fetcher `updateAuth`
