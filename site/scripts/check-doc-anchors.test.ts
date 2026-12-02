@@ -691,6 +691,28 @@ describe("check-doc-anchors: the command", () => {
     ]);
   });
 
+  it("reports the expanded-page line for an anchor two adjacent includes assemble inside an own-line include", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // With nothing but the two directives on its line, the line still assembles one no raw line
+    // holds whole, as in the inline-include case above.
+    const code = await runRepository({
+      "site/page.md": "Intro.\n\n<!--@include: ../OUTER.md-->\n",
+      "OUTER.md": `Outer.\n\n<!--@include: ./FRAG.md{1,1}-->\n\n<!--@include: ./PART1.txt--><!--@include: ./PART2.txt-->\n`,
+      "FRAG.md": `Fragment.\n[\`${A}#gone\`](${BLOB}${A})\n`,
+      "PART1.txt": `[\`${A}#gone\`]`,
+      "PART2.txt": `(${BLOB}${A})`,
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [
+        `site/page.md, line 13 of the page with its includes expanded: ${A}#gone: ${A} declares no gone`,
+      ],
+    ]);
+  });
+
   it("reports an anchor after a nested own-line include closes on the outer file's own line", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     // INNER.md's @include-end line closes only its own pair: OUTER.md:5 still lies inside the pair

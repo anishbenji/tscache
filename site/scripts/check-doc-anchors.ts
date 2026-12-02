@@ -612,10 +612,16 @@ async function shownAnchors(
 /** An include directive, as VitePress matches it. */
 const INCLUDE_DIRECTIVE = /<!--\s*@include:\s*(.*?)\s*-->/g;
 
-/** Whether `line` holds an include directive beside other text: an inline include. */
+/**
+ * Whether `line` holds an include directive beside other text or beside another directive: an
+ * inline include.
+ */
 function assemblesLine(line: string): boolean {
-  const rest = line.replace(INCLUDE_DIRECTIVE, "");
-  return rest !== line && rest.trim() !== "";
+  const hits = line.match(INCLUDE_DIRECTIVE) ?? [];
+  return (
+    hits.length > 1 ||
+    (hits.length === 1 && line.replace(INCLUDE_DIRECTIVE, "").trim() !== "")
+  );
 }
 
 /**
