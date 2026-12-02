@@ -124,28 +124,21 @@ that each protection on the path from `main` to npm is still in place.
      heading, with the date of the run in UTC, and leaves an empty `## [Unreleased]` above it; every
      other byte of the file stays as it is. It refuses, changing nothing, when the tag is not a plain
      `vX.Y.Z` (a number with a leading zero, such as `v0.03.0`, included), when `## [Unreleased]` is
-     missing, holds no entry (only blank lines, group headings such as `### Fixed`, `> ### Fixed`,
-     `>### Fixed` or `Fixed` underlined with hyphens, link reference definitions such as
-     `[unreleased]: <url>`, or lines with no letter or digit once their list and block-quote markers
-     are removed, such as `-`, `- -` or `---`) or is not the first section, or when the file already
-     has an `X.Y.Z` section, however its `##` heading is spaced. The script is a maintainer's tool
-     for a Keep a Changelog file, not a full CommonMark parser: it reads `##` (ATX) release headings
-     only, and checks the `## [Unreleased]` entries line by line. It refuses on doubt any line of
-     hyphens below a run of lines one of which starts with `[Unreleased]` or `[X.Y.Z]`, so a setext
-     release heading, on one line or wrapped over several, is refused; a run ends at a blank line, a
-     fence, a heading, a thematic break, a setext underline or a list or block-quote line, so
-     `Notes on` / `[0.3.0]` / `---` is refused too: write such text so that no line starts with the
-     bracketed version. A marker line that cannot interrupt a CommonMark paragraph, such as
-     `2) note`, a bare `*` or a marker indented four spaces, still ends the run, so a setext heading
-     wrapped over such a line is not refused. A fence opened inside a list item is held open until
-     its closing fence, not closed by a line at column 0 that ends the list item, so a `##` heading
-     before that closing fence is not read. By design the entry check does not parse HTML comments
-     or character entities (one with a letter in it counts as an entry), nor a link reference
-     definition's title on a line of its own, and does not read a setext heading inside a block
-     quote or a list item as a heading; these are documented limits, not bugs. It writes the result
-     to a temporary file
-     beside `CHANGELOG.md` and renames it over the file, so a failed write leaves the file as it
-     was. It runs the workspace's own git-cliff with the repository's `cliff.toml` and without any
+     missing, holds no entry (only blank lines, group headings such as `### Fixed`, `> ### Fixed`
+     or `Fixed` underlined with hyphens, link reference definitions such as `[unreleased]: <url>`,
+     wrapped ones included, HTML comments, or text with no letter or digit, such as `-`, `- -`,
+     `- ...` or `---`) or is not the first section, or when the file already has an `X.Y.Z`
+     section, however its heading is spaced (`##  [X.Y.Z]`, `## X.Y.Z`). It reads the file with
+     markdown-it, the CommonMark parser the documentation site renders it with: a section starts at
+     a level-2 heading at the top level of the file, so a heading inside fenced or indented code, a
+     list item or a block quote starts none, and a fence opened in a list item or a block quote
+     ends where CommonMark ends it. It refuses a level-2 setext heading (text underlined with
+     hyphens) any line of whose text starts with `[Unreleased]` or `[X.Y.Z]`, such as `Notes on` /
+     `[0.3.0]` / `---`: write release headings as `## ` headings. Any other level-2 setext heading
+     starts a section, as it does on the site. It also refuses a carriage return that ends no line
+     (a file with bare CR line endings). It writes the result to a temporary file beside
+     `CHANGELOG.md` and renames it over the file, so a failed write leaves the file as it was. It
+     runs the workspace's own git-cliff with the repository's `cliff.toml` and without any
      `GIT_CLIFF` variable of your environment, in any case, so neither `GIT_CLIFF_OUTPUT` nor
      `git_cliff__changelog__output` can make git-cliff write a file. Do not run git-cliff on
      `CHANGELOG.md` directly: `--prepend` puts the new heading above `## [Unreleased]`, away from
