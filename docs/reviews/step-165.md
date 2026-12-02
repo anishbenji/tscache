@@ -901,3 +901,77 @@ file then ran green again (59 and 100 passed).
 
 `bun run ci` runs under the heavy-job lock on the commit that records this section; its result goes
 to the director's report, since recording it here would change the head it ran on.
+
+## Finding check (claude-fable-5-2), round 6
+
+`reviews/step-165/check-6.md` in `tscache-reports`, head `0d7b7bdc`: 3 valid, 1 partly, 0 invalid,
+0 decision. After the check there is no P0 and no valid P1: R6-1 and R6-2 are P2, R6-3 and R6-4 nits.
+
+## Round 6 (Codex, head 0d7b7bdc)
+
+Codex round 6 (`gpt-6.2-sol`, `.reviews/step-165/round-6.md`): 0 P0, 2 P1, 2 P2,
+`Verdict: merge after fixes`. Every finding is fixed with the check's class-closing fix, except
+R6-4, where the director's brief scopes the bound to one writer rather than dropping it.
+`packages/tscache/src/` and `site/.vitepress/config.ts` are not changed, and no dependency is added.
+
+| #    | Finding (Codex)                                                               | Check        | Miss class                                                                             | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---- | ----------------------------------------------------------------------------- | ------------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R6-1 | P1. The duplicate guard still accepts existing release headings               | valid (P2)   | Lane A, model gap: the guard listed heading shapes instead of reading the shown text   | `f75f0386`. `scripts/changelog.ts:92-126` (`sections`, `renderedText`): each section also keeps its shown text, the `content` of its inline `text`, `text_special` and `code_inline` children, with a line break as `\n`. `:250-257` (`unreleasedOf`) refuses when that text names the version with `(?<![\d.])X\.Y\.Z(?![\d.])`. `RELEASED` is removed. The TSDoc and `docs/releasing.md:131-133` say "names `X.Y.Z` anywhere in its text"                                                                                    |
+| R6-2 | P1. A footnote definition can cut an empty release                            | valid (P2)   | Lane A, lens gap: "as the site shows them" claimed for a parser without the extensions | `f75f0386`. `scripts/changelog.ts:193-210` (`refuseFootnotes`, called at `:305` before `hasEntry`) refuses a line of an `inline` token under Unreleased that, trimmed at the start, matches `FOOTNOTE` (`:52`, `^\[\^[^\s\]]+\]:`). The parser comment (`:43-49`), the `release` TSDoc and `docs/releasing.md:133-136` now say the script reads CommonMark without VitePress's extensions, and site-only syntax is kept out by the entry rule; `docs/releasing.md:222-223` adds "no footnotes" beside raw HTML and `{{ ... }}` |
+| R6-3 | P2. A nested inline include can still point the diagnostic at an omitted line | valid (nit)  | Lane A, edge case: an inline include nested in an own-line include                     | `a23f904b`. `site/scripts/check-doc-anchors.ts:588-597`: a page attributes no anchor when a raw line of it or of its included files holds an inline include (`assemblesLine`, `:612-619`: an include directive, matched as VitePress matches it, beside other text). Every line inside a pair is then a copy of a raw line. The header comment (`:25-34`) and the `shownAnchors` TSDoc say so                                                                                                                                  |
+| R6-4 | P2. The per-cache disk bound still overstates what a flush guarantees         | partly (nit) | Lane D, prose precision: a single-writer bound stated without its condition            | `d4d5f8a1`. `CHANGELOG.md:19-25`, `docs/releases/0.3.0.md:30-38` and `site/guides/persistence.md:56-61` bound the bytes of points one worker stores for a cache by what its memory held for it at its last successful flush, only while that worker is the one writing. Where two workers of one generation both write (N140), storage can hold the pages of both until a full rewrite by one deletes the other's. The guide's "records" becomes "bytes of points"                                                             |
+
+`docs/INDEX.md` is re-measured in `53a15866` (`wc -c`, 1 KB = 1,000 bytes): `docs/releasing.md`
+22,670 bytes (22.1 to 22.7 KB), `docs/releases/` 29,936 bytes (29.7 to 29.9 KB), `CHANGELOG.md`
+61,856 bytes (61.7 to 61.9 KB), the 43 tracked site pages (`site/api/` excluded) 311,145 bytes
+(310.8 to 311.1 KB).
+
+R6-1 refuses on doubt: a top-level heading such as `## Migrating from 0.3.0` blocks a 0.3.0 cut.
+Mapping a soft or hard line break to `\n` goes beyond the check's three child types, so a setext
+heading `Notes 1` / `0.2.0` / `---` is not read as `10.2.0`.
+
+### Fail-first runs
+
+| Command                                                                                                                           | Before the fix                                                                                                                                                                                                                                                   | After      |
+| --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| The new `scripts/changelog.test.ts` against `0d7b7bdc`'s `scripts/changelog.ts` (`git show HEAD:…` over the file, put back after) | 2 failed: "refuses a version the file names anywhere in a heading's text (step 165 R6-1)" and "refuses a footnote definition under unreleased (step 165 R6-2)". "does not read a version inside a longer one (step 165 R6-1)" passed: the old guard was anchored | 62 passed  |
+| The new `site/scripts/check-doc-anchors.test.ts` against `0d7b7bdc`'s `site/scripts/check-doc-anchors.ts` (in `site/`)            | 1 failed: "… inside an own-line include (step 165 R6-3)" reported `FRAG.md:2: src/a.ts#gone: src/a.ts declares no gone` instead of `site/page.md, line 13 of the page with its includes expanded: …`                                                             | 101 passed |
+
+### Mutants
+
+Each was applied with `sed` (or `perl`) to a copy of the fixed file written over it, run with the
+file's tests, and the fixed file copied back; the file then ran green again (62 and 101 passed).
+
+- mutant: broke `named.test(s.rendered)` to `named.test(s.text)` at `scripts/changelog.ts:255` ->
+  "refuses a version the file names anywhere in a heading's text (step 165 R6-1)" failed (on
+  `## 0&#46;2.0`); restored & green.
+- mutant: dropped the lookbehind `(?<![\\d.])` from the pattern at `scripts/changelog.ts:253` ->
+  "does not read a version inside a longer one (step 165 R6-1)" failed (`[10.2.0]`); restored &
+  green.
+- mutant: dropped the lookahead `(?![\\d.])` from the pattern at `scripts/changelog.ts:253` -> "does
+  not read a version inside a longer one (step 165 R6-1)" failed (`[0.2.01]`); restored & green.
+- mutant: broke `renderedText`'s line break `return "\n";` to `return "";` at
+  `scripts/changelog.ts:122` -> "refuses a version the file names anywhere in a heading's text (step
+  165 R6-1)" failed (the `Notes 1` / `0.2.0` / `---` setext heading); restored & green.
+- mutant: removed `refuseFootnotes(body);` at `scripts/changelog.ts:305` -> "refuses a footnote
+  definition under unreleased (step 165 R6-2)" failed; restored & green.
+- mutant: broke `!assembles && inside[a.line - 1] === true` to `inside[a.line - 1] === true` at
+  `site/scripts/check-doc-anchors.ts:596` -> "reports the expanded-page line for an anchor an inline
+  include assembles inside an own-line include (step 165 R6-3)" failed, reporting `FRAG.md:2`;
+  restored & green.
+- mutant: broke `return rest !== line && rest.trim() !== "";` to `return rest.trim() !== "";` at
+  `site/scripts/check-doc-anchors.ts:618` -> 5 attribution tests failed, "reports an anchor a page
+  includes whole once, on the included file's own line" among them; restored & green.
+
+### Verification after the fixes
+
+| Command                                                                                                               | Result                                                                                            |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `bunx vitest run scripts/changelog.test.ts site/scripts/check-doc-anchors.test.ts site/scripts/check-mermaid.test.ts` | 3 files, 213 passed (62, 101, 50)                                                                 |
+| `bun run docs:check`                                                                                                  | exit 0: `doc-anchors: 249 anchors in 43 pages resolve`, `mermaid: 12 diagrams in 107 pages parse` |
+| `biome check scripts/ site/scripts/`, `tsc -p .`, `tsc -p site/scripts`; the pre-commit hook's `bun run typecheck`    | exit 0                                                                                            |
+| A `release()` dry run on this branch's `CHANGELOG.md` for `9.9.9`, and for `0.2.0`                                    | succeeds (25 bytes added); refuses with `already has a section for 0.2.0`                         |
+| The file from `## [0.2.0]` on compared with `main`'s (`6d4a6a21`), `shasum`                                           | identical (`47fae674…`)                                                                           |
+
+`bun run ci` runs under the heavy-job lock on the commit that records this section; its result goes
+to the director's report, since recording it here would change the head it ran on.
