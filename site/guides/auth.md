@@ -99,7 +99,9 @@ The reference clients use the same scheme, `updateAuth` inside the lock included
 around it
 ([`reference/shared/src/auth.ts`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/auth.ts)),
 under a lock name of their own, `tscache-reference:auth-refresh`, which a logout there must pass as
-`lockName`. Their storage-event adoption (`onTokensStored`, which lets a signed-out tab recover when
+`lockName`. Their refresh request is bounded with `AbortSignal.timeout`, as the React example's is.
+They assume Web Locks, since they run on `localhost` or HTTPS, so they leave out the snippet's
+`"locks" in navigator` fallback. Their storage-event adoption (`onTokensStored`, which lets a signed-out tab recover when
 another tab stores tokens) calls `updateAuth` outside that lock with the tokens the event carried, so
 an app that adds a logout to them must make that adoption re-read the stored tokens under the same
 lock and call `updateAuth` inside it, or an event queued before the logout can install its tokens

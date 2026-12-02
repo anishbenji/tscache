@@ -64,10 +64,15 @@ function save(tokens: Tokens): void {
   localStorage.setItem(KEY, JSON.stringify(tokens));
 }
 
-async function post(path: string, body: unknown): Promise<Tokens> {
+async function post(
+  path: string,
+  body: unknown,
+  signal: AbortSignal | null = null,
+): Promise<Tokens> {
   const response = await fetch(path, {
     method: "POST",
     body: JSON.stringify(body),
+    signal,
   });
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);
   return (await response.json()) as Tokens;
@@ -99,6 +104,14 @@ export async function accessToken(): Promise<string> {
   return (load() ?? (await signIn())).access;
 }
 
+/**
+ * How long a refresh may take before it fails. A logout waits for a refresh
+ * in progress, so the refresh must be bounded. The mock backend answers
+ * within its latency, at most 60 s, so the demo never reaches this bound;
+ * pick one that fits your backend.
+ */
+const REFRESH_TIMEOUT_MS = 90_000;
+
 /** What refreshAccess does, under the lock its caller holds. */
 async function replacement(refused: string | undefined): Promise<string> {
   const stored = load();
@@ -111,7 +124,13 @@ async function replacement(refused: string | undefined): Promise<string> {
     return stored.access;
   }
   save({ access: stored.access, refresh: null });
-  const tokens = await post("/api/auth/refresh", { refresh: stored.refresh });
+  // The signal bounds the response body too, not only its headers.
+  const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
+  const tokens = await post(
+    "/api/auth/refresh",
+    { refresh: stored.refresh },
+    signal,
+  );
   save(tokens);
   return tokens.access;
 }
