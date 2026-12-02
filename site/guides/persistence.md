@@ -54,8 +54,9 @@ waits for the same load. A range the records do not cover, an evicted one includ
 and is fetched; it never reads as a confirmed gap.
 
 With a memory budget ([Memory](/guides/patterns#memory)), a page the worker evicts leaves the disk too:
-the next write-behind flush deletes its record, so the stored records never hold more than memory did,
-and the next session's load stays within what the budget let the worker hold. An evicted range is
+its cache's next write-behind flush deletes its record, so once that flush succeeds the cache's stored
+records hold no more than memory did for it, and its share of the next session's load stays within that.
+Flushes are per cache, so another cache's flush can succeed first. An evicted range is
 therefore fetched again from the backend, in this session and the next. A load larger than the budget
 keeps only its newest pages. Ranges that are covered but hold no bar (confirmed gaps) cost no memory, are
 never evicted and keep their small records. Records written under another structure or
