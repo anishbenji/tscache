@@ -719,6 +719,7 @@ describe("check-doc-anchors: the command", () => {
     for (const [directive, line] of [
       ["  <!--@include: ./PART.txt-->", `  [\`${A}#gone\`](${BLOB}${A})`],
       ["<!--@include: ./PART.txt-->\t", `[\`${A}#gone\`](${BLOB}${A})\t`],
+      ["<!--@include: ./PART.txt--> ", `[\`${A}#gone\`](${BLOB}${A}) `],
     ]) {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       const code = await runRepository({
