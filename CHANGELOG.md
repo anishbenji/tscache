@@ -12,17 +12,23 @@ may break the API, a patch release never does.
 - **Memory budgets.** `createClient({ memoryBudget })` and
   `new Engine({ memoryBudget })` set a soft budget, in bytes, for the cached
   points a worker keeps; in a SharedWorker the budget covers the caches of all
-  its tabs together. Above the budget the worker evicts the least recently
-  used pages with their coverage, so an evicted range reads as never fetched,
-  never as a confirmed gap. Pages a pending read is using and pages holding a
-  provisional bar are never evicted, so the budget can be exceeded while they
-  are held. With a persisted cache, an evicted page is also deleted from
-  storage at its cache's next flush, so while one worker writes storage, the
-  bytes of points it stores for each cache stay within what its memory held
-  for that cache at its last successful flush. Where two workers both write
-  storage (below), it can hold the pages of both until a full rewrite by one
-  deletes the other's. Covered ranges with no point keep their small
-  records. Without a budget nothing changes.
+  its tabs together. A SharedWorker keeps the first budget it received until
+  it restarts, and a budget that reaches a worker already holding a cache is
+  not applied; a development build warns when a later client passes a
+  different budget or opens on such a worker. Above the budget the worker
+  evicts the least recently used pages with their coverage, so an evicted
+  range reads as never fetched, never as a confirmed gap. Pages a pending read
+  is using and pages holding a provisional bar are never evicted, so the
+  budget can be exceeded while they are held. With a persisted cache, an
+  evicted page is also deleted from storage at its cache's next successful
+  flush, while the cache still persists
+  ([Loading](https://anishbenji.github.io/tscache/guides/persistence#loading)),
+  so while one worker writes storage, the bytes of points it stores for each
+  cache stay within what its memory held for that cache at its last
+  successful flush. Where two workers both write storage (below), it can hold
+  the pages of both until a full rewrite by one deletes the other's. Covered
+  ranges with no point keep their small records. Without a budget nothing
+  changes.
 - **`memoryStats()`** on the client and the engine reports the budget in
   force, the bytes the cached points hold, how much of that is pinned, the
   pages evicted so far and one row per cache.
@@ -91,8 +97,9 @@ may break the API, a patch release never does.
   differently, gets a worker of its own. Two workers that differ only in this
   way (the same worker URL, tscache version and resolved fetcher module, or
   one of them without a fetcher) each keep their own cache, both write to
-  storage, and neither is superseded; workers that load different fetcher
-  modules are ranked like two deploys, and the lower-ranked one is
+  storage, and neither is superseded; a development build of each such
+  worker warns once, in the worker's console. Workers that load different
+  fetcher modules are ranked like two deploys, and the lower-ranked one is
   superseded. To tell whether two workers run the same fetcher, a relative
   `fetcher.module` is compared by the URL the worker imports, where
   `import.meta.resolve` is available, so different relative strings for one
