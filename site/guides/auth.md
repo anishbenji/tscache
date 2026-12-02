@@ -39,19 +39,24 @@ With tokens, the flow is:
    stored credential, call `updateAuth` and then `clearAll` under the refresh's Web Lock, by the same
    `lockName` ([below](#refreshing-once-across-tabs)): the lock closes the race with a refresh in
    progress, since the refresh calls `updateAuth` before it releases the lock. It does not cover a tab
-   still starting: one that read the stored token before the logout brings it back when it connects,
-   and never logs out if the logout was announced before it had a client. So once its `createClient`
-   resolves, it reads the stored credential again and compares it with the one it connected with: if
-   it is gone, it logs out; if it differs, as when another user signed in meanwhile, its connection
-   installed the earlier one, so under the refresh lock it reads the stored credential again and calls
-   `updateAuth` with it. Alternatively, it reads the stored credential and connects under that lock
-   ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)). The refresh snippet
+   still starting unless the tab takes it too: one that read the stored token before the logout
+   brings it back when it connects, and never logs out if the logout was announced before it had a
+   client. So each tab starts under that lock: in one hold it reads the stored credential, awaits
+   `createClient` with it and attaches its listener for the logout announcement, which a logout sends
+   no earlier than it takes the lock. Inside that hold it neither logs out nor awaits a refresh, since
+   the lock is not re-entrant. A sign-in that replaces a stored credential follows a logout, or stores
+   the new one and calls `updateAuth` under the same lock, or it can land between a starting tab's
+   read and its connection ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
+   The refresh snippet
    needs Web Locks, so a secure context; without them it reports the session lost instead of
-   refreshing, and the logout's steps run unlocked. A rejected removal or switch is a failed logout: retry it, then call
-   `clearAll()` again. A logout waits for a refresh in progress and for its own credential removal, so
-   the refresh's `load`, `refresh` and `save` must each be bounded, for example with
-   `AbortSignal.timeout`, and so must an asynchronous removal. Keep the removal local, and send any
-   sign-out request to the server after the logout resolves, so that an offline network cannot skip
+   refreshing, and the logout's steps and a starting tab's connection run unlocked, which leaves both
+   races open. A rejected removal or switch is a failed logout: retry it, then call
+   `clearAll()` again. A logout waits for a refresh in progress, for a tab starting under the lock and
+   for its own credential removal, so the refresh's `load`, `refresh` and `save` must each be bounded,
+   for example with `AbortSignal.timeout`, and so must an asynchronous removal, the fetcher module's
+   loading and its `updateAuth` hook, which `createClient` can wait for; a timeout that releases the
+   lock early does not help, since a late connection still installs the credential the tab read. Keep
+   the removal local, and send any sign-out request to the server after the logout resolves, so that an offline network cannot skip
    the switch. A session cookie, or any credential sent outside the context, survives
    `updateAuth(undefined)`, and views that read again after the clear send it until the server revokes
    the session, as does a `get` already in flight at the clear when it asks once more for what is
