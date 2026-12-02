@@ -51,11 +51,13 @@ number from #143 to #201 is in one of three groups:
   upgrade of the integration and examples (#151), with the 2.0.4 patch (#194) folded into its
   entry, which names no patch version; the site's diagrams (#170, #171, #172, #179) and
   its guides for each feature, with the READMEs and site pages brought up to date after memory
-  budgets (#156); the logout fence for the relayed `clearAll` (#191) and persistence removals
-  waiting for stop cleanup on open failures (#188), whose `Fixed` entries arrived with them from
-  `main`; fetcher identity by imported URL (#193), which fixed code added since 0.2.0, so its
-  entry is folded into the `Changed` entry on pages sharing a SharedWorker (internal settle
-  round 1, F5).
+  budgets (#156); persistence removals waiting for stop cleanup on open failures (#188), whose
+  `Fixed` entry arrived with it from `main`; fetcher identity by imported URL (#193), which fixed
+  code added since 0.2.0, so its entry is folded into the `Changed` entry on pages sharing a
+  SharedWorker (internal settle round 1, F5); the logout fence for the relayed `clearAll` (#191),
+  which closed a gap in the relay added since 0.2.0, so its `Fixed` entry from `main` is folded
+  into the `Added` entry on `clearAll` reaching the other workers (internal settle round 2,
+  S2-F3).
 - **Internal, without an entry:** review checklists, workflow and agent rules, CI and hook changes,
   dev-dependency and Dependabot updates (the examples' chart library among them), mutation and size
   budgets, design and review-update documents, and the `docs/INDEX.md` re-measure (#143, #145, #152

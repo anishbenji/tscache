@@ -58,7 +58,10 @@ may break the API, a patch release never does.
   memory and storage, so an older deploy's worker no longer writes the data
   back, within the limits in
   [Sensitive data and logout](https://anishbenji.github.io/tscache/guides/persistence#sensitive-data-and-logout).
-  Workers of 0.2.0 and earlier are not reached.
+  Workers of 0.2.0 and earlier are not reached. A worker that has run a
+  `clearAll` loads nothing more from the database for its life, so it cannot
+  serve back records a slower worker wrote late; a persisted cache it first
+  opens afterwards starts empty.
 - **`ConfigError.code`.** The refusal of a second fetcher module carries
   `code: 'fetcher-conflict'` (type `ConfigErrorCode`), so code can recognise
   it without matching the message.
@@ -121,7 +124,7 @@ may break the API, a patch release never does.
 
 - A persisted cache whose load from IndexedDB timed out or failed no longer
   deletes the records it could not read: they stay for a later session, and
-  are cleaned up only when that cache next removes data.
+  that cache's next removal tries to delete them.
 - When the persistence code failed to load, a logout's `clearAll` now tries to
   empty the whole store, including caches no tab opened in that session,
   within the limits in
@@ -137,15 +140,15 @@ may break the API, a patch release never does.
   longer makes every later `cache()` call reject until a reload: a
   development build warns, naming the error only, and the cache fetches
   instead.
-- SharedWorkers that have run `clearAll()` no longer reload stored records from
-  IndexedDB for the rest of their lifetime, closing a multi-worker logout race
-  where an older worker's late flush could bring pre-logout data back into a
-  cleared worker.
 - When IndexedDB fails to open or times out opening while a cache removal
-  (`invalidate`, `clear`, a moved watermark or a version change) is pending,
-  the cache now queues a cleanup deletion (or leaves it to an active
+  (`invalidate`, `clear`, a watermark moved back or a version change) is
+  pending, the cache now queues a cleanup deletion (or leaves it to an active
   `clearAll()`) and waits for it to settle or reach its deadline before
-  resolving, instead of resolving immediately with old records still on disk.
+  resolving. It used to resolve as soon as the cache's persistence stopped,
+  with nothing deleted. When that deletion fails or reaches its deadline, or a
+  newer build's worker supersedes this one and abandons it, old records can
+  still remain on disk and a later session can load them
+  ([Persistence, Failures](https://anishbenji.github.io/tscache/guides/persistence#failures)).
 
 ### Security
 
