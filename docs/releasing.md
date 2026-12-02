@@ -126,14 +126,21 @@ that each protection on the path from `main` to npm is still in place.
      `vX.Y.Z` (a number with a leading zero, such as `v0.03.0`, included), when `## [Unreleased]` is
      missing, holds no entry (only blank lines, group headings such as `### Fixed` or
      `> ### Fixed`, link reference definitions such as `[unreleased]: <url>`, wrapped ones
-     included, HTML comments, or text with no letter or digit, such as `-`, `- -`, `- ...` or
-     `---`) or is not the first section, when a line of text under `## [Unreleased]` starts like a
-     footnote definition (`[^note]: text`), or when a level-2 heading of the file already names
-     `X.Y.Z` anywhere in its text (`##  [X.Y.Z]`, `## [X.Y.Z](<url>) - <date>`, `## vX.Y.Z`; not
-     `1X.Y.Z` or `X.Y.Z1`). It reads the file as CommonMark with markdown-it, the parser the
-     documentation site renders it with, but without VitePress's extensions: site-only syntax (raw
-     HTML, Vue interpolation, footnotes) is kept out of entries by the entry rule in
-     [The changelog](#the-changelog), not read as the site renders it. A section starts at
+     included, HTML comments, task-list items with no text, such as `- [x] ...`, or text with no
+     letter or digit, such as `-`, `- -`, `- ...` or `---`) or is not the first section, when
+     another level-2 heading of the file names "unreleased" as a word, in any case and however it
+     is formatted (`## **[Unreleased]**`, `## [Unreleased](<url>)`, `## Unreleased`, and also
+     `## Unreleased notes`), when a line of text under `## [Unreleased]` starts like a footnote
+     definition (`[^note]: text`) or a link reference definition there has a label starting with
+     `^`, which the site can read as a footnote (even `[^release notes]: <url>`, which it reads as
+     a link: rename such a label), or when a level-2 heading of the file already names `X.Y.Z`
+     anywhere in its text (`##  [X.Y.Z]`, `## [X.Y.Z](<url>) - <date>`, `## vX.Y.Z`; not `1X.Y.Z`
+     or `X.Y.Z1`). It reads the file as CommonMark with markdown-it, the parser the documentation
+     site renders it with, but without VitePress's extensions, except that a task-list marker
+     (`[x] `) is not read as text: other site-only syntax (raw HTML, Vue interpolation, footnotes,
+     emoji shortcodes, attribute braces, custom containers, `[[toc]]`) is kept out of entries by
+     the entry rule in [The changelog](#the-changelog), not read as the site renders it, so the
+     entry check is a CommonMark floor against an empty section. A section starts at
      a level-2 heading at the top level of the file, so a heading inside fenced or indented code, a
      list item or a block quote starts none, and a fence opened in a list item or a block quote
      ends where CommonMark ends it. It refuses a level-2 setext heading (text underlined with
@@ -219,8 +226,12 @@ hand for the people who use the package or read the documentation site, which sh
   entry under `## [Unreleased]`, in the same pull request. An entry says what changed for a user and
   why it matters. It names no step, review round, decision number, internal tool or agent. It holds
   no raw HTML and no `{{ ... }}` outside code spans: the site compiles the file as a VitePress page,
-  where both are read as Vue template. It uses no footnotes: the site drops a footnote nothing
-  refers to, and `bun run changelog` refuses a footnote definition under `## [Unreleased]`.
+  where both are read as Vue template. It uses no footnotes and no link label starting with `^`:
+  the site drops a footnote nothing refers to, and `bun run changelog` refuses either under
+  `## [Unreleased]`. It uses no other VitePress-only syntax (emoji shortcodes such as `:tada:`,
+  attribute braces such as `{.class}`, custom containers such as `::: tip`, or `[[toc]]`):
+  `bun run changelog` reads the section as CommonMark, so its entry check is only a floor against
+  an empty section.
 - Entries go under the group that fits: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, or
   `Documentation` for a change to the documentation site alone. A breaking change says so at the
   start of its entry. A fix to something added since the last release changes that entry instead

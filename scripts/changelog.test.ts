@@ -269,6 +269,34 @@ describe("release", () => {
     ).toThrow("one ## [Unreleased] section, above every release");
   });
 
+  it("refuses a second unreleased heading however it is formatted (step 165 R7-2)", () => {
+    for (const heading of [
+      "## **[Unreleased]**",
+      "## [Unreleased](https://example.com)",
+      "## \\[Unreleased\\]",
+      "## Unreleased",
+      "## [Unreleased] - TBD",
+      "## unreleased notes",
+      "## [Un&#114;eleased]",
+      "**[Unreleased]**\n---",
+    ]) {
+      expect(
+        () =>
+          release(
+            `${HEADER}\n${UNRELEASED}\n${TOP}${heading}\n\n- Left.\n\n${OLDER}`,
+            HEADING,
+            "0.3.0",
+          ),
+        heading,
+      ).toThrow("one ## [Unreleased] section, above every release");
+    }
+    // A word that only contains it is not a second Unreleased section.
+    const before = `${HEADER}\n${UNRELEASED}\n## Notes on unreleasedness\n\n- Kept.\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+    );
+  });
+
   it("takes an unreleased heading with a closing sequence for the unreleased section", () => {
     const before = `${HEADER}\n## [Unreleased] ##\n\n- A fix.\n\n${OLDER}`;
     expect(release(before, HEADING, "0.3.0")).toBe(
@@ -524,13 +552,22 @@ describe("release", () => {
     ] as const) {
       const before = `${HEADER}\n## [Unreleased]\n\n### Fixed\n\n${entries}\n\n${OLDER}`;
       expect(() => release(before, HEADING, "0.3.0"), entries).toThrow(
-        `CHANGELOG.md line ${line} defines a footnote, which the changelog does not use`,
+        `CHANGELOG.md line ${line} defines a link label starting with \`^\`, which the site can read as a footnote`,
       );
     }
     // In fenced code it is no definition, and an older section's footnote is not this release's.
     const before = `${HEADER}\n## [Unreleased]\n\n- A fix.\n\n\`\`\`md\n[^1]: https://example.com\n\`\`\`\n\n${OLDER}\n[^old]: https://example.com\n`;
     expect(release(before, HEADING, "0.3.0")).toBe(
       before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+    );
+  });
+
+  it("refuses a link label starting with ^ even with a space, which the site reads as a link (step 165 R7-1)", () => {
+    // The site reads `[^release notes]` as a link, but markdown-it's key reads a tab as a space,
+    // so the label cannot be told from a footnote's: the cut is refused, on the side of safety.
+    const before = `${HEADER}\n## [Unreleased]\n\n### Fixed\n\n- Read [the guide][^release notes].\n\n[^release notes]: https://example.com\n\n${OLDER}`;
+    expect(() => release(before, HEADING, "0.3.0")).toThrow(
+      "CHANGELOG.md line 11 defines a link label starting with `^`, which the site can read as a footnote",
     );
   });
 
@@ -724,6 +761,42 @@ describe("release", () => {
           "0.3.0",
         ),
       ).toThrow("nothing under ## [Unreleased] to release");
+    }
+  });
+
+  it("refuses an unreleased section whose only task-list items show no text (step 165 R7-3)", () => {
+    for (const entries of [
+      "- [x] ...",
+      "- [ ] ...",
+      "- [X] ---",
+      "- [x]\u00a0...",
+      "1. [x] ...",
+      "- - [x] ...",
+    ]) {
+      expect(
+        () =>
+          release(
+            `${HEADER}\n## [Unreleased]\n\n### Fixed\n\n${entries}\n\n${OLDER}`,
+            HEADING,
+            "0.3.0",
+          ),
+        entries,
+      ).toThrow("nothing under ## [Unreleased] to release");
+    }
+  });
+
+  it("takes a task-list item with text for an entry (step 165 R7-3)", () => {
+    // `[x]` with no space after it, or not at the start of a list item, is no task-list marker.
+    for (const entries of [
+      "- [x] Fixed a crash.",
+      "- [x]",
+      "[x] ...",
+      "> [x] ...",
+    ]) {
+      const before = `${HEADER}\n## [Unreleased]\n\n### Fixed\n\n${entries}\n\n${OLDER}`;
+      expect(release(before, HEADING, "0.3.0"), entries).toBe(
+        before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+      );
     }
   });
 

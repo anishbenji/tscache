@@ -43,9 +43,11 @@ const TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/;
 /**
  * The site's parser, markdown-it with raw HTML enabled, as VitePress configures it, but without
  * VitePress's extensions: the script reads the file as CommonMark. Site-only syntax (raw HTML, Vue
- * interpolation, footnotes) is kept out of entries by the entry rule in docs/releasing.md, not
- * read as the site renders it; a footnote definition under `## [Unreleased]` is refused
- * (`refuseFootnotes`).
+ * interpolation, footnotes, emoji shortcodes, attribute braces, custom containers, `[[toc]]`) is
+ * kept out of entries by the entry rule in docs/releasing.md, not read as the site renders it, so
+ * the entry check is a CommonMark floor against an empty section, not a reading of what the site
+ * shows. Two extensions are read: a footnote definition under `## [Unreleased]` is refused
+ * (`refuseFootnotes`), and a task-list item's marker (`[x] `) is no entry (`TASK`).
  */
 const md = new MarkdownIt({ html: true });
 /**
@@ -54,6 +56,12 @@ const md = new MarkdownIt({ html: true });
  * space.
  */
 const FOOTNOTE = /^\[\^[^ \]]+\]:/;
+/**
+ * The marker VitePress's task-list plugin takes off the text of a list item's first paragraph and
+ * shows as a checkbox: `[`, `x`, `X`, a space or a no-break space, `]`, then a space or a no-break
+ * space.
+ */
+const TASK = /^\[[xX \u00a0]\][ \u00a0]/;
 
 /**
  * The version a `--tag vX.Y.Z` argument names, as `X.Y.Z`; throws on anything else, a number with
@@ -129,13 +137,16 @@ function renderedText(child: Token): string {
   }
 }
 
-/** Whether an inline child shows a letter or a digit: text, a code span, or an image. */
-const visible = (child: Token) =>
+/**
+ * Whether an inline child shows a letter or a digit in `content`, its text by default: text, a code
+ * span, or an image.
+ */
+const visible = (child: Token, content = child.content) =>
   child.type === "image" ||
   ((child.type === "text" ||
     child.type === "text_special" ||
     child.type === "code_inline") &&
-    WORDY.test(child.content));
+    WORDY.test(content));
 
 /** An HTML comment, closed or running to the end of its block. */
 const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
@@ -144,9 +155,11 @@ const HTML_TAG = /<[^>]*>/g;
 
 /**
  * Whether a token outside every heading shows a letter or a digit: fenced or indented code, an HTML
- * block once its comments and tags are removed, or a line of text (`visible`).
+ * block once its comments and tags are removed, or a line of text (`visible`). With `task`, the
+ * text opens a task-list item, and the first child's first three characters, the marker the site
+ * shows as a checkbox, are not read.
  */
-function shows(token: Token): boolean {
+function shows(token: Token, task: boolean): boolean {
   switch (token.type) {
     case "fence":
     case "code_block":
@@ -156,7 +169,9 @@ function shows(token: Token): boolean {
         token.content.replace(COMMENT, "").replace(HTML_TAG, ""),
       );
     case "inline":
-      return (token.children ?? []).some(visible);
+      return (token.children ?? []).some((child, i) =>
+        visible(child, task && i === 0 ? child.content.slice(3) : undefined),
+      );
     default:
       return false;
   }
@@ -166,14 +181,20 @@ function shows(token: Token): boolean {
  * Whether `tokens`, the body of the `## [Unreleased]` section, hold an entry: a token outside every
  * heading that `shows` a letter or a digit. Thematic breaks, empty list items and empty block
  * quotes emit no text, and markdown-it takes link reference definitions out of the tokens, so none
- * of them is an entry.
+ * of them is an entry. A list item's first paragraph that starts with a task-list marker (`TASK`)
+ * is read without it, as VitePress's task-list plugin shows it: `- [x] ...` is no entry.
  */
 function hasEntry(tokens: readonly Token[]): boolean {
   let headingDepth = 0;
-  return tokens.some((token) => {
+  return tokens.some((token, i) => {
     if (token.type === "heading_open") headingDepth += 1;
     if (token.type === "heading_close") headingDepth -= 1;
-    return headingDepth === 0 && shows(token);
+    const task =
+      token.type === "inline" &&
+      tokens[i - 1]?.type === "paragraph_open" &&
+      tokens[i - 2]?.type === "list_item_open" &&
+      TASK.test(token.content);
+    return headingDepth === 0 && shows(token, task);
   });
 }
 
@@ -214,11 +235,13 @@ function refuseFootnotes(tokens: readonly Token[]): void {
 }
 
 /**
- * Throws on a footnote definition among `lines[start..end)`, the body of the `## [Unreleased]`
- * section, that CommonMark reads as a link reference definition (`[^note]: url`), naming the line
- * that completes it. markdown-it takes such a definition out of the tokens, so `refuseFootnotes`
- * never sees it, while the site reads it, and any lazy or indented line that follows, as a footnote
- * it drops when nothing refers to it. One inside fenced or indented code is no definition.
+ * Throws on a link reference definition among `lines[start..end)`, the body of the
+ * `## [Unreleased]` section, whose label starts with `^` (`[^note]: url`), naming the line that
+ * completes it. markdown-it takes such a definition out of the tokens, so `refuseFootnotes` never
+ * sees it, while the site can read it, and any lazy or indented line that follows, as a footnote it
+ * drops when nothing refers to it. One inside fenced or indented code is no definition. A label
+ * with an ordinary space (`[^release notes]: url`) is a link on the site, but markdown-it's key
+ * reads a tab as a space too, so it cannot be told from a footnote's and is refused as well.
  */
 function refuseFootnoteReferences(
   lines: readonly string[],
@@ -234,7 +257,7 @@ function refuseFootnoteReferences(
   let to = start + 1;
   while (to < end && !defines(to)) to += 1;
   throw new Error(
-    `CHANGELOG.md line ${to} defines a footnote, which the changelog does not use`,
+    `CHANGELOG.md line ${to} defines a link label starting with \`^\`, which the site can read as a footnote`,
   );
 }
 
@@ -260,18 +283,22 @@ function refuseSetextReleases(
 }
 
 /**
- * The `## [Unreleased]` section among `found`; throws unless it is the first section and the only
- * one, or when a section already names `version` anywhere in its text.
+ * The `## [Unreleased]` section among `found`, the first whose text is `[Unreleased]` in any case;
+ * throws unless it is the first section and no other section's shown text names "unreleased" as a
+ * word, in any case (`## **[Unreleased]**`, `## Unreleased`, `## Unreleased notes`), or when a
+ * section already names `version` anywhere in its text.
  */
 function unreleasedOf(found: readonly Section[], version: string): Section {
-  const unreleased = found.filter(
-    (s) => s.text.toLowerCase() === "[unreleased]",
-  );
-  const first = unreleased[0];
+  const first = found.find((s) => s.text.toLowerCase() === "[unreleased]");
   if (first === undefined) {
     throw new Error("CHANGELOG.md has no ## [Unreleased] section");
   }
-  if (unreleased.length > 1 || found[0] !== first) {
+  // The shown text, as for the version below, so no heading shape (`## [Unreleased](url)`,
+  // `## \[Unreleased\]`, `## [Unreleased] - TBD`) hides a second Unreleased section.
+  if (
+    found[0] !== first ||
+    found.some((s) => s !== first && /\bunreleased\b/i.test(s.rendered))
+  ) {
     throw new Error(
       "CHANGELOG.md must have one ## [Unreleased] section, above every release",
     );
@@ -293,7 +320,8 @@ function unreleasedOf(found: readonly Section[], version: string): Section {
  * line, and puts an empty `## [Unreleased]` above it. Throws, changing nothing, unless the file's
  * first section is its only `## [Unreleased]` and holds an entry, and `heading` names `version`,
  * which no section's heading names anywhere in its text yet (`## [X.Y.Z](url)`, `## vX.Y.Z`; not
- * `1X.Y.Z` or `X.Y.Z1`). The heading is spliced in after the `## [Unreleased]` line, with that
+ * `1X.Y.Z` or `X.Y.Z1`), and no other section's heading names "unreleased" as a word, in any case
+ * and however it is formatted (`## **[Unreleased]**`, `## Unreleased`, `## Unreleased notes`). The heading is spliced in after the `## [Unreleased]` line, with that
  * line's ending: every other byte of the file, line endings and whitespace included, is returned
  * as it was.
  *
@@ -307,11 +335,14 @@ function unreleasedOf(found: readonly Section[], version: string): Section {
  *   `[Unreleased]` or `[X.Y.Z]` is refused: write release headings as `## ` headings. Any other
  *   setext level-2 heading starts a section, as it does on the site.
  * - An entry is a letter or a digit that the section shows outside its headings (`hasEntry`): not
- *   `- ...`, `---`, an empty list item, an HTML comment, or a link reference definition, however
- *   it is wrapped (`[ref]:` above an indented URL).
+ *   `- ...`, `---`, `- [x] ...` (a task-list marker), an empty list item, an HTML comment, or a
+ *   link reference definition, however it is wrapped (`[ref]:` above an indented URL). The check
+ *   is a CommonMark floor against an empty section: other site-only syntax (emoji shortcodes,
+ *   attribute braces, custom containers, `[[toc]]`) is kept out by the entry rule, not read.
  * - A line of text under `## [Unreleased]` that starts like a footnote definition (`[^note]:`) is
- *   refused (`refuseFootnotes`), and so is one CommonMark reads as a link reference definition
- *   (`refuseFootnoteReferences`): the changelog uses no footnotes.
+ *   refused (`refuseFootnotes`): the changelog uses no footnotes. So is a link reference
+ *   definition whose label starts with `^` (`refuseFootnoteReferences`), which the site can read as
+ *   a footnote, even one with an ordinary space (`[^release notes]: url`) that it reads as a link.
  * - A carriage return that is not followed by a line feed is refused (`linesOf`).
  */
 export function release(
