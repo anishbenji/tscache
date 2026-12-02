@@ -1863,6 +1863,82 @@ describe("a tab that joins while auth is invalid is told (step 142, #106 C)", ()
     open.push(await first.connecting, await joining.connecting);
     expect(log().auth).toEqual([{ token: "new" }]);
   });
+
+  it("C9b: a join with other material during the first import comes before a later updateAuth", async () => {
+    // Post-round-8 settle, SR8-F1: the join's update is queued when its init
+    // arrives, so an updateAuth taken later, while the import still runs,
+    // comes after it: the hook hears the join first, the later material is
+    // the one left in place, and the join's init-ok does not wait for it.
+    resetLog();
+    const slowModule = gatedModule(
+      `export { default } from ${JSON.stringify(fetcherModule)}; // C9b`,
+    );
+    const server = new RpcServer(new Engine(), "0.0.0");
+    const channel = new MessageChannel();
+    server.attach(channel.port1 as MessagePortLike);
+    const pull = await PortClient.connect(channel.port2 as MessagePortLike);
+    open.push(pull);
+    const openImport = gateImport();
+    const first = spiedJoin(server, { fetcher: { module: slowModule } });
+    await eventually(() => expect(log().importing).toBe(true));
+    const authReleases = captureAuthReleases();
+    const joining = spiedJoin(server, {
+      fetcher: { module: slowModule, context: { token: "join" } },
+    });
+    await joining.arrived;
+
+    const updating = pull.request("updateAuth", {
+      context: { token: "later" },
+    });
+    // The server has taken the update before the import completes.
+    await pull.request("cache", config);
+    openImport();
+    await eventually(() => expect(authReleases).toHaveLength(1));
+    authReleases[0]?.();
+    await eventually(() => expect(authReleases).toHaveLength(2));
+    await eventually(() => expect(joining.posted).toContain("init-ok"));
+    expect(log().auth).toEqual([{ token: "join" }]);
+
+    authReleases[1]?.();
+    await updating;
+    open.push(await first.connecting, await joining.connecting);
+    expect(log().auth).toEqual([{ token: "join" }, { token: "later" }]);
+    expect((await get(pull, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toEqual({ token: "later" });
+  });
+
+  it("C9c: a join's context from a first import that fails is not kept", async () => {
+    // Post-round-8 settle, SR8-F1, a pin: the join's update, queued while
+    // the import runs, changes nothing once the import fails, and the next
+    // first load starts with its own context (none here).
+    resetLog();
+    const failing = gatedModule('throw new Error("boom"); // C9c');
+    const server = new RpcServer(new Engine(), "0.0.0");
+    const openImport = gateImport();
+    const first = spiedJoin(server, { fetcher: { module: failing } });
+    await eventually(() => expect(log().importing).toBe(true));
+    const joining = spiedJoin(server, {
+      fetcher: { module: failing, context: { token: "join" } },
+    });
+    await joining.arrived;
+    openImport();
+    await Promise.all([
+      expect(first.connecting).rejects.toBeInstanceOf(TscacheError),
+      expect(joining.connecting).rejects.toBeInstanceOf(TscacheError),
+    ]);
+
+    const channel = new MessageChannel();
+    server.attach(channel.port1 as MessagePortLike);
+    const c = await PortClient.connect(channel.port2 as MessagePortLike, {
+      fetcher: { module: fetcherModule },
+    });
+    open.push(c);
+    await c.request("cache", config);
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests).toHaveLength(1);
+    expect(log().requests[0]?.context).toBeUndefined();
+    expect(log().auth).toEqual([]);
+  });
 });
 
 /**

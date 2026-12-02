@@ -360,27 +360,29 @@ export class Orchestrator {
       });
       return await this.#loading;
     }
-    // The updates queued before this join, taken before the import is
-    // awaited: one queued while the first import runs comes after it.
-    const queued = this.#authUpdate;
-    const url = await this.#loading;
-    // A joining tab with other material takes the updateAuth path once the
-    // module is there, so its hook hears it and the generation advances.
-    // Every value that is not the identical one counts as other material on
-    // purpose: the generation must advance for any credential that may be
-    // new, so a late 401 under the old one is ignored (step 11, R4-2). The
-    // join's update then skips material already refused (#update, step 133).
-    // A join never restores auth (#106 C, step 142); a join that takes no
-    // update waits for the updates queued before it, so the server decides
-    // what the tab is told after them.
-    if (
-      config.context !== undefined &&
-      !Object.is(config.context, this.#context)
-    ) {
-      await this.#update(config.context, true);
-    } else {
-      await queued;
-    }
+    // A joining tab with other material takes the updateAuth path, so its
+    // hook hears it and the generation advances. Every value that is not the
+    // identical one counts as other material on purpose: the generation must
+    // advance for any credential that may be new, so a late 401 under the
+    // old one is ignored (step 11, R4-2). The join's update then skips
+    // material already refused (#update, step 133). A join never restores
+    // auth (#106 C, step 142); a join that takes no update waits for the
+    // updates queued before it, so the server decides what the tab is told
+    // after them. Both are decided and queued when the join arrives, before
+    // the import is awaited: an update taken while the first import runs
+    // comes after the join's, and the join waits only for its own turn and
+    // those before it (post-round-8 settle, SR8-F1). The update itself runs
+    // once the module is there, and not at all if the import fails.
+    const loading = this.#loading;
+    const wait =
+      config.context !== undefined && !Object.is(config.context, this.#context)
+        ? this.#update(config.context, true)
+        : this.#authUpdate;
+    // Observed at once: `wait` is not awaited while the import runs, nor at
+    // all once it fails.
+    wait.catch(() => {});
+    const url = await loading;
+    await wait;
     return url;
   }
 
@@ -442,11 +444,18 @@ export class Orchestrator {
   #update(context: unknown, joining: boolean): Promise<void> {
     // Pure pull-model worker: nothing to deliver to, nothing to remember
     // (§4.9: a no-op without a fetcher), so a later first load starts clean.
-    if (this.#loading === undefined) return Promise.resolve();
+    const loading = this.#loading;
+    if (loading === undefined) return Promise.resolve();
     const refused = () => joining && this.#auth.wasRefused(context);
     const apply = async () => {
       // The first import may still be in flight: the hook must hear this.
-      await this.#loading?.catch(() => {});
+      // An update taken while it runs changes nothing if it fails; the next
+      // first load starts clean.
+      try {
+        await loading;
+      } catch {
+        return;
+      }
       if (refused()) return;
       this.#transitioning = true;
       try {
