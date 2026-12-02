@@ -118,8 +118,8 @@ that each protection on the path from `main` to npm is still in place.
    - run `bun install`, so that `bun.lock` records the workspace package at the same `X.Y.Z`, and
      check that `bun install --frozen-lockfile` still exits 0. The version, `LIB_VERSION` and the
      lockfile are the three places that name it;
-   - read the `## [Unreleased]` entries in `CHANGELOG.md` once more as a whole (see [The
-changelog](#the-changelog)), then turn them into the release with
+   - read the `## [Unreleased]` entries in `CHANGELOG.md` once more as a whole (see
+     [The changelog](#the-changelog)), then turn them into the release with
      `bun run changelog --tag vX.Y.Z`. It moves them, unchanged, under a new `## [X.Y.Z] - <date>`
      heading, with the date of the run in UTC, and leaves an empty `## [Unreleased]` above it; every
      other byte of the file stays as it is. It refuses, changing nothing, when the tag is not a
