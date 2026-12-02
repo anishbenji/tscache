@@ -17,20 +17,24 @@
 // agent types by accident (octal or backslash-newline tricks, fd-prefixed
 // heredocs, clustered wrapper options, spliced heredoc delimiters, shell
 // options between -c and its body). Closing them means reimplementing bash.
-// The backstop is `bun run ci`, which re-runs gitleaks and commitlint over
-// every commit on the branch, so a hook bypass is caught before merge however
-// it was done. For the same reason a guard crash lets the command through
-// rather than blocking every Bash call.
+// The backstop is `bun run ci`: it re-runs gitleaks and commitlint over
+// every commit on the branch, and the type check, Biome, Knip and the tests
+// on the checked-out tree, not per commit, so a bypassed secret scan or commit-message
+// check is caught per commit, and a commit that skipped the other checks is
+// caught only if that tree still fails them or review notices. It does not
+// repeat the pre-push push-email check (scripts/check-push-email.ts), which
+// needs the refs being pushed. Because `bun run ci` backs the guard up, a
+// guard crash lets the command through rather than blocking every Bash call.
 //
 // Frozen (user decision, 2026-10-03): change this file only in response to an
 // accident actually observed in this repository, with a regression case. It
 // is not part of adversarial review; see docs/reviews/step-02.md, round A3.
 
-export {};
+export { };
 
 type Command = string[];
 
-class ParseError extends Error {}
+class ParseError extends Error { }
 
 const SEPARATORS = new Set([";", "&", "|", "(", ")", "\n"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
@@ -308,8 +312,8 @@ function checkGit(args: string[]): string | null {
     // match the key, not a value that merely names it.
     const setting =
       opt === "-c" || opt === "--config-env" ? (args[k + 1] ?? "")
-      : opt.startsWith("--config-env=") ? opt.slice("--config-env=".length)
-      : "";
+        : opt.startsWith("--config-env=") ? opt.slice("--config-env=".length)
+          : "";
     if (HOOKS_PATH_KEY.test(configKey(setting))) return HOOK_BYPASS;
     k += GIT_OPTS_WITH_VALUE.has(opt) ? 2 : 1;
   }
@@ -375,7 +379,7 @@ function checkBun(args: string[]): string | null {
  */
 function commandStart(argv: string[]): { k: number; lookup?: boolean; split?: string[] } {
   let k = 0;
-  for (;;) {
+  for (; ;) {
     const w = argv[k];
     if (w === undefined) return { k };
     const name = basename(w);
@@ -449,8 +453,26 @@ function check(argv: string[]): string | null {
   return null;
 }
 
+const CI_STAMP_NAME = /\bci-verified-(?:stamp|tail\.log)\b/;
+const STAMP_READERS = new Set([
+  "cat",
+  "head",
+  "tail",
+  "grep",
+  "rg",
+  "git",
+  "ls",
+  "stat",
+  "wc",
+  "less",
+  "more",
+]);
+
 /** Checks a command line. Unparseable input passes (out of scope; CI backstop). */
 function checkSource(src: string): string | null {
+  if (/(?:>|>>|>\|)\s*[^\s;&|()]*ci-verified-(?:stamp|tail\.log)\b/.test(src)) {
+    return `${HOOK_BYPASS} (never write ci-verified-stamp by hand; run \`bun run ci\`)`;
+  }
   let commands: Command[];
   try {
     commands = parse(src);
@@ -458,6 +480,11 @@ function checkSource(src: string): string | null {
     return null;
   }
   for (const argv of commands) {
+    const start = commandStart(argv);
+    const cmd = argv[start.k] ? basename(argv[start.k] as string) : "";
+    if (!STAMP_READERS.has(cmd) && argv.some((w) => CI_STAMP_NAME.test(w))) {
+      return `${HOOK_BYPASS} (never modify ci-verified-stamp by hand; run \`bun run ci\`)`;
+    }
     const hit = check(argv);
     if (hit) return hit;
   }

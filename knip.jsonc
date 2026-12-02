@@ -11,6 +11,7 @@
       "entry": [
         "src/entries/*.ts",
         "test/**/*.test.ts",
+        "test/run-orders-fast.ts",
         "bench/entry.ts",
         "bench/e2e.ts"
       ],
@@ -44,7 +45,5 @@
     }
   },
   // Consumed by tsdown's attw integration, not imported anywhere.
-  "ignoreDependencies": ["@arethetypeswrong/cli"],
-  // A system tool the push-email check's test uses to make a throwaway SSH signing key.
-  "ignoreBinaries": ["ssh-keygen"]
+  "ignoreDependencies": ["@arethetypeswrong/cli"]
 }
