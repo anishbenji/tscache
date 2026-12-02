@@ -17,10 +17,13 @@ import { randomBytes } from "node:crypto";
 import {
   existsSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
+import { arch, platform } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import MarkdownIt, { type Token } from "markdown-it";
@@ -92,8 +95,8 @@ interface Section {
   /** Its text as written, without the `##` markers or the setext underline. */
   text: string;
   /**
-   * Its text as the site shows it: link, emphasis and escape markup dropped, code spans' text
-   * kept, and a line break read as one.
+   * Its text as the site shows it: link, emphasis and escape markup dropped, code spans' text and
+   * images' alt text kept, a line break read as one, and raw inline HTML kept as written.
    */
   rendered: string;
   /** Whether it is a setext heading, underlined with hyphens, rather than a `##` heading. */
@@ -122,18 +125,20 @@ function sections(tokens: readonly Token[]): Section[] {
   return found;
 }
 
-/** The text an inline child shows, with a line break as `\n` so it never joins two numbers. */
+/**
+ * The text an inline child shows, with a line break as `\n` so it never joins two numbers. No token
+ * type is skipped: one with children, such as an image, shows theirs (an image's alt text), and any
+ * other its `content`, so raw inline HTML is read as its source, on doubt.
+ */
 function renderedText(child: Token): string {
   switch (child.type) {
-    case "text":
-    case "text_special":
-    case "code_inline":
-      return child.content;
     case "softbreak":
     case "hardbreak":
       return "\n";
     default:
-      return "";
+      return child.children
+        ? child.children.map(renderedText).join("")
+        : child.content;
   }
 }
 
@@ -401,10 +406,13 @@ export interface ReleaseIo {
 }
 
 /**
- * The command that runs the workspace's own git-cliff, the version `bun.lock` pins: the
- * package's launcher script, run by this runtime. Neither a git-cliff on `PATH` nor the
- * launcher's `#!/usr/bin/env node` line is used, so a direct `bun scripts/changelog.ts` works
- * as `bun run changelog` does. Throws when the workspace has no git-cliff installed.
+ * The command that runs the workspace's own git-cliff, the version `bun.lock` pins: the native
+ * binary of this platform's `git-cliff-<os>-<arch>` package, found from the `git-cliff` package's
+ * launcher as the launcher finds it. The binary runs directly, with no JavaScript runtime between
+ * it and this script: a Bun child would load the repository's dotenv files and could put back a
+ * `GIT_CLIFF` variable `cliff` left out. Neither a git-cliff on `PATH` nor the launcher's
+ * `#!/usr/bin/env node` line is used. Throws when the workspace has no git-cliff installed, or
+ * none for this platform.
  */
 export function cliffCommand(root: string = ROOT): [string, string[]] {
   const launcher = join(
@@ -420,7 +428,19 @@ export function cliffCommand(root: string = ROOT): [string, string[]] {
       `git-cliff is not installed in this workspace (no ${launcher}): run bun install --frozen-lockfile`,
     );
   }
-  return [process.execPath, [launcher]];
+  // The launcher's own mapping (lib/cli/cli.js, getExePath): Windows packages are named
+  // `windows` and their binary ends in `.exe`. Its real path is resolved from, since Bun's
+  // isolated install keeps the platform package beside the real `git-cliff`, not beside its link.
+  const os = platform();
+  const windows = os === "win32" || os === "cygwin";
+  const binary = `git-cliff-${windows ? "windows" : os}-${arch()}/bin/git-cliff${windows ? ".exe" : ""}`;
+  try {
+    return [createRequire(realpathSync(launcher)).resolve(binary), []];
+  } catch (error) {
+    throw new Error(
+      `git-cliff has no ${binary} in this workspace (${String(error)}): run bun install --frozen-lockfile`,
+    );
+  }
 }
 
 /**
@@ -429,6 +449,8 @@ export function cliffCommand(root: string = ROOT): [string, string[]] {
  * environment whose name starts with `GIT_CLIFF`, in any case, is left out of git-cliff's, so none
  * can change what it does: git-cliff matches that prefix in any case, and with `GIT_CLIFF_OUTPUT`
  * or `git_cliff__changelog__output` set it would write a file instead of printing the heading.
+ * Since `cliffCommand` starts the native binary itself, which reads no dotenv file, no runtime
+ * started here can read such a variable back from `cwd`'s dotenv files.
  */
 export function cliff(tag: string, cwd: string = ROOT): CliffResult {
   const [command, args] = cliffCommand();

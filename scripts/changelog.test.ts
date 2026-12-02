@@ -493,6 +493,37 @@ describe("release", () => {
     ).toThrow("already has a section for 0.2.0");
   });
 
+  it("reads an image heading's alt text and inline HTML as its text (step 165 R8-3)", () => {
+    for (const named of [
+      "## ![0.2.0](release.svg)",
+      '## <img alt="0.2.0" src="release.svg">',
+    ]) {
+      expect(
+        () =>
+          release(
+            `${HEADER}\n${UNRELEASED}\n${OLDER.replace("## [0.2.0] - 2026-11-17", named)}`,
+            "## [0.2.0] - 2026-12-05",
+            "0.2.0",
+          ),
+        named,
+      ).toThrow("already has a section for 0.2.0");
+    }
+    expect(() =>
+      release(
+        `${HEADER}\n${UNRELEASED}\n${TOP}## ![0.3.0](release.svg)\n\n- Left.\n\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow("already has a section for 0.3.0");
+    expect(() =>
+      release(
+        `${HEADER}\n${UNRELEASED}\n${TOP}## ![Unreleased](unreleased.svg)\n\n- Left.\n\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow("one ## [Unreleased] section, above every release");
+  });
+
   it("refuses a version followed by a full stop", () => {
     expect(() =>
       release(
@@ -856,14 +887,14 @@ describe("release", () => {
 });
 
 describe("cliffCommand", () => {
-  it("runs the workspace's own git-cliff with this runtime, not one on PATH", () => {
+  it("runs the workspace's own native git-cliff binary, with no runtime and not one on PATH", () => {
     const [command, args] = cliffCommand();
-    expect(command).toBe(process.execPath);
-    expect(args).toHaveLength(1);
-    expect(args[0]).toBe(
-      join(process.cwd(), "node_modules", "git-cliff", "lib", "cli", "cli.js"),
+    expect(args).toEqual([]);
+    expect(command).toMatch(
+      /[\\/]node_modules[\\/]git-cliff-(?:darwin|linux|windows)-[a-z0-9]+[\\/]bin[\\/]git-cliff(?:\.exe)?$/,
     );
-    expect(existsSync(args[0] ?? "")).toBe(true);
+    expect(command.startsWith(process.cwd())).toBe(true);
+    expect(existsSync(command)).toBe(true);
   });
 
   it("says how to install git-cliff when the workspace lacks it", () => {
@@ -878,7 +909,13 @@ describe("cliff", () => {
     vi.unstubAllEnvs();
   });
 
-  it("prints the release heading with the repository's cliff.toml, whatever GIT_CLIFF variable is set, in any case", () => {
+  /**
+   * Runs `body` in a new throwaway git repository holding this repository's cliff.toml, removed
+   * afterwards, with the environment its git and any child run with.
+   */
+  const inRepository = (
+    body: (dir: string, env: NodeJS.ProcessEnv) => void,
+  ) => {
     const dir = mkdtempSync(join(tmpdir(), "changelog-cliff-"));
     try {
       // The throwaway repository's git runs with none of the GIT_* variables a surrounding hook
@@ -903,6 +940,14 @@ describe("cliff", () => {
       );
       git("add", "cliff.toml");
       git("commit", "-q", "-m", "chore: add cliff.toml");
+      body(dir, env);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("prints the release heading with the repository's cliff.toml, whatever GIT_CLIFF variable is set, in any case", () => {
+    inRepository((dir) => {
       // Set for the caller, either would make git-cliff write a file and print nothing:
       // git-cliff matches the GIT_CLIFF prefix of its configuration variables in any case.
       const lower = join(dir, "lower.md");
@@ -917,9 +962,31 @@ describe("cliff", () => {
       ).not.toThrow();
       expect(existsSync(join(dir, "CHANGELOG.md"))).toBe(false);
       expect(existsSync(lower)).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
+  });
+
+  it("leaves CHANGELOG.md alone when run by Bun beside a .env file naming it (step 165 R8-1)", () => {
+    inRepository((dir, env) => {
+      // Bun loads `.env` from its working folder: a runtime git-cliff ran under would put the
+      // variable `cliff` leaves out back before git-cliff reads it.
+      writeFileSync(join(dir, ".env"), "GIT_CLIFF_OUTPUT=CHANGELOG.md\n");
+      const changelog = join(dir, "CHANGELOG.md");
+      writeFileSync(changelog, `${HEADER}\n${UNRELEASED}`);
+      const script = fileURLToPath(new URL("./changelog.ts", import.meta.url));
+      const printed = execFileSync(
+        "bun",
+        [
+          "-e",
+          `import { cliff } from ${JSON.stringify(script)};
+process.stdout.write(JSON.stringify(cliff("v9.9.9", process.cwd())));`,
+        ],
+        { cwd: dir, env, encoding: "utf8" },
+      );
+      const out = JSON.parse(printed) as CliffResult;
+      expect(out.status).toBe(0);
+      expect(out.stdout.trim()).toMatch(/^## \[9\.9\.9\] - \d{4}-\d{2}-\d{2}$/);
+      expect(readFileSync(changelog, "utf8")).toBe(`${HEADER}\n${UNRELEASED}`);
+    });
   });
 });
 

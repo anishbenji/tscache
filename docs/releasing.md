@@ -129,13 +129,14 @@ that each protection on the path from `main` to npm is still in place.
      included, HTML comments, task-list items with no text, such as `- [x] ...`, or text with no
      letter or digit, such as `-`, `- -`, `- ...` or `---`) or is not the first section, when
      another level-2 heading of the file names "unreleased" as a word, in any case and however it
-     is formatted (`## **[Unreleased]**`, `## [Unreleased](<url>)`, `## Unreleased`, and also
-     `## Unreleased notes`), when a line of text under `## [Unreleased]` starts like a footnote
+     is formatted (`## **[Unreleased]**`, `## [Unreleased](<url>)`, `## Unreleased`,
+     `## ![Unreleased](<image>)`, and also `## Unreleased notes`), when a line of text under `## [Unreleased]` starts like a footnote
      definition (`[^note]: text`) or a link reference definition there has a label starting with
      `^`, which the site can read as a footnote (even `[^release notes]: <url>`, which it reads as
      a link: rename such a label), or when a level-2 heading of the file already names `X.Y.Z`
      anywhere in its text (`##  [X.Y.Z]`, `## [X.Y.Z](<url>) - <date>`, `## vX.Y.Z`; not `1X.Y.Z`
-     or `X.Y.Z1`). It reads the file as CommonMark with markdown-it, the parser the documentation
+     or `X.Y.Z1`). A heading's text there is what the site shows, an image's alt text included,
+     with raw inline HTML read as written, so `<img alt="X.Y.Z">` names `X.Y.Z` too. It reads the file as CommonMark with markdown-it, the parser the documentation
      site renders it with, but without VitePress's extensions, except that a task-list marker
      (`[x] `) is not read as text: other site-only syntax (raw HTML, Vue interpolation, footnotes,
      emoji shortcodes, attribute braces, custom containers, `[[toc]]`) is kept out of entries by
@@ -149,9 +150,11 @@ that each protection on the path from `main` to npm is still in place.
      starts a section, as it does on the site. It also refuses a carriage return that ends no line
      (a file with bare CR line endings). It writes the result to a temporary file beside
      `CHANGELOG.md` and renames it over the file, so a failed write leaves the file as it was. It
-     runs the workspace's own git-cliff with the repository's `cliff.toml` and without any
-     `GIT_CLIFF` variable of your environment, in any case, so neither `GIT_CLIFF_OUTPUT` nor
-     `git_cliff__changelog__output` can make git-cliff write a file. Do not run git-cliff on
+     runs the workspace's own git-cliff, the platform's native binary started directly, with the
+     repository's `cliff.toml` and without any `GIT_CLIFF` variable of your environment, in any
+     case; no JavaScript runtime sits between, so none can read such a variable back from a
+     dotenv file. So neither `GIT_CLIFF_OUTPUT` nor `git_cliff__changelog__output` can make
+     git-cliff write a file. Do not run git-cliff on
      `CHANGELOG.md` directly: `--prepend` puts the new heading above `## [Unreleased]`, away from
      the entries, and `-o` rewrites the whole file;
    - write the release notes in `docs/releases/X.Y.Z.md`; this file becomes the GitHub release text.
