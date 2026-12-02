@@ -142,8 +142,8 @@ queued behind the logout finds no refresh token and ends the session through `on
 <<< @/snippets/persistence.ts#logout{ts}
 
 The lock does not cover a tab still starting. One that read the stored credential before the logout
-and connects after it, or that had no client yet when the logout was announced to the tabs, installs
-the earlier credential again and never runs `logout`. Close that race in the starting tab: once
+and connects after it installs the earlier credential again, and if the logout was announced to the
+tabs before it had a client, it never runs `logout` itself. Close that race in the starting tab: once
 `createClient` resolves, and the tab listens for the logout announcement, read the stored credential
 again and run `logout` if it is gone. Alternatively, read the stored credential and connect under the
 same lock, which then holds up every logout and refresh until the connection is made.

@@ -39,9 +39,9 @@ With tokens, the flow is:
    stored credential, call `updateAuth` and then `clearAll` under the refresh's Web Lock, by the same
    `lockName` ([below](#refreshing-once-across-tabs)): the lock closes the race with a refresh in
    progress, since the refresh calls `updateAuth` before it releases the lock. It does not cover a tab
-   still starting, which read the stored token before the logout or had no client yet when the logout
-   was announced: once its `createClient` resolves, it reads the stored credential again and logs out
-   if it is gone. The refresh snippet needs
+   still starting: one that read the stored token before the logout brings it back when it connects,
+   and never logs out if the logout was announced before it had a client. So once its `createClient`
+   resolves, it reads the stored credential again and logs out if it is gone. The refresh snippet needs
    Web Locks, so a secure context; without them it reports the session lost instead of refreshing, and
    the logout's steps run unlocked. A rejected removal or switch is a failed logout: retry it, then call
    `clearAll()` again. A logout waits for a refresh in progress and for its own credential removal, so
