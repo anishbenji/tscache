@@ -836,3 +836,68 @@ without it: `anchorReader` only parses (`md.parse`), which never highlights.
 | `tsc --noEmit -p .`, `tsc -p site`, `tsc -p site/scripts`, `bun run knip`, `bun run fallow`, `bun run fallow:health`  | exit 0; Knip no issues (the two configuration hints); Fallow warns that `markdown-it` is a dev dependency an entry imports (`scripts/*.ts` are entries) and keeps the `git-cliff` diff-risk warning; health 15 above threshold |
 | A `release()` dry run on this branch's `CHANGELOG.md` for `9.9.9`, and for `0.2.0`                                    | succeeds (25 bytes added); refuses with `already has a section for 0.2.0`                                                                                                                                                      |
 | The file from `## [0.2.0]` on compared with `origin/main`'s, `cmp`                                                    | identical                                                                                                                                                                                                                      |
+
+## Security lane 10 (Claude Fable 5.2), not the gate
+
+Run 10, head `62621cb2`: P0 0, P1 0, P2 0, nit 1 (`reviews/step-165/security-10.md` in
+`tscache-reports`); S10.1 nit: fixed in `d6f88a36` (SR5-F6 below).
+
+## Post-round-5 internal settle (not the gate)
+
+Frozen head `62621cb2`. Four lanes reviewed it (`reviews/step-165/settle-r5-consolidated.md` in
+`tscache-reports`): lane A (correctness and tests, Claude Opus 5.5) raised 2 findings (1 P2, 1 P3);
+lane B (security, Claude Fable 5.2, run 10, `security-10.md`) raised 1 nit; lane C (gate mimic,
+Gemini 4 Neon) raised 1 P2, the same as lane A's P3; lane D (claims and prose, Gemini 4 Neon) raised
+3 (2 P2, 1 P3). In all, 7 raised and 6 unique: 0 P0, 0 P1, 4 P2, 1 P3, 1 nit. Every finding is
+fixed. `packages/tscache/src/` and runtime code are not changed; only tests, comments and docs are.
+
+| #      | Finding                                                                                               | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SR5-F1 | P2. Four branches of `scripts/changelog.ts` (`:43`, `:112`, `:131`, `:183`) survived mutation         | `508c4ccf`. `scripts/changelog.test.ts`: `<p></p>` in "refuses an unreleased section holding only HTML comments or punctuation" (`:497`); ``- `memoryStats()` `` in "takes text beside an HTML comment, an entity, an image, an HTML block or a code span for an entry" (`:519`); `[unreleased]` / `---` as the file's only unreleased heading refused "as a heading" (`:306`); `Notes on` / `  [0.3.0] - 2026-12-02` / `---` in "refuses release heading text below other lines of a run that hyphens close" (`:332`) |
+| SR5-F2 | P2. The anchor check's comments overstated `insideIncludes`, and nested-pair depth had no anchor test | `13b4175f`. `site/scripts/check-doc-anchors.ts:25-34`, `:535-549` and `:614-620` now say that only an inline include outside every own-line Markdown include is reported on the expanded page; one inside such a pair is attributed as the pair's other lines are. `site/scripts/check-doc-anchors.test.ts:673`: a page includes `OUTER.md`, whose nested `INNER.md` include closes before `OUTER.md:5`'s dead anchor, reported as `OUTER.md:5`                                                                        |
+| SR5-F3 | P2. `docs/releasing.md:127-128` listed `Fixed` underlined with hyphens as a group heading             | `03d44a45`. `docs/releasing.md:127-128` lists `### Fixed` or `> ### Fixed`; a top-level `Fixed` / `-----` is a level-2 setext heading, which starts a section (`:135-138`)                                                                                                                                                                                                                                                                                                                                             |
+| SR5-F4 | P2. `docs/INDEX.md` sizes stale after `7209e642`                                                      | `e83f8792`. `wc -c`: `docs/releasing.md` 22,139 bytes (22.2 to 22.1 KB), the 43 tracked site pages (`site/api/` excluded) 310,838 bytes (310.7 to 310.8 KB); `CHANGELOG.md` 61,658 bytes (61.7 KB) and `docs/releases/` 29,685 bytes (29.7 KB) unchanged                                                                                                                                                                                                                                                               |
+| SR5-F5 | P3. This file cited `sections` as `scripts/changelog.ts:87-104`                                       | `d6f88a36`. Cited as `:87-105`; the round 5 record also names the `site/` size its re-measure missed, and its citations of `site/scripts/check-doc-anchors.ts` and `scripts/changelog.test.ts` move to their lines after `508c4ccf` and `13b4175f`                                                                                                                                                                                                                                                                     |
+| SR5-F6 | nit (S10.1). `bun.lock` gained a nested `typedoc` entry the record did not explain                    | `d6f88a36`. The round 5 record says `f74e63b6`'s `bun install` wrote `"@tscache/site/typedoc"` (`bun.lock:1726`): `typedoc@0.28.20` with the same sha512 integrity as the hoisted entry (`bun.lock:1590`), so no new tarball is trusted                                                                                                                                                                                                                                                                                |
+
+### Mutants
+
+Each was applied with the Edit tool, run with the file's tests, and undone with the Edit tool; the
+file then ran green again (59 and 100 passed).
+
+- mutant: broke `token.content.replace(COMMENT, "").replace(HTML_TAG, "")` to
+  `token.content.replace(COMMENT, "")` at `scripts/changelog.ts:131` -> "refuses an unreleased
+  section holding only HTML comments or punctuation" failed; restored & green.
+- mutant: broke `visible` by dropping `|| child.type === "code_inline"` at `scripts/changelog.ts:112`
+  -> "takes text beside an HTML comment, an entity, an image, an HTML block or a code span for an
+  entry" failed; restored & green.
+- mutant: broke `RELEASE_TEXT` by dropping its `/i` flag at `scripts/changelog.ts:43` -> "refuses a
+  release or unreleased heading underlined as a setext heading", "refuses a release heading whose
+  setext text runs over several lines" and "refuses release heading text below other lines of a run
+  that hyphens close" failed (each holds an `[Unreleased]` input); restored & green. The new
+  lowercase `[unreleased]` / `---` test passed under this mutant, since the pattern's own text is
+  lowercase: the flag was already pinned, and the new test pins the refusal of that form.
+- mutant: broke `RELEASE_TEXT.test(text.trimStart())` to `RELEASE_TEXT.test(text)` at
+  `scripts/changelog.ts:183` -> "refuses release heading text below other lines of a run that
+  hyphens close" failed on `Notes on` / `  [0.3.0] - 2026-12-02` / `---`; restored & green.
+- mutant: broke `depth = marker === "end" ? Math.max(0, depth - 1) : depth + 1` to
+  `depth = marker === "end" ? 0 : 1` at `site/scripts/check-doc-anchors.ts:626` (`:620` at
+  `62621cb2`) -> "reports an anchor after a nested own-line include closes on the outer file's own
+  line" failed, reporting `site/page.md, line 14 of the page with its includes expanded` instead of
+  `OUTER.md:5`; restored & green.
+
+### Verification after the fixes
+
+| Command                                                                                                               | Result                                                                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun install --frozen-lockfile`                                                                                       | exit 0, `Checked 651 installs across 782 packages (no changes)`; `git status` clean                                                             |
+| `bunx vitest run scripts/changelog.test.ts site/scripts/check-doc-anchors.test.ts site/scripts/check-mermaid.test.ts` | 3 files, 209 passed (59, 100, 50)                                                                                                               |
+| `bun run docs:check`                                                                                                  | exit 0: `doc-anchors: 249 anchors in 43 pages resolve`, `mermaid: 12 diagrams in 107 pages parse`                                               |
+| `bun scripts/test-clocks.ts`                                                                                          | `test-clocks: 249 files clean`                                                                                                                  |
+| `bun run typecheck`, `tsc --noEmit -p site/scripts`, `bun run knip`, `bun run fallow`                                 | exit 0; Fallow keeps the two warnings round 5 recorded (`markdown-it` a dev dependency an entry imports, and the `git-cliff` diff-risk warning) |
+| The file from `## [0.2.0]` on compared with `origin/main`'s (`6d4a6a21`), `shasum`                                    | identical (`47fae674…`)                                                                                                                         |
+| `git merge-tree --write-tree origin/main HEAD` (`origin/main` at `6d4a6a21`)                                          | exit 0                                                                                                                                          |
+| `/usr/bin/grep -l worktrees <main checkout>/.git/hooks/*`                                                             | prints nothing (exit 1)                                                                                                                         |
+
+`bun run ci` runs under the heavy-job lock on the commit that records this section; its result goes
+to the director's report, since recording it here would change the head it ran on.
