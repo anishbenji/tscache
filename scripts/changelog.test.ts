@@ -527,7 +527,7 @@ describe("cliff", () => {
     vi.unstubAllEnvs();
   });
 
-  it("prints the release heading with the repository's cliff.toml, whatever GIT_CLIFF_* is set", () => {
+  it("prints the release heading with the repository's cliff.toml, whatever GIT_CLIFF variable is set, in any case", () => {
     const dir = mkdtempSync(join(tmpdir(), "changelog-cliff-"));
     try {
       // The throwaway repository's git runs with none of the GIT_* variables a surrounding hook
@@ -552,8 +552,11 @@ describe("cliff", () => {
       );
       git("add", "cliff.toml");
       git("commit", "-q", "-m", "chore: add cliff.toml");
-      // Set for the caller, it would make git-cliff write CHANGELOG.md and print nothing.
+      // Set for the caller, either would make git-cliff write a file and print nothing:
+      // git-cliff matches the GIT_CLIFF prefix of its configuration variables in any case.
+      const lower = join(dir, "lower.md");
       vi.stubEnv("GIT_CLIFF_OUTPUT", "CHANGELOG.md");
+      vi.stubEnv("git_cliff__changelog__output", lower);
       const out = cliff("v9.9.9", dir);
       expect(out.status).toBe(0);
       const heading = out.stdout.trim();
@@ -562,6 +565,7 @@ describe("cliff", () => {
         release(`${HEADER}\n${UNRELEASED}\n${OLDER}`, heading, "9.9.9"),
       ).not.toThrow();
       expect(existsSync(join(dir, "CHANGELOG.md"))).toBe(false);
+      expect(existsSync(lower)).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
