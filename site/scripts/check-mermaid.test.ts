@@ -493,6 +493,52 @@ describe("check-mermaid: the command", () => {
     );
   });
 
+  it("resolves an @ include against the site of the root it checks, in a CRLF page", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // VitePress puts an `@include-start` comment and a blank line above the included text.
+    const root = fixture({
+      "site/page.md": "# Page\r\n\r\n<!--@include: @/parts/d.md-->\r\n",
+      "site/parts/d.md": BROKEN,
+    });
+    const listed = () => ({
+      exitCode: 0,
+      stdout: "site/page.md\0",
+      stderr: "",
+    });
+    try {
+      expect(await run([], listed, root)).toBe(1);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+    expect(String(error.mock.calls[0]?.[0])).toContain(
+      `${join(root, "site/page.md")}, line 5 of the page with its includes expanded: Parse error on line 4:`,
+    );
+  });
+
+  it("reads a page's line endings as VitePress does, so a CR counts as a line", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Read as it is, the page has one line before its include by "\n" and eleven by Markdown's
+    // count, and the diagram the include brings was put on page line 4, which holds no diagram.
+    const root = fixture({
+      "site/page.md":
+        "# Page\r\rA.\rB.\rC.\rD.\rE.\rF.\r\r<!--@include: @/parts/d.md-->\r\n",
+      "site/parts/d.md": BROKEN,
+    });
+    const listed = () => ({
+      exitCode: 0,
+      stdout: "site/page.md\0",
+      stderr: "",
+    });
+    try {
+      expect(await run([], listed, root)).toBe(1);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+    expect(String(error.mock.calls[0]?.[0])).toContain(
+      `${join(root, "site/page.md")}, line 12 of the page with its includes expanded: Parse error on line 4:`,
+    );
+  });
+
   it("checks the generated API pages, which Git does not list", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const root = fixture({

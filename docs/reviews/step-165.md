@@ -32,14 +32,15 @@ pull request is for the user's merge.
 
 ### The backfill
 
-`git log --merges --oneline v0.2.0..HEAD`, updated after merging `origin/main` (`741913b6`), lists
-47 merged pull requests: #143 to #186, merged on `main` before this branch left it; #190, which
+`git log --merges --oneline v0.2.0..HEAD`, updated after merging `origin/main` (`6d4a6a21`, at
+`d223b408`), lists 50 merged pull requests: #143 to #186, merged on `main` before this branch left it; #190, which
 arrived with the merge at `1fbce632`; #187, #189 and #191, which arrived with the merge at
 `da42d2f1`; #188 and #192, which arrived with the merge at `4db1a588`; #193, which arrived with
-the merge of `78fed13b`; and #194, #195, #197 and #198, which arrived with the merge at `a15c24ba`.
+the merge of `78fed13b`; #194, #195, #197 and #198, which arrived with the merge at `a15c24ba`; and
+#199, #200 and #201, which arrived with the merge at `d223b408`.
 Each one was sorted by what a user of the package, of an example or integration, or a reader of the
 site sees, from the pull request's subject, its review file and `docs/releases/0.3.0.md`. Every
-number from #143 to #198 is in one of three groups:
+number from #143 to #201 is in one of three groups:
 
 - **User-visible, with an entry:** memory budgets (#150) and the restore fix inside them (#159);
   calendar intervals and the `grid` entry (#161); deploy-skew detection (#180), with the superseded
@@ -59,18 +60,19 @@ number from #143 to #198 is in one of three groups:
   to #155, #157, #158, #163, #165, #167, #169, #176, #178, #181 to #184, #190); the director row of
   `AGENTS.md` (#187), the pre-commit type check (#189), the `.claude/settings.json` allow-list
   update (#192), the GitHub Actions Dependabot update for the scorecard workflow (#195), the CI
-  phase parallelization and review locks (#197), and the `guard-bash` block on hand-written CI
-  stamps (#198).
+  phase parallelization and review locks (#197), the `guard-bash` block on hand-written CI
+  stamps (#198), the step 155 review checklist §12 alignment (#199), the hooks running local
+  binaries directly with clarified CI backstop comments (#200), and the dev-dependency update to
+  Vite 8.4.0, Biome 2.6.9, Knip 6.49.0 and Fallow 3.50.0 that folds Dependabot #196 (#201; it
+  changes `devDependencies` and the examples', reference clients' and site's dependencies only:
+  `packages/tscache/package.json` keeps the `vite` peer range `^8.0.0` and has no `dependencies`).
 - **Not in `v0.2.0..HEAD`, so without an entry:** #144 and #146 to #149, merged before `v0.2.0`
   and already part of 0.2.0; #162, #164 and #168, Dependabot pull requests closed without a merge;
-  #196, a Dependabot pull request still open (`gh pr view 196`: `OPEN`, not merged).
+  #196, a Dependabot pull request closed without a merge after #201 folded it (`gh pr view 196`:
+  `CLOSED`, `mergedAt` null).
 
-That is 22 user-visible, 25 internal and 9 outside `v0.2.0..HEAD`: the 56 numbers from #143 to #198,
-and the 47 merges are the 22 plus the 25.
-
-#199 (the step 155 checklist §12 fixes) merged on `main` at `d6391b46` after `a15c24ba` and is not
-merged into this branch (`git merge-tree --write-tree origin/main HEAD` exits 0). It is internal, a
-review checklist change, so it needs no entry.
+That is 22 user-visible, 28 internal and 9 outside `v0.2.0..HEAD`: the 59 numbers from #143 to #201,
+and the 50 merges are the 22 plus the 28.
 
 A fix to a feature added since 0.2.0 changes that feature's entry rather than adding a `Fixed` one,
 as the new rule in `docs/releasing.md` says. The entries name no step, review round, decision
@@ -445,3 +447,75 @@ a later step.
 | `~/code/tscache-reports/bin/heavy-run.sh "165 r4-fixes ci" bun run ci` at `48c343e3`   | failed, exit 1, at `fallow audit`: `hasEntry` (cyclomatic 17, cognitive 26, CRAP 79.4) and the `sectionStarts` callback (cyclomatic 15, cognitive 17, CRAP 63.6) were above the complexity threshold; fixed by `5abb61e7`, which splits them with no change in behaviour                                                                                                                                                               |
 | `~/code/tscache-reports/bin/heavy-run.sh "165 r4-fixes ci 2" bun run ci` at `5abb61e7` | passed, exit 0: `fallow audit` no issues in 18 changed files; Vitest 199 files and 4167 tests; `docs:check` (`249 anchors in 43 pages resolve`, `12 diagrams in 107 pages parse`); `docs:build` complete; `event-orders (bound 5): 6/6 cases passed`; Playwright 232 passed (the `preview` server exits with code 143 when it is stopped, as before); every size within its budget (`worker` 21.59 kB of 22.08 kB); the bench smoke ok |
 | `git merge-tree --write-tree origin/main HEAD` (`origin/main` at `d6391b46`)           | exit 0                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+## Pre-review r5 (Claude Fable 5.2, head 562d84f8), not the gate
+
+Pre-review file `reviews/step-165/pre-review-r5.md` in `tscache-reports`. `origin/main` moved to
+`6d4a6a21` (#199, #200, #201, all internal; see [The backfill](#the-backfill)) and is merged at
+`d223b408`: the one conflict, in `knip.jsonc`, keeps #201's removal of `ssh-keygen` from
+`ignoreBinaries` and this step's `git-cliff` entry in `ignoreDependencies`. Every finding is fixed;
+the guards take the review's second redesign option (strictly conservative, documented), with no
+new dependency.
+
+| #     | Finding (pre-review)                                                     | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR5-1 | P1. The R4-1 fix stopped refusing setext release headings below a block  | `scripts/changelog.ts:139-168`: `sectionStarts` tracks a run of lines that `endsRun` ends (a blank line, a fence, an ATX heading, a thematic break, a `-` or `=` underline, or a list or block-quote line) and throws when a hyphen underline closes a run any line of which matches `SETEXT_TEXT`, naming that line. A link reference definition (`[0.2.0]: url`) does not match `SETEXT_TEXT`, so `[0.2.0]: url` above `---` still releases. The TSDoc of `release()` and `docs/releasing.md:132-141` say the check refuses on doubt |
+| PR5-2 | P1. `>### Fixed` and a definition-only `## [Unreleased]` cut a release   | `scripts/changelog.ts:51` and `:69`: `CONTAINER_MARKERS` and `MARKED` take `>` with or without a following space, as CommonMark does. `:176`: `isEntry` skips a link reference definition's first line once the markers are removed. A definition's title on a line of its own is listed as a limit in the TSDoc of `release()` and in `docs/releasing.md`                                                                                                                                                                             |
+| PR5-3 | P2. The memory-budget sentence omitted two read outcomes                 | `CHANGELOG.md:15-17` and `docs/releases/0.3.0.md:15-16`: "with their coverage, so an evicted range reads as never fetched, never as a confirmed gap"; `docs/releases/0.3.0.md:30-33`: "and an evicted range reads as never fetched in the next session too". Neither lists read outcomes any more                                                                                                                                                                                                                                      |
+| PR5-4 | P2. `sectionStarts` falsely refused a rule below a list                  | Fixed by PR5-1: a list or block-quote line ends the run, so `[0.2.0] changed the name:` / `- a` / `---` releases                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| PR5-5 | P2. The mermaid check kept the faults R4-4 and R4-6 fixed in the anchors | `site/scripts/check-mermaid.ts:126-133`: `renderer(root)` calls `disposeMdItInstance()` and creates VitePress's renderer for `join(root, "site")`, and `readText` replaces `\r\n?` with `\n`; `diagramReader(root)` (`:141`) uses the renderer and `run()` (`:592-595`) passes its `root` and reads pages with `readText`. The header says so. This closes the R4 "Not changed" note                                                                                                                                                   |
+
+**Changed test.** "reads a setext heading whose text starts with other words as no release
+heading", which expected `Notes on` / `[0.3.0]` / `---` to release, is replaced by "refuses release
+heading text below other lines of a run that hyphens close" (`scripts/changelog.test.ts:269`), which
+expects that input to throw. CommonMark reads it as one `Notes on [0.3.0]` heading, which is no
+release heading, so the old expectation was right for CommonMark; the guard now refuses it on
+purpose because it no longer works out where a paragraph starts (the review's suggested fix, which
+names this effect). The base before R4 (`f949056b`) also refused it. The test's comment and
+`docs/releasing.md` say so.
+
+### Fail-first runs
+
+Each new test was written before its fix and run red against the previous code (`git show
+HEAD:<file>` written over the file, then the new file put back), then green.
+
+| Command                                              | Before the fix                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | After     |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `bunx vitest run scripts/changelog.test.ts`          | 4 failed, 39 passed. Run one by one through `release()`, every case behaved as the review said: `Notes on`, `<!-- note -->`, `Notes`/`=====`, `> ### Fixed`, `>### Fixed`, `- ### Fixed`, a bare `>`, `    code` and `[0.2.0]: url`/`"title"` above `[0.3.0] - 2026-12-02` and `---` all released; `[0.2.0] changed the name:` above `- a` (or `> a`) and `---` threw `underlines … as a heading`; `>### Fixed`, `>>### Fixed`, `[unreleased]: https://example.com/compare/v0.2.0...HEAD` and `> [unreleased]: …` as the only content released | 43 passed |
+| `bunx vitest run site/scripts/check-mermaid.test.ts` | 2 failed, 46 passed. `@/parts/d.md` in a fixture root: `Include file not found: <this worktree>/site/parts/d.md`; a page with CR line endings before an include: the include's diagram reported at `site/page.md:4`, a page line holding no diagram, instead of line 12 of the expanded page                                                                                                                                                                                                                                                   | 48 passed |
+
+One-line mutants, each restored and re-run green:
+
+- `scripts/changelog.ts:140`, `MARKED.test(line)` dropped from `endsRun`: "reads a rule below a list
+  item that follows release-like text as no heading" failed.
+- `scripts/changelog.ts:140`, `UNDERLINE.test(line)` dropped from `endsRun`: the same test failed
+  (`=====` case).
+- `scripts/changelog.ts:163`, a `SETEXT_TEXT` line counted only right after a run ends (the R4
+  first-line model): "refuses a release heading whose setext text runs over several lines",
+  "refuses release heading text below other lines …" and "names the line …" failed.
+- `scripts/changelog.ts:176`, `!DEFINITION.test(text)` dropped: "refuses an unreleased section
+  holding only group headings" failed.
+- `scripts/changelog.ts:69`, `MARKED` back to `[-*+>]` followed by a space: this survived at first;
+  `>a` above `---` (PR5-4 test) and `>A fix.` above `---` (entry test) were added, and then "reads a
+  rule below a list item …" and "takes a list item above a thematic break …" failed.
+- `scripts/changelog.ts:51`, `CONTAINER_MARKERS` back to `[-*+>]` followed by a space: "refuses an
+  unreleased section holding only group headings" failed.
+- `site/scripts/check-mermaid.ts:127`, `disposeMdItInstance()` removed: both new mermaid tests
+  failed.
+- `site/scripts/check-mermaid.ts:133`, the `\r\n?` replacement removed: "reads a page's line endings
+  as VitePress does, so a CR counts as a line" failed. A page with CRLF endings alone maps to the
+  same lines either way (VitePress keeps the page's `\r` in `env.src`), so the test uses CR endings.
+
+### Verification after the fixes
+
+| Command                                                                                                                      | Result                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun install --frozen-lockfile` after the merge, then `bunx --no-install lefthook install` in the main checkout              | installed; `/usr/bin/grep -l worktrees <main checkout>/.git/hooks/*` prints nothing (exit 1)                                                                   |
+| `bunx vitest run scripts/changelog.test.ts site/scripts/check-mermaid.test.ts site/scripts/check-doc-anchors.test.ts`        | 3 files, 191 passed                                                                                                                                            |
+| `bun run docs:check`                                                                                                         | exit 0: `doc-anchors: 249 anchors in 43 pages resolve`, `mermaid: 12 diagrams in 107 pages parse`                                                              |
+| `bun scripts/test-clocks.ts`                                                                                                 | `test-clocks: 249 files clean`                                                                                                                                 |
+| `tsc --noEmit -p .`, `-p site/scripts`, `-p packages/tscache`, `bunx biome check .`, `bun run knip`                          | exit 0; Knip no issues (the two configuration hints)                                                                                                           |
+| `bun run fallow`                                                                                                             | `Metrics: dead code 0 · complexity 0 · duplication 0`; one diff-risk warning, the `git-cliff` entry in `.fallowrc.json`, there since round 1                   |
+| The file from `## [0.2.0]` on, and the `## [0.2.0]` and `## [0.1.0]` sections, compared with `origin/main`'s (Python, bytes) | identical                                                                                                                                                      |
+| A `release()` dry run on this branch's `CHANGELOG.md` for `0.3.0`                                                            | succeeds (25 bytes added)                                                                                                                                      |
+| `wc -c` of the indexed documents this batch changed                                                                          | `docs/INDEX.md` re-measured: `CHANGELOG.md` 61.3 to 61.2 KB, `docs/releasing.md` 21.7 to 22.1 KB, `docs/releases/` 29.8 to 29.6 KB; `site/` 310.7 KB unchanged |

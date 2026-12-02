@@ -13,10 +13,8 @@ may break the API, a patch release never does.
   `new Engine({ memoryBudget })` set a soft budget, in bytes, for the cached
   points a worker keeps; in a SharedWorker the budget covers the caches of all
   its tabs together. Above the budget the worker evicts the least recently
-  used pages, with their coverage, so an evicted range reads as not cached,
-  never as a confirmed gap: a later read fetches it again when the client has
-  a fetcher and the read is not cache-only, and otherwise returns it as an
-  `uncached` miss. Pages a pending read is using and pages holding a
+  used pages with their coverage, so an evicted range reads as never fetched,
+  never as a confirmed gap. Pages a pending read is using and pages holding a
   provisional bar are never evicted, so the budget can be exceeded while they
   are held. With a persisted cache, an evicted page is also deleted from
   storage at the next write, so stored points stay within what memory held

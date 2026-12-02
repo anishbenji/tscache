@@ -266,11 +266,59 @@ describe("release", () => {
     }
   });
 
-  it("reads a setext heading whose text starts with other words as no release heading", () => {
-    const before = `${HEADER}\n## [Unreleased]\n\n- A fix.\n\nNotes on\n[0.3.0]\n---\n\n${OLDER}`;
-    expect(release(before, HEADING, "0.3.0")).toBe(
-      before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
-    );
+  it("refuses release heading text below other lines of a run that hyphens close", () => {
+    // Refused on doubt: the check does not work out where a paragraph starts, so it refuses
+    // `Notes on` / `[0.3.0]` / `---` as well, which CommonMark reads as a "Notes on [0.3.0]"
+    // heading (step 165, pre-review r5).
+    for (const heading of [
+      "Notes on\n[0.3.0]\n---",
+      "<!-- note -->\n[0.3.0] - 2026-12-02\n---",
+      "Notes\n=====\n[0.3.0] - 2026-12-02\n---",
+      "> ### Fixed\n[0.3.0] - 2026-12-02\n---",
+      ">### Fixed\n[0.3.0] - 2026-12-02\n---",
+      "- ### Fixed\n[0.3.0] - 2026-12-02\n---",
+      ">\n[0.3.0] - 2026-12-02\n---",
+      "    code\n[0.3.0] - 2026-12-02\n---",
+      '[0.2.0]: https://example.com\n"title"\n[0.3.0] - 2026-12-02\n---',
+      "Notes\n=====\n[Unreleased]\n---",
+    ]) {
+      expect(
+        () =>
+          release(
+            `${HEADER}\n${UNRELEASED}\n${heading}\n\n${OLDER}`,
+            HEADING,
+            "0.3.0",
+          ),
+        heading,
+      ).toThrow("as a heading");
+    }
+  });
+
+  it("names the line that reads like a release heading when it refuses", () => {
+    expect(() =>
+      release(
+        `${HEADER}\n${UNRELEASED}\n<!-- note -->\n[0.3.0] - 2026-12-02\n---\n\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow('line 16 underlines "[0.3.0] - 2026-12-02" as a heading');
+  });
+
+  it("reads a rule below a list item that follows release-like text as no heading", () => {
+    for (const text of [
+      "[0.2.0] changed the name:\n- a\n---",
+      "[0.2.0] changed the name:\n> a\n---",
+      "[0.2.0] changed the name:\n>a\n---",
+      "[0.2.0] changed the name:\n### More\n---",
+      "[0.2.0] changed the name:\n\n---",
+      "[0.2.0] changed the name:\n=====\n---",
+      "[0.2.0] changed the name:\n- - -",
+    ]) {
+      const before = `${HEADER}\n## [Unreleased]\n\n- A fix.\n\n${text}\n\n${OLDER}`;
+      expect(release(before, HEADING, "0.3.0"), text).toBe(
+        before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+      );
+    }
   });
 
   it("reads a setext-shaped line inside fenced code, or a link definition above a rule, as no heading", () => {
@@ -303,6 +351,10 @@ describe("release", () => {
     ).toThrow("nothing under ## [Unreleased] to release");
     for (const headings of [
       "> ### Fixed",
+      ">### Fixed",
+      ">>### Fixed",
+      "[unreleased]: https://example.com/compare/v0.2.0...HEAD",
+      "### Fixed\n\n> [unreleased]: https://example.com",
       "- ### Fixed",
       "Fixed\n-----",
       "Fixed\nmore\n-----",
@@ -326,6 +378,10 @@ describe("release", () => {
       "- A fix.\n---",
       "- A fix.\nmore\n---",
       "- #123 is fixed.",
+      ">A fix.",
+      ">A fix.\n---",
+      "- A fix.\n\n[unreleased]: https://example.com/compare/v0.2.0...HEAD",
+      "- item\n---",
       "Fixed\n\n---",
       "Fixed\n***\n---",
     ]) {

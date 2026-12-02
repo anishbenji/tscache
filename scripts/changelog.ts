@@ -44,14 +44,17 @@ const OPEN_FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/;
 const CLOSE_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 /** An ATX heading line, such as a `### Fixed` group heading; `#123` is text, not a heading. */
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
-/** A line's leading list and block-quote markers, nested ones too: `- `, `1. `, `> - `. */
-const CONTAINER_MARKERS = /^(?:\s*(?:[-*+>]|\d+[.)])(?=\s|$))*\s*/;
+/**
+ * A line's leading list and block-quote markers, nested ones too: `- `, `1. `, `> - `. A
+ * block-quote marker needs no space after it (`>### Fixed`), as in CommonMark.
+ */
+const CONTAINER_MARKERS = /^(?:\s*(?:>|(?:[-*+]|\d+[.)])(?=\s|$)))*\s*/;
 /** A letter or a digit, in any script. */
 const WORDY = /[\p{L}\p{N}]/u;
 /**
  * A line that starts like the text of a release heading (`[Unreleased]` or `[X.Y.Z]`), not a link
- * reference definition (`[0.2.0]: url`). Starting a paragraph that a line of hyphens closes, it is
- * a setext heading.
+ * reference definition (`[0.2.0]: url`). In a run of lines that a line of hyphens closes, it may be
+ * a setext heading's text.
  */
 const SETEXT_TEXT = /^ {0,3}\[(?:unreleased|\d+\.\d+\.\d+)\](?!:)/i;
 /** A setext level-2 underline. */
@@ -60,10 +63,10 @@ const SETEXT_UNDERLINE = /^ {0,3}-+[ \t]*$/;
 const UNDERLINE = /^ {0,3}(?:-+|=+)[ \t]*$/;
 /** A thematic break: three or more `-`, `*` or `_`, spaces between them allowed. */
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-/** A link reference definition's first line (`[0.2.0]: url`), which no paragraph starts with. */
+/** A link reference definition's first line (`[0.2.0]: url`): neither heading text nor an entry. */
 const DEFINITION = /^ {0,3}\[[^\]]+\]:/;
-/** A line that starts with a list or block-quote marker. */
-const MARKED = /^\s*(?:[-*+>]|\d+[.)])(?=\s|$)/;
+/** A line that starts with a list or block-quote marker; `>` needs no space after it. */
+const MARKED = /^\s*(?:>|(?:[-*+]|\d+[.)])(?=\s|$))/;
 /** `vX.Y.Z`, each number 0 or digits with no leading zero, as semantic versioning requires. */
 const TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/;
 
@@ -129,47 +132,48 @@ function walk(
 const breaks = (line: string) =>
   line.trim() === "" || RULE.test(line) || ATX_HEADING.test(line);
 
-/** Throws when `text`, the first line of a paragraph a setext underline closes, is a release's. */
-function refuseSetext(text: string, line: number): void {
-  if (SETEXT_TEXT.test(text)) {
-    throw new Error(
-      `CHANGELOG.md line ${line + 1} underlines ${JSON.stringify(text)} as a heading: write it as a "## " heading`,
-    );
-  }
-}
+/**
+ * A line that ends a run of unmarked lines: a paragraph break (`breaks`), a setext underline of
+ * either level, or a line that starts with a list or block-quote marker.
+ */
+const endsRun = (line: string) =>
+  breaks(line) || UNDERLINE.test(line) || MARKED.test(line);
 
 /**
  * The 0-based indexes of the lines that start a `## ` section, outside fenced code. Throws on a
- * release or unreleased heading written as a setext heading: a paragraph whose first line reads
- * `[X.Y.Z]` or `[Unreleased]`, however many lines it runs over, closed by a line of hyphens. Link
- * reference definitions at a paragraph's start are not its text, as in CommonMark.
+ * line that may be a release or unreleased heading written as a setext heading: a line of
+ * hyphens that closes a run of lines (`endsRun`) any of which reads `[X.Y.Z]` or `[Unreleased]`
+ * (`SETEXT_TEXT`; a link reference definition such as `[0.2.0]: url` does not). The check is
+ * conservative: it does not work out whether the run is one paragraph, so it also refuses text
+ * that CommonMark would read as something else, such as `Notes on` / `[0.3.0]` / `---`.
  */
 function sectionStarts(lines: readonly string[]): number[] {
   const starts: number[] = [];
-  /** The first line of the paragraph the line before ended, if one is open. */
-  let paragraph: number | undefined;
+  /** The first line of the current run that reads like a release heading's text, if any. */
+  let text: number | undefined;
   walk(lines, (line, i) => {
-    if (SETEXT_UNDERLINE.test(line)) {
-      if (paragraph !== undefined)
-        refuseSetext(lines[paragraph] ?? "", paragraph);
-      paragraph = undefined;
-    } else if (breaks(line)) {
-      paragraph = undefined;
+    if (text !== undefined && SETEXT_UNDERLINE.test(line)) {
+      throw new Error(
+        `CHANGELOG.md line ${text + 1} underlines ${JSON.stringify(lines[text])} as a heading: write it as a "## " heading`,
+      );
+    }
+    if (endsRun(line)) {
+      text = undefined;
       if (SECTION.test(line)) starts.push(i);
-    } else if (paragraph === undefined && !DEFINITION.test(line)) {
-      paragraph = i;
+    } else if (text === undefined && SETEXT_TEXT.test(line)) {
+      text = i;
     }
   });
   return starts;
 }
 
 /**
- * An entry: a line, not a heading once its leading list and block-quote markers are removed, that
- * still holds a letter or a digit.
+ * An entry: a line, neither a heading nor a link reference definition's first line once its
+ * leading list and block-quote markers are removed, that still holds a letter or a digit.
  */
 const isEntry = (line: string) => {
   const text = line.replace(CONTAINER_MARKERS, "");
-  return !ATX_HEADING.test(text) && WORDY.test(text);
+  return !ATX_HEADING.test(text) && !DEFINITION.test(text) && WORDY.test(text);
 };
 
 /**
@@ -232,20 +236,24 @@ function hasEntry(body: readonly string[]): boolean {
  * - Headings it reads, outside fenced code: a level-2 ATX heading (`## `) starts a section,
  *   indented up to three spaces, with any spacing and an optional closing sequence
  *   (`## [Unreleased] ##`, `##  [0.2.0]  -  date`).
- * - Headings it refuses: a setext heading whose text starts with `[Unreleased]` or `[X.Y.Z]`, on
- *   one line or wrapped over several, underlined with hyphens, throws, so such a section is never
- *   missed.
+ * - Headings it refuses: a line of hyphens below a run of lines any of which starts with
+ *   `[Unreleased]` or `[X.Y.Z]` throws, so a setext release heading, on one line or wrapped over
+ *   several, is never missed. A run ends at a blank line, a fence, an ATX heading, a thematic
+ *   break, a setext underline or a line with a list or block-quote marker. The check refuses on
+ *   doubt: such text below other words (`Notes on` / `[0.3.0]` / `---`) throws too.
  * - Headings it does not read: ones inside a block quote or a list item, and HTML headings; the
  *   file uses none.
  * - Entries, checked line by line: an entry is a line, not a heading once its leading list and
  *   block-quote markers are removed (`> ### Fixed` is a heading), that still holds a letter or a
- *   digit: `- -`, `> -`, `- 1.` and `---` are not entries. A paragraph that starts with no marker
- *   and that a line of hyphens or equals signs closes is a setext heading, so none of its lines
- *   is an entry; a list item above a line of hyphens is an entry above a rule.
+ *   digit: `- -`, `> -`, `- 1.` and `---` are not entries, nor is a link reference definition's
+ *   first line (`[unreleased]: url`). A paragraph that starts with no marker and that a line of
+ *   hyphens or equals signs closes is a setext heading, so none of its lines is an entry; a list
+ *   item above a line of hyphens is an entry above a rule.
  *
  * Deliberate limits of that line-level check, not bugs: it does not parse HTML comments or
- * character entities, so one with a letter in it counts as an entry, and it does not read a
- * setext heading inside a block quote or a list item (`> Fixed` above `> ---`) as a heading.
+ * character entities, so one with a letter in it counts as an entry, nor a link reference
+ * definition's title on a line of its own, and it does not read a setext heading inside a block
+ * quote or a list item (`> Fixed` above `> ---`) as a heading.
  */
 export function release(
   changelog: string,

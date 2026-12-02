@@ -124,20 +124,24 @@ that each protection on the path from `main` to npm is still in place.
      heading, with the date of the run in UTC, and leaves an empty `## [Unreleased]` above it; every
      other byte of the file stays as it is. It refuses, changing nothing, when the tag is not a plain
      `vX.Y.Z` (a number with a leading zero, such as `v0.03.0`, included), when `## [Unreleased]` is
-     missing, holds no entry (only blank lines, group headings such as `### Fixed`, `> ### Fixed` or
-     `Fixed` underlined with hyphens, or lines with no letter or digit once their list and
-     block-quote markers are removed, such as `-`, `- -` or `---`) or is not the first section, or
-     when the file already has an `X.Y.Z` section, however its `##` heading is spaced. The script is
-     a maintainer's tool for a Keep a Changelog file, not a full CommonMark parser: it reads `##`
-     (ATX) release headings only, refuses a `[Unreleased]` or `[X.Y.Z]` heading written as a setext
-     heading (underlined with hyphens, on one line or wrapped over several), and checks the
-     `## [Unreleased]` entries line by line. By design that check does not parse HTML comments or
-     character entities (one with a letter in it counts as an entry) and does not read a setext
-     heading inside a block quote or a list item as a heading; these are documented limits, not
-     bugs. It writes the result to a temporary file beside `CHANGELOG.md` and renames it over the
-     file, so a failed write leaves the file as it was. Do not run git-cliff on `CHANGELOG.md`
-     directly: `--prepend` puts the new heading above `## [Unreleased]`, away from the entries, and
-     `-o` rewrites the whole file;
+     missing, holds no entry (only blank lines, group headings such as `### Fixed`, `> ### Fixed`,
+     `>### Fixed` or `Fixed` underlined with hyphens, link reference definitions such as
+     `[unreleased]: <url>`, or lines with no letter or digit once their list and block-quote markers
+     are removed, such as `-`, `- -` or `---`) or is not the first section, or when the file already
+     has an `X.Y.Z` section, however its `##` heading is spaced. The script is a maintainer's tool
+     for a Keep a Changelog file, not a full CommonMark parser: it reads `##` (ATX) release headings
+     only, and checks the `## [Unreleased]` entries line by line. It refuses on doubt any line of
+     hyphens below a run of lines one of which starts with `[Unreleased]` or `[X.Y.Z]`, so a setext
+     release heading, on one line or wrapped over several, is never missed; a run ends at a blank
+     line, a fence, a heading, a thematic break, a setext underline or a list or block-quote line, so
+     `Notes on` / `[0.3.0]` / `---` is refused too: write such text so that no line starts with the
+     bracketed version. By design the entry check does not parse HTML comments or character
+     entities (one with a letter in it counts as an entry), nor a link reference definition's title
+     on a line of its own, and does not read a setext heading inside a block quote or a list item as
+     a heading; these are documented limits, not bugs. It writes the result to a temporary file
+     beside `CHANGELOG.md` and renames it over the file, so a failed write leaves the file as it
+     was. Do not run git-cliff on `CHANGELOG.md` directly: `--prepend` puts the new heading above
+     `## [Unreleased]`, away from the entries, and `-o` rewrites the whole file;
    - write the release notes in `docs/releases/X.Y.Z.md`; this file becomes the GitHub release text.
 2. Open a pull request, let CI pass and merge it.
 3. Run a dry run on `main` (see [Dry run](#dry-run)) and check that it passes with no warning: with the
