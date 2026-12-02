@@ -465,10 +465,21 @@ describe("release", () => {
     ).toThrow("already has a section for 0.2.0");
   });
 
+  it("refuses a version followed by a full stop", () => {
+    expect(() =>
+      release(
+        `${HEADER}\n${UNRELEASED}\n${OLDER.replace("## [0.2.0] - 2026-11-17", "## Release 0.2.0.")}`,
+        "## [0.2.0] - 2026-12-05",
+        "0.2.0",
+      ),
+    ).toThrow("already has a section for 0.2.0");
+  });
+
   it("does not read a version inside a longer one (step 165 R6-1)", () => {
     for (const other of [
       "## [10.2.0] - 2026-11-17",
       "## [0.2.01] - 2026-11-17",
+      "## [0.2.0.1] - 2026-11-17",
     ]) {
       const before = `${HEADER}\n${UNRELEASED}\n${OLDER.replace("## [0.2.0] - 2026-11-17", other)}`;
       expect(release(before, "## [0.2.0] - 2026-12-05", "0.2.0"), other).toBe(
@@ -493,6 +504,31 @@ describe("release", () => {
     }
     // A footnote's text in a code span is no definition.
     const before = `${HEADER}\n## [Unreleased]\n\n- Explains \`[^a]: note\` syntax.\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+    );
+  });
+
+  it("refuses a footnote label with a tab, which the site still reads as a footnote", () => {
+    const before = `${HEADER}\n## [Unreleased]\n\n### Fixed\n\n[^a\tb]: Fixed the bug.\n\n${OLDER}`;
+    expect(() => release(before, HEADING, "0.3.0")).toThrow(
+      "CHANGELOG.md line 9 defines a footnote, which the changelog does not use",
+    );
+  });
+
+  it("refuses a footnote definition CommonMark reads as a link reference definition", () => {
+    for (const [entries, line] of [
+      ["[^1]: https://example.com\nFixed a crash.", 9],
+      ["- A fix.\n\n[^background]: foo\n\n    Indented paragraph", 11],
+      ["- A fix.\n\n> [^1]: https://example.com", 11],
+    ] as const) {
+      const before = `${HEADER}\n## [Unreleased]\n\n### Fixed\n\n${entries}\n\n${OLDER}`;
+      expect(() => release(before, HEADING, "0.3.0"), entries).toThrow(
+        `CHANGELOG.md line ${line} defines a footnote, which the changelog does not use`,
+      );
+    }
+    // In fenced code it is no definition, and an older section's footnote is not this release's.
+    const before = `${HEADER}\n## [Unreleased]\n\n- A fix.\n\n\`\`\`md\n[^1]: https://example.com\n\`\`\`\n\n${OLDER}\n[^old]: https://example.com\n`;
     expect(release(before, HEADING, "0.3.0")).toBe(
       before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
     );

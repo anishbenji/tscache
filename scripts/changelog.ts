@@ -48,8 +48,12 @@ const TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/;
  * (`refuseFootnotes`).
  */
 const md = new MarkdownIt({ html: true });
-/** A footnote definition's start (`[^note]:`), which markdown-it without its plugin reads as text. */
-const FOOTNOTE = /^\[\^[^\s\]]+\]:/;
+/**
+ * A footnote definition's start (`[^note]:`), which markdown-it without its plugin reads as text.
+ * The site's footnote plugin refuses only an ordinary space in the label, not a tab or a no-break
+ * space.
+ */
+const FOOTNOTE = /^\[\^[^ \]]+\]:/;
 
 /**
  * The version a `--tag vX.Y.Z` argument names, as `X.Y.Z`; throws on anything else, a number with
@@ -210,6 +214,31 @@ function refuseFootnotes(tokens: readonly Token[]): void {
 }
 
 /**
+ * Throws on a footnote definition among `lines[start..end)`, the body of the `## [Unreleased]`
+ * section, that CommonMark reads as a link reference definition (`[^note]: url`), naming the line
+ * that completes it. markdown-it takes such a definition out of the tokens, so `refuseFootnotes`
+ * never sees it, while the site reads it, and any lazy or indented line that follows, as a footnote
+ * it drops when nothing refers to it. One inside fenced or indented code is no definition.
+ */
+function refuseFootnoteReferences(
+  lines: readonly string[],
+  start: number,
+  end: number,
+): void {
+  const defines = (to: number) => {
+    const env: { references?: Record<string, unknown> } = {};
+    md.parse(lines.slice(start, to).join("\n"), env);
+    return Object.keys(env.references ?? {}).some((key) => key.startsWith("^"));
+  };
+  if (!defines(end)) return;
+  let to = start + 1;
+  while (to < end && !defines(to)) to += 1;
+  throw new Error(
+    `CHANGELOG.md line ${to} defines a footnote, which the changelog does not use`,
+  );
+}
+
+/**
  * Throws on a setext level-2 heading any line of whose text starts like a release heading
  * (`RELEASE_TEXT`), naming that line of the file.
  */
@@ -248,9 +277,10 @@ function unreleasedOf(found: readonly Section[], version: string): Section {
     );
   }
   // Anywhere in the shown text, so no heading shape (`## [X.Y.Z](url)`, `## [X.Y.Z]- date`,
-  // `## vX.Y.Z`) escapes it; a version is never read inside a longer one (`1X.Y.Z`, `X.Y.Z1`).
+  // `## vX.Y.Z`) escapes it; a version is never read inside a longer one (`1X.Y.Z`, `X.Y.Z1`,
+  // `X.Y.Z.1`), but a full stop after it ends no version (`## Release X.Y.Z.`).
   const named = new RegExp(
-    `(?<![\\d.])${version.replaceAll(".", "\\.")}(?![\\d.])`,
+    `(?<![\\d.])${version.replaceAll(".", "\\.")}(?!\\.?\\d)`,
   );
   if (found.some((s) => named.test(s.rendered))) {
     throw new Error(`CHANGELOG.md already has a section for ${version}`);
@@ -280,7 +310,8 @@ function unreleasedOf(found: readonly Section[], version: string): Section {
  *   `- ...`, `---`, an empty list item, an HTML comment, or a link reference definition, however
  *   it is wrapped (`[ref]:` above an indented URL).
  * - A line of text under `## [Unreleased]` that starts like a footnote definition (`[^note]:`) is
- *   refused (`refuseFootnotes`): the changelog uses no footnotes.
+ *   refused (`refuseFootnotes`), and so is one CommonMark reads as a link reference definition
+ *   (`refuseFootnoteReferences`): the changelog uses no footnotes.
  * - A carriage return that is not followed by a line feed is refused (`linesOf`).
  */
 export function release(
@@ -303,6 +334,12 @@ export function release(
   // The section's tokens: after its heading's open, inline and close tokens, up to the next section.
   const body = tokens.slice(unreleased.open + 3, found[1]?.open);
   refuseFootnotes(body);
+  // A top-level heading closes every block, so the section's lines parse alone as they do in place.
+  refuseFootnoteReferences(
+    lines,
+    tokens[unreleased.open]?.map?.[1] ?? unreleased.line + 1,
+    found[1]?.line ?? lines.length,
+  );
   if (!hasEntry(body)) {
     throw new Error(
       "CHANGELOG.md has nothing under ## [Unreleased] to release",
