@@ -23,10 +23,12 @@
 //     page's definition, and a line an include's range or region leaves out
 //     is not checked (a range can also take a line out of a fence, so it
 //     renders as prose). A problem with an anchor that came in with an
-//     include names the included file's own line when exactly one raw line
-//     of the page and the files it includes reads the same, and that line,
-//     its file read on its own, holds the anchor; otherwise it names its
-//     line on the expanded page.
+//     own-line Markdown include (between the `<!-- @include-start: … -->`
+//     and `<!-- @include-end -->` lines VitePress writes around one) names
+//     the included file's own line when exactly one raw line of the page
+//     and the files it includes reads the same, and that line, its file
+//     read on its own, holds the anchor. Otherwise, and for every anchor
+//     an inline include assembles, it names its line on the expanded page.
 //   - Sources are parsed by TypeScript 6's compiler API (the site's TypeDoc
 //     pins it; TypeScript 7 has no JS API). A symbol resolves when the file
 //     declares it at top level (a function, class, variable, type,
@@ -531,10 +533,11 @@ interface Shown {
  * The anchors the `pages` show, each read with its includes expanded, as the site renders it: a
  * reference an included file uses resolves by the page's definition, and a line an include's range
  * or region leaves out is not read. An anchor on a line the expansion leaves as the page wrote it
- * keeps the page's line. One that came in with an include is reported on the included file's own
- * line when exactly one raw line of the page and the files it includes reads the same, and that
- * line, its file read on its own, holds an anchor with the same file and symbol; any other is
- * `expanded`. An included file whose own parse throws (a range can leave out frontmatter that does
+ * keeps the page's line. One on a line between VitePress's `@include-start` and `@include-end`
+ * lines (`insideIncludes`), which it writes around an own-line Markdown include, is reported on the
+ * included file's own line when exactly one raw line of the page and the files it includes reads
+ * the same, and that line, its file read on its own, holds an anchor with the same file and symbol;
+ * any other is `expanded`, one an inline include assembles among them. An included file whose own parse throws (a range can leave out frontmatter that does
  * not parse) attributes nothing: its anchors are reported on the expanded page. An anchor two pages
  * show at the same place with the same target is listed once. Also returns the Markdown files the
  * includes read (`Shown.included`).
@@ -572,6 +575,7 @@ async function shownAnchors(
     const toPage = pageLines(markdown, src);
     const pageText = markdown.split("\n");
     const lines = src.split("\n");
+    const inside = insideIncludes(lines);
     const paths = [...new Set(includes.map((p) => resolve(p)))];
     for (const p of paths) {
       if (p.endsWith(".md") && !names.has(p)) markdownIncludes.add(p);
@@ -579,12 +583,13 @@ async function shownAnchors(
     const files = paths.map(included);
     for (const a of find(page, src)) {
       const line = toPage(a.line);
+      const attributed =
+        inside[a.line - 1] === true
+          ? includedAt(a, lines[a.line - 1], pageText, files)
+          : undefined;
       const at =
         line === undefined
-          ? (includedAt(a, lines[a.line - 1], pageText, files) ?? {
-              ...a,
-              expanded: true,
-            })
+          ? (attributed ?? { ...a, expanded: true })
           : { ...a, line };
       found.set(
         `${at.file}\n${at.line}\n${at.expanded ?? ""}\n${at.path}#${at.symbol}\n${at.target}`,
@@ -593,6 +598,28 @@ async function shownAnchors(
     }
   }
   return { anchors: [...found.values()], included: [...markdownIncludes] };
+}
+
+/**
+ * The lines VitePress writes around an own-line Markdown include outside fenced code, which open
+ * and close the included text: `<!-- @include-start: <dir> -->` and `<!-- @include-end -->`.
+ */
+const INCLUDE_MARKER = /^[ \t]*<!-- @include-(start: .*|end) -->[ \t]*$/;
+
+/**
+ * For each line of the expanded text `lines`, whether it lies between an `@include-start` line and
+ * its `@include-end` line (`INCLUDE_MARKER`), nested pairs counted. A line an inline include
+ * assembles, or one a non-Markdown include or an include in fenced code brings in, lies in no such
+ * pair, since VitePress writes the pair only around an own-line Markdown include.
+ */
+function insideIncludes(lines: readonly string[]): boolean[] {
+  let depth = 0;
+  return lines.map((line) => {
+    const marker = INCLUDE_MARKER.exec(line)?.[1];
+    if (marker === undefined) return depth > 0;
+    depth = marker === "end" ? Math.max(0, depth - 1) : depth + 1;
+    return false;
+  });
 }
 
 /**

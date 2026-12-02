@@ -650,6 +650,26 @@ describe("check-doc-anchors: the command", () => {
     expect(reported).toEqual([[`FRAG.md:2: ${A}#gone: ${A} declares no gone`]]);
   });
 
+  it("reports the expanded-page line for an anchor an inline include assembles (step 165 R5-4)", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // FRAG.md:2 reads the same as the line the inline include assembles, but the page's range
+    // leaves FRAG.md:2 out, and an inline include gets no @include-start/@include-end lines.
+    const code = await runRepository({
+      "site/page.md": `Intro.\n\n<!--@include: ../FRAG.md{1,1}-->\n\n<!--@include: ../PART.txt-->(${BLOB}${A})\n`,
+      "FRAG.md": `Fragment.\n[\`${A}#gone\`](${BLOB}${A})\n`,
+      "PART.txt": `[\`${A}#gone\`]`,
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [
+        `site/page.md, line 9 of the page with its includes expanded: ${A}#gone: ${A} declares no gone`,
+      ],
+    ]);
+  });
+
   it("checks a ranged include by the expanded page when the frontmatter it leaves out does not parse", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
