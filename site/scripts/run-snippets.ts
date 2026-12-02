@@ -651,7 +651,8 @@ const RUNS: Record<string, Run> = {
       error: { name: "Error", message: "401" },
       context: { token: secret },
     });
-    const said = Bun.inspect(logs.slice(before));
+    // Every depth: a credential nested deep in what is logged still counts.
+    const said = Bun.inspect(logs.slice(before), { depth: Infinity });
     check(
       said.includes("credentials refused") && !said.includes(secret),
       `the authInvalid listener logged ${said}`,
@@ -1312,24 +1313,30 @@ for (const file of unlisted) {
     `✗ ${file}: neither run nor skipped; add it to RUNS or SKIPPED`,
   );
 }
-// The snippets log what they show (log and warn): collect it for the runs to check, and
-// keep the output to the verdicts.
+// The snippets log what they show (log, warn and error): collect it for the runs to check,
+// and keep the output to the verdicts.
 const log = console.log;
 const warn = console.warn;
+const error = console.error;
 for (const [name, run] of Object.entries(RUNS)) {
   const logs: unknown[][] = [];
-  console.log = console.warn = (...line: unknown[]) => logs.push(line);
+  console.log =
+    console.warn =
+    console.error =
+      (...line: unknown[]) => logs.push(line);
   try {
     await run(logs);
     console.log = log;
     console.warn = warn;
+    console.error = error;
     log(`ok   ${name}`);
-  } catch (error) {
+  } catch (failure) {
     console.log = log;
     console.warn = warn;
+    console.error = error;
     failed = true;
     console.error(
-      `✗ ${name}: ${error instanceof Error ? error.message : String(error)}`,
+      `✗ ${name}: ${failure instanceof Error ? failure.message : String(failure)}`,
     );
   }
 }
