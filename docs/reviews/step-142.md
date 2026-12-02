@@ -647,7 +647,7 @@ Not normative: `examples/react-lwcharts/src/client.ts`, whose header names `keep
 `5448cd41` merges `origin/main` at `7366ca1e` (step 150, #185; step 158, #186). `bun.lock` did not change. Two files conflicted:
 
 - `packages/tscache/src/rpc/server.ts`: only the comment on `#afterInit`. The resolution keeps step 142's sentence on replaying the last refusal's `authInvalid` and adds step 158's "and the first constructor URL". The code merged without conflict: step 142's replay after the `superseded` event and step 158's `#script`, kept at `#init` and passed to `onFirstInit(this.#module, this.#script)`, are both in place.
-- `docs/INDEX.md`: the architecture row (415.1 KB) and the decisions row (150 files, N1 to N142, 251.5 KB) are re-measured on the merged tree. The `docs/releases/` row (29.3 KB), whose files this step changed without re-measuring them, is re-measured too, and so is the `docs/guides/patterns.md` row (13.7 KB), which was stale on `main`: no step 142 commit changes that file, and at `7366ca1e` it is 13,662 bytes against a 13.5 KB row, after step 150's `57f3b8a7` and `cd2807a6` changed it. (Corrected in settle round 1, F6: this sentence first said this step changed both files.) The `AGENTS.md` and `docs/benchmarks/mutation.md` rows are stale on `main` as well and are left to a step that touches those files.
+- `docs/INDEX.md`: the architecture row (415.1 KB) and the decisions row (150 files, N1 to N142, 251.5 KB) are re-measured on the merged tree. The `docs/releases/` row (29.3 KB), whose files this step changed without re-measuring them, is re-measured too, and so is the `docs/guides/patterns.md` row (13.7 KB), which was stale on `main`: no step 142 commit before settle round 1 changed that file, and at `7366ca1e` it is 13,662 bytes against a 13.5 KB row, after step 150's `57f3b8a7` and `cd2807a6` changed it. (Corrected in settle round 1, F6: this sentence first said this step changed both files.) The `AGENTS.md` and `docs/benchmarks/mutation.md` rows are stale on `main` as well and are left to a step that touches those files.
 
 The size gate passes against `main`'s budgets, which are unchanged (`worker` 21.60 kB of 22.08 kB brotli).
 
@@ -975,7 +975,7 @@ Line numbers before are `61111970`'s.
 
 P71. **`site/guides/auth.md:101-102`, the reference clients (F1, F2).** After "…which a logout there must pass as `lockName`." add: "Their refresh request is bounded with `AbortSignal.timeout`, as the React example's is. They assume Web Locks, since they run on `localhost` or HTTPS, so they leave out the snippet's `"locks" in navigator` fallback."
 
-P72. **`site/guides/auth.md:21`, step 3 (F5).** Before: "A tab opened while an `updateAuth` is pending waits for it". After: "A tab that connects while an `updateAuth` is pending waits for it".
+P72. **`site/guides/auth.md:21`, step 4 (F5).** Before: "A tab opened while an `updateAuth` is pending waits for it". After: "A tab that connects while an `updateAuth` is pending waits for it".
 
 P73. **`docs/releases/0.3.0.md:133-134` (F5).** Before: "(one opened during a pending `updateAuth` waits for it". After: "(one that connects during a pending `updateAuth` waits for it".
 
@@ -995,4 +995,12 @@ P76. **`site/guides/patterns.md:49` (F3).** Before: "for a logout across workers
 - `bun scripts/test-clocks.ts`: 253 files clean.
 - `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams in 106 pages parse).
 - `bun run build`, then `bun run docs:run`: both exit 0, 13 snippets ok.
-- Full CI (`heavy-run.sh "142 s1-fixes ci" bun run ci`) runs on the clean commit that adds this record, so its `ci-verified-stamp` names that commit; its result is reported with the step.
+- Full CI (`heavy-run.sh "142 s1-fixes ci" bun run ci`) ran on `a3351578`: exit 0 (Vitest 202 files, 4205 tests; event orders at bound 5, 6/6; Playwright 238 passed; sizes, publint, attw, Knip and gitleaks clean; `fallow health` 96).
+
+## Security lane 13 (post-settle-1)
+
+- `run 13, head a3351578: P0 0, P1 0, P2 0` (Opus 5.5, `Verdict: no findings`).
+
+### Cross-family re-check (Gemini 4 Neon, not the gate)
+
+Re-check of `61111970..a3351578` against F1–F6: 0 P0, 0 P1, 0 P2, 2 P3 review-file wording nits fixed in this commit (`:650` past tense "before settle round 1 changed", `:978` P72 `step 3` → `step 4`). No code or user-facing doc changed after `a3351578`.
