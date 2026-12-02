@@ -894,3 +894,53 @@ Not normative: the `auth` region of `site/snippets/client.ts` (R6-3).
 - `git diff --name-only 0664ddf9..HEAD`: `docs/INDEX.md`, `docs/decisions/N142-auth-on-join.md`, `docs/releases/0.3.0.md`, `site/guides/auth.md`, `site/guides/persistence.md`, `site/scripts/run-snippets.ts`, `site/snippets/client.ts` and this file; no `src/` file.
 - `git merge-tree --write-tree origin/main HEAD` with `origin/main` at `741913b6`: exit 0.
 - `heavy-run.sh "142 r6-fixes ci" bun run ci` on `0b6629f5` with this file uncommitted: exit 0. Vitest 200 files, 4138 tests; the event orders at bound 5, 2 files, 6 tests; Playwright 237 passed; every size entry within its budget (`worker` 21.67 kB of 22.08 kB brotli); the bench smoke passed (every case `ok`); publint and attw clean; Knip clean; Fallow's audit gate passed with no issue in the 45 changed files (2 inherited unresolved imports in `e2e/support.ts` excluded, as on `main`); `fallow health` 96 (floor 95); gitleaks found no leaks.
+
+## Merge of `origin/main` (`6d4a6a21`)
+
+`ef0e3aea` merges `origin/main` at `6d4a6a21` (#194, #195, #197, #198, #199, #200 and #201) with no conflict; `git merge-tree --write-tree origin/main f210855a` exited 0 before it. `bun.lock` changed (the Vite 8.4, Biome 2.6.9, Knip 6.49, Fallow 3.50 and Lefthook 2.2.4 bump), so `bun install --frozen-lockfile` ran in the worktree, then `bunx --no-install lefthook install` in the main checkout; `/usr/bin/grep -l 'worktrees' .git/hooks/*` there finds nothing (exit 1). The merge brings no change to a file this step edits.
+
+## Pre-review 7 (Fable 5.2) and security lane 12, not the gate
+
+Pre-review `142-pre-r7` (`~/code/tscache-reports/reviews/step-142/pre-review-r7.md`) and security run `142-sec-12` (`~/code/tscache-reports/reviews/step-142/security-12.md`), both on `f210855a`: no P0, one P1, one P2 and one P3. No change to `packages/tscache/src/`, `reference/shared/src/` or `examples/*/src/`: the new tests pin existing behaviour.
+
+| #     | Sev | Finding                                                                                                                              | Resolution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Commit     |
+| ----- | --- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| PR7-1 | P1  | `keepClient`'s stop while connecting and failed connect have no test (`examples/react-lwcharts/src/keep-client.ts:33`, `:40`, `:46`) | Three tests in `examples/react-lwcharts/test/keep-client.test.ts`. `:135`: `stop()` while the first `connect` is held; after it resolves, the client's `dispose` ran once and no `attach` or `setClient` ran. `:158`: `workerLost` on client 1, then `stop()` while the replacement is held; the steps are exactly `attach 1, set client 1, detach 1, set undefined`, and after the replacement resolves client 2's `dispose` ran once and no step was added. `:196`: `connect` rejects with "refused"; the page log (mocked at `:7`) got exactly "could not connect: refused", no step ran, and Vitest reports no unhandled rejection. Each awaits the promise that carries the effect | `5c554296` |
+| PR7-2 | P2  | The reconnect test waits with `vi.waitFor`'s defaults (`keep-client.test.ts:87`, `:99`)                                              | Both calls (now `:110`, `:125`) pass `{ timeout: 4000, interval: 1 }`, as `docs/testing.md` prescribes. No other `vi.waitFor` is in the file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `5c554296` |
+| S12.1 | P3  | The logout guidance names a sign-out request as the credential removal, so an offline logout skips the switch                        | `site/guides/persistence.md:166-172` (P69) and `site/guides/auth.md:41-45` (P70): keep `removeStoredCredential` local and bounded, and send any sign-out request after `logout` resolves, outside the lock. `site/snippets/persistence.ts` is unchanged: its comment and steps name no network request                                                                                                                                                                                                                                                                                                                                                                                  | `c8d7febf` |
+
+Not changed: security run 12's observation outside its scope, `console.log("refused context", context)` in the `auth` region of `site/snippets/client.ts`, left for the director.
+
+### Red runs (pre-review 7)
+
+Each mutant is a one-line edit of `examples/react-lwcharts/src/keep-client.ts` with the Edit tool, reversed with the same tool; `git diff --stat -- examples/react-lwcharts/src` was empty afterwards. Command: `bunx vitest run examples/react-lwcharts/test/keep-client.test.ts`.
+
+| #     | Mutant                                                    | Result                                                                                                                                                                                           |
+| ----- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PR7-1 | `:33` `if (!mounted) return void next.dispose();` removed | 2 failed, 3 passed: the `:135` test and the `:158` test, each with "expected "vi.fn()" to be called once, but got 0 times" (the late client's `dispose`)                                         |
+| PR7-1 | `:40` `detach = undefined;` removed                       | 1 failed, 4 passed: the `:158` test, its steps having a second `"detach 1"`                                                                                                                      |
+| PR7-1 | `:46` the rejection handler `(error) => log(...)` removed | 1 failed, 4 passed, 1 error: the `:196` test ("expected "vi.fn()" to be called once with arguments: [ 'could not connect: refused' ]"), and Vitest reports "Unhandled Rejection: Error: refused" |
+
+After the last restore: 5 tests passed.
+
+### Spec text (for approval at merge)
+
+Line numbers are `c8d7febf`'s.
+
+P69. **`site/guides/persistence.md:166-172`, the logout's waits (S12.1; replaces P66's sentence).** Before: "The logout's own `removeStoredCredential` runs under the same lock, so an asynchronous removal, such as a sign-out request, must also settle within a bound, or it holds up the logout, its `clearAll` and the refreshes of other tabs." After: "The logout's own `removeStoredCredential` runs under the same lock, so keep it local: it removes the credential this browser stores and sends nothing over the network. An asynchronous removal, such as one from IndexedDB, must also settle within a bound, or it holds up the logout, its `clearAll` and the refreshes of other tabs. Send any sign-out request to your server after `logout` resolves, outside the lock: a removal that waited for one would reject on every attempt while the network is down, skip `updateAuth(undefined)` each time, and leave the earlier session's context for the next fetch."
+
+P70. **`site/guides/auth.md:41-45`, step 4 (S12.1; refines P68).** Before: "… so the refresh's `load`, `refresh` and `save` and an asynchronous removal must each be bounded, for example with `AbortSignal.timeout` (…)." After: "… so the refresh's `load`, `refresh` and `save` must each be bounded, for example with `AbortSignal.timeout`, and so must an asynchronous removal. Keep the removal local, and send any sign-out request to the server after the logout resolves, so that an offline network cannot skip the switch (…)."
+
+`docs/decisions/N142-auth-on-join.md` (P67) is unchanged: it names the removal's wait, not what the removal does.
+
+`docs/INDEX.md`, re-measured with these edits (`wc -c`, 1 KB = 1,000 bytes): `site/` 319.7 KB (319,666 bytes) of Markdown in 42 tracked pages, `site/api/` excluded. The other rows' files these commits do not change.
+
+### Results (pre-review 7)
+
+- `bunx vitest run examples/react-lwcharts/test/keep-client.test.ts`: 1 file, 5 tests passed.
+- `bunx tsc --noEmit -p examples/react-lwcharts` (its `include` has `test`): exit 0.
+- `bun scripts/test-clocks.ts`: 252 files clean.
+- `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams in 106 pages parse).
+- `bun run build`, then `bun run docs:run`: both exit 0, 13 snippets ok, `persistence.ts` included.
+- `git diff --name-only f210855a..HEAD -- 'packages/tscache/src/*' 'reference/shared/src/*' 'examples/*/src/*'`: empty (the merge of `6d4a6a21` changes no file there either).
+- Full CI (`heavy-run.sh "142 pre-r7 ci" bun run ci`) runs on the clean commit that adds this record, so its `ci-verified-stamp` names that commit; its result is reported with the step.
