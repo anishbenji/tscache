@@ -666,3 +666,53 @@ Edit tool; each file then ran green again (`scripts/changelog.test.ts` 46 passed
 ## Security lane 7 (Claude, Antigravity Opus 5.5), not the gate
 
 Run 7, head `2d8346b7`: P0 0, P1 0, P2 0, P3 1; S7.1 P3: fixed in `eb3e1617` (S2-F6 above).
+
+## Internal settle round 3 (not the gate)
+
+Frozen head `4f8a3fc0`. Four lanes reviewed it (`reviews/step-165/settle-3-consolidated.md` in
+`tscache-reports`): lane A (correctness and tests, Claude Opus 5.5) raised 3 findings (1 P2, 2 P3);
+lane B (security, Claude Opus 5.5, run 8, `security-8.md`) raised none; lane C (gate mimic, Gemini 4
+Neon) raised none (`Verdict: merge`); lane D (claims and prose, Gemini 4 Neon) raised 2 (1 P2, 1 P3).
+In all: 0 P0, 0 P1, 2 P2, 3 P3. Every finding is fixed. `packages/tscache/src/` and runtime code
+are not changed.
+
+| #     | Finding                                                                                  | Action                                                                                                                                                                                                                                                                                      |
+| ----- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S3-F1 | P2. `marker.length >= fence.length` in `closes()` survived both mutations                | `4377a20e`. `scripts/changelog.test.ts:138`: `~~~~` / `~~~` / `## [Unreleased]` / `~~~~` in the unreleased section releases, the heading staying code; `:147`: ` ``` ` / `## [0.2.0] - x` / ` ```` ` above the 0.2.0 section, released as `0.2.0`, throws `already has a section for 0.2.0` |
+| S3-F2 | P2. The 0.3.0 persistence bullet left out what `CHANGELOG.md:19-22` qualifies            | `9ec07e45`. `docs/releases/0.3.0.md:30-34`: "once a flush succeeds the stored points and the next session's load stay within what the budget let the worker hold", and "Covered ranges with no point keep their small records."                                                             |
+| S3-F3 | P3. The final `close()` in `hasEntry()` survived deletion                                | `4377a20e`. `scripts/changelog.test.ts:217`: `## [Unreleased]` / blank / `Fixed a crash.` at the end of the file, with no blank line after it, releases                                                                                                                                     |
+| S3-F4 | P3. The header comment of `site/scripts/check-doc-anchors.ts` stated attribution loosely | `6fabaa08`. `site/scripts/check-doc-anchors.ts:25-29`: "when exactly one raw line of the page and the files it includes reads the same, and that line, its file read on its own, holds the anchor", as the `shownAnchors` and `includedAt` TSDoc says                                       |
+| S3-F5 | P3. `CHANGELOG.md` said diagrams are checked "when the site is built"                    | `8da779c8`. `CHANGELOG.md:174-175`: "before the site is published", as `site/README.md:40-41` says                                                                                                                                                                                          |
+
+`docs/INDEX.md` is re-measured in `24f0bb79`: `docs/releases/` 29,662 bytes (29.6 to 29.7 KB);
+`CHANGELOG.md` 61,397 bytes (61.4 KB, unchanged).
+
+### Mutants
+
+Each was applied with the Edit tool, run with `bunx vitest run scripts/changelog.test.ts`, and
+undone with the Edit tool; the file then ran green again (49 passed).
+
+- mutant: broke `closes()` by dropping `&& marker.length >= fence.length` at
+  `scripts/changelog.ts:99` -> "does not end a fence at a shorter line of its fence character"
+  failed; restored & green.
+- mutant: broke `>=` to `===` at `scripts/changelog.ts:99` -> "ends a fence at a longer line of its
+  fence character" failed; restored & green.
+- mutant: broke `hasEntry()` by removing the final `close()` at `scripts/changelog.ts:222` ->
+  "takes a paragraph that ends the file with no blank line after it for an entry" failed; restored
+  & green.
+
+### Verification after the fixes
+
+| Command                                                                                                               | Result                                                                                                                                            |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bunx vitest run scripts/changelog.test.ts site/scripts/check-doc-anchors.test.ts site/scripts/check-mermaid.test.ts` | 3 files, 196 passed                                                                                                                               |
+| `bun run docs:check`                                                                                                  | exit 0: `doc-anchors: 249 anchors in 43 pages resolve`, `mermaid: 12 diagrams in 107 pages parse`                                                 |
+| `bun scripts/test-clocks.ts`                                                                                          | `test-clocks: 249 files clean`                                                                                                                    |
+| `bun run typecheck`, `tsc --noEmit -p site/scripts`, `bun run knip`, `bun run fallow`                                 | exit 0; Knip no issues (the two configuration hints); Fallow `dead code 0 · complexity 0 · duplication 0`, with the `git-cliff` diff-risk warning |
+| The file from `## [0.2.0]` on compared with `origin/main`'s (`6d4a6a21`), `shasum`                                    | identical (`47fae674…`); headings `## [Unreleased]` (8), `## [0.2.0] - 2026-11-17` (178), `## [0.1.0] - 2026-11-13` (376)                         |
+| `git merge-tree --write-tree origin/main HEAD` (`origin/main` at `6d4a6a21`)                                          | exit 0                                                                                                                                            |
+| `/usr/bin/grep -l worktrees <main checkout>/.git/hooks/*`                                                             | prints nothing (exit 1)                                                                                                                           |
+
+## Security lane 8 (Claude), not the gate
+
+Run 8, head `4f8a3fc0`: P0 0, P1 0, P2 0.
