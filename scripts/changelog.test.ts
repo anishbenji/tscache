@@ -303,6 +303,16 @@ describe("release", () => {
     }
   });
 
+  it("refuses a lowercase unreleased heading underlined as a setext heading, alone in the file", () => {
+    expect(() =>
+      release(
+        `${HEADER}\n[unreleased]\n---\n\n- A fix.\n\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow("as a heading");
+  });
+
   it("refuses a release heading whose setext text runs over several lines", () => {
     for (const heading of [
       "[0.3.0] -\n2026-12-02\n-----",
@@ -333,6 +343,7 @@ describe("release", () => {
       "    code\n[0.3.0] - 2026-12-02\n---",
       '[0.2.0]: https://example.com\n"title"\n[0.3.0] - 2026-12-02\n---',
       "Notes\n=====\n[Unreleased]\n---",
+      "Notes on\n  [0.3.0] - 2026-12-02\n---",
     ]) {
       expect(
         () =>
@@ -491,6 +502,7 @@ describe("release", () => {
       "- ...",
       "```\n---\n```",
       "    ...",
+      "<p></p>",
     ]) {
       expect(
         () =>
@@ -504,9 +516,10 @@ describe("release", () => {
     }
   });
 
-  it("takes text beside an HTML comment, an entity, an image or an HTML block for an entry", () => {
+  it("takes text beside an HTML comment, an entity, an image, an HTML block or a code span for an entry", () => {
     for (const entries of [
       "- A fix. <!-- note -->",
+      "- `memoryStats()`",
       "- &#65;",
       "- ![](diagram.png)",
       "<details><summary>A fix.</summary></details>",
