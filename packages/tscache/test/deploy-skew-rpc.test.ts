@@ -780,30 +780,39 @@ describe("16: clearAll across workers (N135)", () => {
     expect(b.events.map(({ event }) => event)).toContain("authInvalid");
 
     const gate = receiverStore.gate("clearAll");
-    await a.client.request("clearAll", {});
-    await gate.entered;
-    // The receiver's disk clear is held open.
-    await barrier(b.client);
-    expect(b.events.map(({ event }) => event)).toContain("cacheCleared");
+    try {
+      await a.client.request("clearAll", {});
+      await gate.entered;
+      // The receiver's disk clear is held open.
+      await barrier(b.client);
+      expect(b.events.map(({ event }) => event)).toContain("cacheCleared");
 
-    const c = await connect(receiver.server);
-    // The refusing fetcher answers only a fetch that was issued: the fresh
-    // refusal proves auth was valid again while the disk clear is held.
-    expect(
-      await c.client.request("get", { cacheId: plain.id, range }),
-    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
-    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([
-      {
-        t: "evt",
-        scope: "client",
-        event: "authInvalid",
-        payload: {
-          error: { name: "Error", message: "401" },
-          context: "session-a",
+      const c = await connect(receiver.server);
+      // No refusal is replayed to the new tab, so the one it hears below
+      // comes from its own get.
+      await barrier(c.client);
+      expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual(
+        [],
+      );
+      // The refusing fetcher answers only a fetch that was issued: the fresh
+      // refusal proves auth was valid again while the disk clear is held.
+      expect(
+        await c.client.request("get", { cacheId: plain.id, range }),
+      ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+      expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([
+        {
+          t: "evt",
+          scope: "client",
+          event: "authInvalid",
+          payload: {
+            error: { name: "Error", message: "401" },
+            context: "session-a",
+          },
         },
-      },
-    ]);
-    gate.release();
+      ]);
+    } finally {
+      gate.release();
+    }
   });
 
   it("a worker hearing another's clearAll clears memory and disk for each message, and relays once", async () => {
