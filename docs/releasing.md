@@ -124,10 +124,10 @@ that each protection on the path from `main` to npm is still in place.
      heading, with the date of the run in UTC, and leaves an empty `## [Unreleased]` above it; every
      other byte of the file stays as it is. It refuses, changing nothing, when the tag is not a plain
      `vX.Y.Z` (a number with a leading zero, such as `v0.03.0`, included), when `## [Unreleased]` is
-     missing, holds no entry (only blank lines, group headings such as `### Fixed`, `> ### Fixed`
-     or `Fixed` underlined with hyphens, link reference definitions such as `[unreleased]: <url>`,
-     wrapped ones included, HTML comments, or text with no letter or digit, such as `-`, `- -`,
-     `- ...` or `---`) or is not the first section, or when the file already has an `X.Y.Z`
+     missing, holds no entry (only blank lines, group headings such as `### Fixed` or
+     `> ### Fixed`, link reference definitions such as `[unreleased]: <url>`, wrapped ones
+     included, HTML comments, or text with no letter or digit, such as `-`, `- -`, `- ...` or
+     `---`) or is not the first section, or when the file already has an `X.Y.Z`
      section, however its heading is spaced (`##  [X.Y.Z]`, `## X.Y.Z`). It reads the file with
      markdown-it, the CommonMark parser the documentation site renders it with: a section starts at
      a level-2 heading at the top level of the file, so a heading inside fenced or indented code, a
