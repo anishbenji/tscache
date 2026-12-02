@@ -53,6 +53,12 @@ const UNRELEASED = `## [Unreleased]
 
 const HEADING = "## [0.3.0] - 2026-12-05";
 
+/**
+ * A top-level paragraph, which ends the list that `UNRELEASED` ends with: CommonMark reads a line
+ * indented as far as a list item's text, after a blank line, as part of that item.
+ */
+const TOP = "Text at the top level.\n\n";
+
 describe("versionOf", () => {
   it("reads a plain vX.Y.Z tag in either form", () => {
     expect(versionOf(["--tag", "v0.3.0"])).toBe("0.3.0");
@@ -115,7 +121,7 @@ describe("release", () => {
     const indented = OLDER.replace("## [0.2.0]", "   ## [0.2.0]");
     expect(() =>
       release(
-        `${HEADER}\n${UNRELEASED}\n${indented}`,
+        `${HEADER}\n${UNRELEASED}\n${TOP}${indented}`,
         "## [0.2.0] - 2026-12-05",
         "0.2.0",
       ),
@@ -289,7 +295,7 @@ describe("release", () => {
     ]) {
       expect(() =>
         release(
-          `${HEADER}\n${UNRELEASED}\n${heading}\n\n${OLDER}`,
+          `${HEADER}\n${UNRELEASED}\n${TOP}${heading}\n\n${OLDER}`,
           HEADING,
           "0.3.0",
         ),
@@ -314,9 +320,8 @@ describe("release", () => {
   });
 
   it("refuses release heading text below other lines of a run that hyphens close", () => {
-    // Refused on doubt: the check does not work out where a paragraph starts, so it refuses
-    // `Notes on` / `[0.3.0]` / `---` as well, which CommonMark reads as a "Notes on [0.3.0]"
-    // heading (step 165, pre-review r5).
+    // CommonMark reads `Notes on` / `[0.3.0]` / `---` as one "Notes on [0.3.0]" heading, so a
+    // line of its text that starts like a release heading is refused (step 165, pre-review r5).
     for (const heading of [
       "Notes on\n[0.3.0]\n---",
       "<!-- note -->\n[0.3.0] - 2026-12-02\n---",
@@ -332,7 +337,7 @@ describe("release", () => {
       expect(
         () =>
           release(
-            `${HEADER}\n${UNRELEASED}\n${heading}\n\n${OLDER}`,
+            `${HEADER}\n${UNRELEASED}\n${TOP}${heading}\n\n${OLDER}`,
             HEADING,
             "0.3.0",
           ),
@@ -375,6 +380,143 @@ describe("release", () => {
     expect(release(before, HEADING, "0.3.0")).toBe(
       before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
     );
+  });
+
+  it("reads a fence opened in a list item or a block quote as CommonMark does (step 165 R5-1)", () => {
+    for (const entries of [
+      "- ```ts\n  const x = 1;\n  ```",
+      "1. ```ts\n   const x = 1;\n   ```",
+      "> ```ts\n> const x = 1;\n> ```",
+    ]) {
+      const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
+      expect(
+        () => release(before, "## [0.2.0] - 2026-12-05", "0.2.0"),
+        entries,
+      ).toThrow("already has a section for 0.2.0");
+      expect(release(before, HEADING, "0.3.0"), entries).toBe(
+        before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+      );
+    }
+  });
+
+  it("reads a heading indented into a list item as part of the item, not a section", () => {
+    const entries = "- A fix.\n\n   ## [0.2.0] - 2026-11-17";
+    const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER.replace("## [0.2.0]", "## [0.1.5]")}`;
+    expect(release(before, "## [0.2.0] - 2026-12-05", "0.2.0")).toBe(
+      before.replace(
+        "## [Unreleased]\n",
+        "## [Unreleased]\n\n## [0.2.0] - 2026-12-05\n",
+      ),
+    );
+  });
+
+  it("refuses a version the file names without brackets", () => {
+    for (const named of ["## 0.2.0", "## 0.2.0 - 2026-11-17"]) {
+      expect(
+        () =>
+          release(
+            `${HEADER}\n${UNRELEASED}\n${OLDER.replace("## [0.2.0] - 2026-11-17", named)}`,
+            "## [0.2.0] - 2026-12-05",
+            "0.2.0",
+          ),
+        named,
+      ).toThrow("already has a section for 0.2.0");
+    }
+  });
+
+  it("reads a setext heading that names no release as a section, as the site does", () => {
+    // `Notes` underlined is a level-2 heading, so `- A fix.` is under it, not under unreleased.
+    expect(() =>
+      release(
+        `${HEADER}\n## [Unreleased]\n\nNotes\n-----\n\n- A fix.\n\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow("nothing under ## [Unreleased] to release");
+  });
+
+  it("refuses a carriage return that ends no line", () => {
+    for (const text of [
+      `${HEADER}\n${UNRELEASED}\n- A\rpasted line.\n\n${OLDER}`,
+      `${HEADER}\n${UNRELEASED}\n${OLDER}`.replaceAll("\n", "\r"),
+    ]) {
+      expect(() => release(text, HEADING, "0.3.0")).toThrow(
+        "holds a carriage return that ends no line",
+      );
+    }
+    expect(() =>
+      release(
+        `${HEADER}\n${UNRELEASED}\n- A\rpasted line.\n\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow("CHANGELOG.md line 15 holds");
+  });
+
+  it("refuses an unreleased section holding only a wrapped link reference definition (step 165 R5-2)", () => {
+    for (const definition of [
+      "[ref]:\n  https://example.com",
+      '[ref]:\n  https://example.com\n  "title"',
+      "[ref]: https://example.com\n  'title'",
+    ]) {
+      expect(
+        () =>
+          release(
+            `${HEADER}\n## [Unreleased]\n\n${definition}\n\n${OLDER}`,
+            HEADING,
+            "0.3.0",
+          ),
+        definition,
+      ).toThrow("nothing under ## [Unreleased] to release");
+    }
+  });
+
+  it("takes a list item that starts like a link reference definition for an entry (step 165 R5-2)", () => {
+    for (const entries of [
+      "- [Performance]: Resolved a regression.",
+      "[Performance]: Resolved a regression.",
+    ]) {
+      const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
+      expect(release(before, HEADING, "0.3.0"), entries).toBe(
+        before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+      );
+    }
+  });
+
+  it("refuses an unreleased section holding only HTML comments or punctuation", () => {
+    for (const entries of [
+      "<!-- An entry goes here. -->",
+      "- <!-- todo -->",
+      "<!--\nmulti-line note\n-->",
+      "- ...",
+      "```\n---\n```",
+      "    ...",
+    ]) {
+      expect(
+        () =>
+          release(
+            `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`,
+            HEADING,
+            "0.3.0",
+          ),
+        entries,
+      ).toThrow("nothing under ## [Unreleased] to release");
+    }
+  });
+
+  it("takes text beside an HTML comment, an entity, an image or an HTML block for an entry", () => {
+    for (const entries of [
+      "- A fix. <!-- note -->",
+      "- &#65;",
+      "- ![](diagram.png)",
+      "<details><summary>A fix.</summary></details>",
+      "| Change |\n| --- |\n| x |",
+    ]) {
+      const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
+      expect(release(before, HEADING, "0.3.0"), entries).toBe(
+        before.replace("## [Unreleased]\n", `## [Unreleased]\n\n${HEADING}\n`),
+      );
+    }
   });
 
   it("refuses an unreleased section with no entry", () => {

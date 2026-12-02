@@ -23,52 +23,34 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import MarkdownIt, { type Token } from "markdown-it";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const FILE = `${ROOT}CHANGELOG.md`;
 
-/** A level-2 ATX heading line, which starts a section. */
-const SECTION = /^ {0,3}##(?:[ \t]|$)/;
-/** The `## [Unreleased]` heading, with or without a closing sequence (`## [Unreleased] ##`). */
-const UNRELEASED = /^ {0,3}##[ \t]+\[unreleased\](?:[ \t]+#+)?[ \t]*$/i;
 /** The exact heading git-cliff prints for a release (cliff.toml). */
 const RELEASE = /^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$/;
 /**
- * A release's heading in the file, however it is spaced: Markdown renders `## [0.2.0] - date  `
- * and `##  [0.2.0]` as the same heading as the one git-cliff prints.
+ * A release's heading text in the file, however it is spaced: Markdown renders `## [0.2.0] - date  `
+ * and `##  [0.2.0]` as the same heading as the one git-cliff prints, and `## 0.2.0` names the
+ * version too.
  */
-const RELEASED = /^ {0,3}##[ \t]+\[(\d+\.\d+\.\d+)\](?:[ \t]|$)/;
-// CommonMark fences: a backtick fence's info string holds no backtick (so ```code``` is a code
-// span, not a fence), and a closing fence carries nothing but spaces after its marker.
-const OPEN_FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/;
-const CLOSE_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
-/** An ATX heading line, such as a `### Fixed` group heading; `#123` is text, not a heading. */
-const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+const RELEASED = /^(?:\[(\d+\.\d+\.\d+)\]|(\d+\.\d+\.\d+))(?:\s|$)/;
 /**
- * A line's leading list and block-quote markers, nested ones too: `- `, `1. `, `> - `. A
- * block-quote marker needs no space after it (`>### Fixed`), as in CommonMark.
+ * A line of heading text that starts like a release heading (`[Unreleased]` or `[X.Y.Z]`), not a
+ * link reference definition (`[0.2.0]: url`).
  */
-const CONTAINER_MARKERS = /^(?:\s*(?:>|(?:[-*+]|\d+[.)])(?=\s|$)))*\s*/;
+const RELEASE_TEXT = /^\[(?:unreleased|\d+\.\d+\.\d+)\](?!:)/i;
 /** A letter or a digit, in any script. */
 const WORDY = /[\p{L}\p{N}]/u;
-/**
- * A line that starts like the text of a release heading (`[Unreleased]` or `[X.Y.Z]`), not a link
- * reference definition (`[0.2.0]: url`). In a run of lines that a line of hyphens closes, it may be
- * a setext heading's text.
- */
-const SETEXT_TEXT = /^ {0,3}\[(?:unreleased|\d+\.\d+\.\d+)\](?!:)/i;
-/** A setext level-2 underline. */
-const SETEXT_UNDERLINE = /^ {0,3}-+[ \t]*$/;
-/** A setext underline of either level. */
-const UNDERLINE = /^ {0,3}(?:-+|=+)[ \t]*$/;
-/** A thematic break: three or more `-`, `*` or `_`, spaces between them allowed. */
-const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-/** A link reference definition's first line (`[0.2.0]: url`): neither heading text nor an entry. */
-const DEFINITION = /^ {0,3}\[[^\]]+\]:/;
-/** A line that starts with a list or block-quote marker; `>` needs no space after it. */
-const MARKED = /^\s*(?:>|(?:[-*+]|\d+[.)])(?=\s|$))/;
 /** `vX.Y.Z`, each number 0 or digits with no leading zero, as semantic versioning requires. */
 const TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/;
+
+/**
+ * The CommonMark parser the documentation site renders the file with (VitePress uses markdown-it
+ * with raw HTML enabled), so the script reads the file's blocks as the site shows them.
+ */
+const md = new MarkdownIt({ html: true });
 
 /**
  * The version a `--tag vX.Y.Z` argument names, as `X.Y.Z`; throws on anything else, a number with
@@ -90,174 +72,171 @@ export function versionOf(args: readonly string[]): string {
   return version;
 }
 
-/** Whether `line` closes the fenced code block `fence` opened. */
-function closes(fence: string, line: string): boolean {
-  const marker = CLOSE_FENCE.exec(line)?.[1];
-  return (
-    marker !== undefined &&
-    marker[0] === fence[0] &&
-    marker.length >= fence.length
-  );
+/** A level-2 heading at the top level of the file, outside every list and block quote. */
+interface Section {
+  /** The index of its `heading_open` token. */
+  open: number;
+  /** Its first line, 0-based. */
+  line: number;
+  /** Its text as written, without the `##` markers or the setext underline. */
+  text: string;
+  /** Whether it is a setext heading, underlined with hyphens, rather than a `##` heading. */
+  setext: boolean;
 }
 
-/** The fence `line` opens, or undefined when it opens none. */
-function opens(line: string): string | undefined {
-  const open = OPEN_FENCE.exec(line);
-  return open === null ? undefined : (open[1] ?? open[2]);
+/** The top-level level-2 headings among `tokens`, in order. */
+function sections(tokens: readonly Token[]): Section[] {
+  const found: Section[] = [];
+  tokens.forEach((token, open) => {
+    if (
+      token.type === "heading_open" &&
+      token.tag === "h2" &&
+      token.level === 0
+    ) {
+      found.push({
+        open,
+        line: token.map?.[0] ?? 0,
+        text: (tokens[open + 1]?.content ?? "").trim(),
+        setext: token.markup === "-",
+      });
+    }
+  });
+  return found;
+}
+
+/** Whether an inline child shows a letter or a digit: text, a code span, or an image. */
+const visible = (child: Token) =>
+  child.type === "image" ||
+  ((child.type === "text" ||
+    child.type === "text_special" ||
+    child.type === "code_inline") &&
+    WORDY.test(child.content));
+
+/** An HTML comment, closed or running to the end of its block. */
+const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
+/** An HTML tag. */
+const HTML_TAG = /<[^>]*>/g;
+
+/**
+ * Whether a token outside every heading shows a letter or a digit: fenced or indented code, an HTML
+ * block once its comments and tags are removed, or a line of text (`visible`).
+ */
+function shows(token: Token): boolean {
+  switch (token.type) {
+    case "fence":
+    case "code_block":
+      return WORDY.test(token.content);
+    case "html_block":
+      return WORDY.test(
+        token.content.replace(COMMENT, "").replace(HTML_TAG, ""),
+      );
+    case "inline":
+      return (token.children ?? []).some(visible);
+    default:
+      return false;
+  }
 }
 
 /**
- * Calls `prose` with each line outside fenced code and its index, a fence's opening line as an
- * empty line (it closes a paragraph), and `code` with each line inside a fence.
+ * Whether `tokens`, the body of the `## [Unreleased]` section, hold an entry: a token outside every
+ * heading that `shows` a letter or a digit. Thematic breaks, empty list items and empty block
+ * quotes emit no text, and markdown-it takes link reference definitions out of the tokens, so none
+ * of them is an entry.
  */
-function walk(
-  lines: readonly string[],
-  prose: (line: string, i: number) => void,
-  code: (line: string) => void = () => {},
-): void {
-  let fence: string | undefined;
-  lines.forEach((line, i) => {
-    if (fence === undefined) {
-      fence = opens(line);
-      prose(fence === undefined ? line : "", i);
-    } else if (closes(fence, line)) {
-      fence = undefined;
-    } else {
-      code(line);
-    }
+function hasEntry(tokens: readonly Token[]): boolean {
+  let headingDepth = 0;
+  return tokens.some((token) => {
+    if (token.type === "heading_open") headingDepth += 1;
+    if (token.type === "heading_close") headingDepth -= 1;
+    return headingDepth === 0 && shows(token);
   });
 }
 
-/** A blank line, a thematic break or an ATX heading: a line that closes a paragraph. */
-const breaks = (line: string) =>
-  line.trim() === "" || RULE.test(line) || ATX_HEADING.test(line);
+/**
+ * The file's lines, each `raw` with its own ending, so they join back byte for byte, and in `lines`
+ * without it. Throws on a carriage return that ends no line: CommonMark reads it as a line ending,
+ * so markdown-it's line numbers would no longer index these lines.
+ */
+function linesOf(changelog: string): { raw: string[]; lines: string[] } {
+  const raw = changelog.split(/(?<=\n)/);
+  const lines = raw.map((line) => line.replace(/\r?\n$/, ""));
+  const cr = lines.findIndex((line) => line.includes("\r"));
+  if (cr !== -1) {
+    throw new Error(
+      `CHANGELOG.md line ${cr + 1} holds a carriage return that ends no line: use \\n or \\r\\n line endings`,
+    );
+  }
+  return { raw, lines };
+}
 
 /**
- * A line that ends a run of unmarked lines: a paragraph break (`breaks`), a setext underline of
- * either level, or a line that starts with a list or block-quote marker.
+ * Throws on a setext level-2 heading any line of whose text starts like a release heading
+ * (`RELEASE_TEXT`), naming that line of the file.
  */
-const endsRun = (line: string) =>
-  breaks(line) || UNDERLINE.test(line) || MARKED.test(line);
-
-/**
- * The 0-based indexes of the lines that start a `## ` section, outside fenced code. Throws on a
- * line that may be a release or unreleased heading written as a setext heading: a line of
- * hyphens that closes a run of lines (`endsRun`) any of which reads `[X.Y.Z]` or `[Unreleased]`
- * (`SETEXT_TEXT`; a link reference definition such as `[0.2.0]: url` does not). The check is
- * conservative: it does not work out whether the run is one paragraph, so it also refuses text
- * that CommonMark would read as something else, such as `Notes on` / `[0.3.0]` / `---`.
- */
-function sectionStarts(lines: readonly string[]): number[] {
-  const starts: number[] = [];
-  /** The first line of the current run that reads like a release heading's text, if any. */
-  let text: number | undefined;
-  walk(lines, (line, i) => {
-    if (text !== undefined && SETEXT_UNDERLINE.test(line)) {
+function refuseSetextReleases(
+  found: readonly Section[],
+  lines: readonly string[],
+): void {
+  for (const section of found.filter((s) => s.setext)) {
+    const at = section.text
+      .split("\n")
+      .findIndex((text) => RELEASE_TEXT.test(text.trimStart()));
+    if (at !== -1) {
+      const line = section.line + at;
       throw new Error(
-        `CHANGELOG.md line ${text + 1} underlines ${JSON.stringify(lines[text])} as a heading: write it as a "## " heading`,
+        `CHANGELOG.md line ${line + 1} underlines ${JSON.stringify(lines[line])} as a heading: write it as a "## " heading`,
       );
     }
-    if (endsRun(line)) {
-      text = undefined;
-      if (SECTION.test(line)) starts.push(i);
-    } else if (text === undefined && SETEXT_TEXT.test(line)) {
-      text = i;
-    }
-  });
-  return starts;
+  }
 }
 
 /**
- * An entry: a line, neither a heading nor a link reference definition's first line once its
- * leading list and block-quote markers are removed, that still holds a letter or a digit.
+ * The `## [Unreleased]` section among `found`; throws unless it is the first section and the only
+ * one, or when a section already names `version`.
  */
-const isEntry = (line: string) => {
-  const text = line.replace(CONTAINER_MARKERS, "");
-  return !ATX_HEADING.test(text) && !DEFINITION.test(text) && WORDY.test(text);
-};
-
-/**
- * How a list item or block quote line leaves its paragraph: open, when it has text, which later
- * unmarked lines continue; none, when it is empty or a heading.
- */
-const itemParagraph = (line: string): "none" | "marked" => {
-  const text = line.replace(CONTAINER_MARKERS, "");
-  return text === "" || ATX_HEADING.test(text) ? "none" : "marked";
-};
-
-/**
- * Whether the `body` of the `## [Unreleased]` section holds an entry (`isEntry`). A paragraph that
- * starts with no marker and that a setext underline closes is a heading, so none of its lines is
- * an entry; a list item above a line of hyphens is an entry above a rule.
- */
-function hasEntry(body: readonly string[]): boolean {
-  const lines: string[] = [];
-  /** The lines of the open paragraph that started with no marker; held until it closes. */
-  let pending: string[] = [];
-  /** Whether a paragraph is open, and how it started. */
-  let paragraph: "none" | "marked" | "unmarked" = "none";
-  const close = () => {
-    lines.push(...pending);
-    pending = [];
-    paragraph = "none";
+function unreleasedOf(found: readonly Section[], version: string): Section {
+  const unreleased = found.filter(
+    (s) => s.text.toLowerCase() === "[unreleased]",
+  );
+  const first = unreleased[0];
+  if (first === undefined) {
+    throw new Error("CHANGELOG.md has no ## [Unreleased] section");
+  }
+  if (unreleased.length > 1 || found[0] !== first) {
+    throw new Error(
+      "CHANGELOG.md must have one ## [Unreleased] section, above every release",
+    );
+  }
+  const names = (s: Section) => {
+    const named = RELEASED.exec(s.text);
+    return (named?.[1] ?? named?.[2]) === version;
   };
-  const read = (line: string) => {
-    if (paragraph === "unmarked" && UNDERLINE.test(line)) {
-      pending = [];
-      paragraph = "none";
-    } else if (breaks(line)) {
-      close();
-    } else if (MARKED.test(line)) {
-      close();
-      lines.push(line);
-      paragraph = itemParagraph(line);
-    } else if (paragraph === "marked") {
-      lines.push(line);
-    } else {
-      pending.push(line);
-      paragraph = "unmarked";
-    }
-  };
-  walk(body, read, (line) => lines.push(line));
-  close();
-  return lines.some(isEntry);
+  if (found.some(names)) {
+    throw new Error(`CHANGELOG.md already has a section for ${version}`);
+  }
+  return first;
 }
 
 /**
  * Moves the entries under `## [Unreleased]` below `heading`, the release's `## [X.Y.Z] - date`
  * line, and puts an empty `## [Unreleased]` above it. Throws, changing nothing, unless the file's
  * first section is its only `## [Unreleased]` and holds an entry, and `heading` names `version`,
- * which no heading of the file names yet, however that heading is spaced. The heading is
- * spliced in after the `## [Unreleased]` line, with that line's ending: every other byte of the
- * file, line endings and whitespace included, is returned as it was.
+ * which no section of the file names yet, however its heading is spaced. The heading is spliced in
+ * after the `## [Unreleased]` line, with that line's ending: every other byte of the file, line
+ * endings and whitespace included, is returned as it was.
  *
- * This is a maintainer's tool for a Keep a Changelog file, not a CommonMark parser. Its grammar:
+ * It reads the file with markdown-it, the CommonMark parser of the documentation site:
  *
- * - Headings it reads, outside fenced code: a level-2 ATX heading (`## `) starts a section,
- *   indented up to three spaces, with any spacing and an optional closing sequence
- *   (`## [Unreleased] ##`, `##  [0.2.0]  -  date`).
- * - Headings it refuses: a line of hyphens below a run of lines any of which starts with
- *   `[Unreleased]` or `[X.Y.Z]` throws, so a setext release heading, on one line or wrapped over
- *   several, is refused. A run ends at a blank line, a fence, an ATX heading, a thematic break, a
- *   setext underline or a line with a list or block-quote marker. The check refuses on doubt: such
- *   text below other words (`Notes on` / `[0.3.0]` / `---`) throws too. A marker line that cannot
- *   interrupt a CommonMark paragraph (`2) note`, a bare `*`, a marker indented four spaces) still
- *   ends the run, so a setext heading wrapped over such a line is not refused.
- * - Headings it does not read: ones inside a block quote or a list item, and HTML headings; the
- *   file uses none. A fence opened inside a list item is held open until its closing fence, not
- *   closed by a line at column 0 that ends the list item, so a `##` heading before that closing
- *   fence is not read.
- * - Entries, checked line by line: an entry is a line, not a heading once its leading list and
- *   block-quote markers are removed (`> ### Fixed` is a heading), that still holds a letter or a
- *   digit: `- -`, `> -`, `- 1.` and `---` are not entries, nor is a link reference definition's
- *   first line (`[unreleased]: url`). A paragraph that starts with no marker and that a line of
- *   hyphens or equals signs closes is a setext heading, so none of its lines is an entry; a list
- *   item above a line of hyphens is an entry above a rule.
- *
- * Deliberate limits of that line-level check, not bugs: it does not parse HTML comments or
- * character entities, so one with a letter in it counts as an entry, nor a link reference
- * definition's title on a line of its own, and it does not read a setext heading inside a block
- * quote or a list item (`> Fixed` above `> ---`) as a heading.
+ * - A section starts at a level-2 heading at the top level of the file. A heading inside fenced or
+ *   indented code, a list item or a block quote starts none, and a fence opened inside a list item
+ *   or a block quote ends where CommonMark ends it.
+ * - A setext level-2 heading (text underlined with hyphens) any line of whose text starts with
+ *   `[Unreleased]` or `[X.Y.Z]` is refused: write release headings as `## ` headings. Any other
+ *   setext level-2 heading starts a section, as it does on the site.
+ * - An entry is a letter or a digit that the section shows outside its headings (`hasEntry`): not
+ *   `- ...`, `---`, an empty list item, an HTML comment, or a link reference definition, however
+ *   it is wrapped (`[ref]:` above an indented URL).
+ * - A carriage return that is not followed by a line feed is refused (`linesOf`).
  */
 export function release(
   changelog: string,
@@ -270,31 +249,21 @@ export function release(
       `git-cliff printed ${JSON.stringify(heading)}, not a "## [${version}] - YYYY-MM-DD" heading`,
     );
   }
-  // Each line with its own ending, so the text joins back byte for byte.
-  const raw = changelog.split(/(?<=\n)/);
-  const lines = raw.map((line) => line.replace(/\r?\n$/, ""));
-  const starts = sectionStarts(lines);
-  const unreleased = starts.filter((i) => UNRELEASED.test(lines[i] ?? ""));
-  const at = unreleased[0];
-  if (at === undefined) {
-    throw new Error("CHANGELOG.md has no ## [Unreleased] section");
-  }
-  if (unreleased.length > 1 || starts[0] !== at) {
-    throw new Error(
-      "CHANGELOG.md must have one ## [Unreleased] section, above every release",
-    );
-  }
-  if (starts.some((i) => RELEASED.exec(lines[i] ?? "")?.[1] === version)) {
-    throw new Error(`CHANGELOG.md already has a section for ${version}`);
-  }
-  const body = lines.slice(at + 1, starts[1] ?? lines.length);
-  if (!hasEntry(body)) {
+  const { raw, lines } = linesOf(changelog);
+  // With CRLF turned into LF, markdown-it's line numbers (`token.map`) index `lines`.
+  const tokens = md.parse(changelog.replaceAll("\r\n", "\n"), {});
+  const found = sections(tokens);
+  refuseSetextReleases(found, lines);
+  const unreleased = unreleasedOf(found, version);
+  // The section's tokens: after its heading's open, inline and close tokens, up to the next section.
+  if (!hasEntry(tokens.slice(unreleased.open + 3, found[1]?.open))) {
     throw new Error(
       "CHANGELOG.md has nothing under ## [Unreleased] to release",
     );
   }
+  const at = unreleased.line;
   const eol = /\r?\n$/.exec(raw[at] ?? "")?.[0] ?? "\n";
-  const gap = (body[0] ?? "").trim() === "" ? "" : eol;
+  const gap = (lines[at + 1] ?? "").trim() === "" ? "" : eol;
   return [
     ...raw.slice(0, at),
     `## [Unreleased]${eol}${eol}${heading}${eol}${gap}`,
