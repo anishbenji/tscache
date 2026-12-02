@@ -54,12 +54,15 @@ waits for the same load. A range the records do not cover, an evicted one includ
 and is fetched; it never reads as a confirmed gap.
 
 With a memory budget ([Memory](/guides/patterns#memory)), a page the worker evicts leaves the disk too:
-its cache's next write-behind flush deletes its record, so once that flush succeeds the cache's stored
-records hold no more than memory did for it, and its share of the next session's load stays within that.
-Flushes are per cache, so another cache's flush can succeed first. An evicted range is
-therefore fetched again from the backend, in this session and the next. A load larger than the budget
-keeps only its newest pages. Ranges that are covered but hold no bar (confirmed gaps) cost no memory, are
-never evicted and keep their small records. Records written under another structure or
+its cache's next write-behind flush deletes its record. So while one worker writes the database, the bytes
+of points it stores for a cache, and that cache's share of the next session's load, stay within what its
+memory held for the cache at its last successful flush. Two workers of one generation (pages passing two
+fetcher strings, [One SharedWorker per generation](/guides/workers#one-sharedworker-per-generation)) both
+write it, so it can hold the pages of both until a full rewrite by one deletes the other's. Flushes are
+per cache, so another cache's flush can succeed first. An evicted range is therefore fetched again from
+the backend, in this session and the next. A load larger than the budget keeps only its newest pages.
+Ranges that are covered but hold no bar (confirmed gaps) cost no memory, are never evicted and keep their
+small records. Records written under another structure or
 another `version` are not loaded, and the cache writes its own over them.
 
 A cache with a [calendar interval](/concepts/grid#calendar-intervals) in a zone checks its stored

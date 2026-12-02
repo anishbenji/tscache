@@ -17,9 +17,12 @@ may break the API, a patch release never does.
   never as a confirmed gap. Pages a pending read is using and pages holding a
   provisional bar are never evicted, so the budget can be exceeded while they
   are held. With a persisted cache, an evicted page is also deleted from
-  storage at its cache's next flush, so each cache's stored points stay
-  within what memory held for it once that flush succeeds; covered ranges
-  with no point keep their small records. Without a budget nothing changes.
+  storage at its cache's next flush, so while one worker writes storage, the
+  bytes of points it stores for each cache stay within what its memory held
+  for that cache at its last successful flush. Where two workers both write
+  storage (below), it can hold the pages of both until a full rewrite by one
+  deletes the other's. Covered ranges with no point keep their small
+  records. Without a budget nothing changes.
 - **`memoryStats()`** on the client and the engine reports the budget in
   force, the bytes the cached points hold, how much of that is pinned, the
   pages evicted so far and one row per cache.
