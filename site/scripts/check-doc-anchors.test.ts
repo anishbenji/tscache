@@ -712,6 +712,35 @@ describe("check-doc-anchors: the command", () => {
     ]);
   });
 
+  it("reports the expanded-page line for an anchor an indented or trailing-space own-line include brings in (step 165 R8-2)", async () => {
+    // VitePress keeps the whitespace beside an own-line directive, so the line it builds holds
+    // PART.txt's text with that whitespace, which no raw line of PART.txt holds; it reads the same
+    // as FRAG.md:3, which the page's range leaves out.
+    for (const [directive, line] of [
+      ["  <!--@include: ./PART.txt-->", `  [\`${A}#gone\`](${BLOB}${A})`],
+      ["<!--@include: ./PART.txt-->\t", `[\`${A}#gone\`](${BLOB}${A})\t`],
+    ]) {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const code = await runRepository({
+        "site/page.md":
+          "Intro.\n\n<!--@include: ../FRAG.md{1,1}-->\n\n<!--@include: ../OUTER.md-->\n",
+        "OUTER.md": `Outer.\n\n${directive}\n`,
+        "FRAG.md": `Fragment.\n\n${line}\n`,
+        "PART.txt": `[\`${A}#gone\`](${BLOB}${A})`,
+      });
+      expect(code, directive).toBe(1);
+      const reported = error.mock.calls.filter(([m]) =>
+        String(m).includes("#gone:"),
+      );
+      expect(reported, directive).toEqual([
+        [
+          `site/page.md, line 13 of the page with its includes expanded: ${A}#gone: ${A} declares no gone`,
+        ],
+      ]);
+      error.mockRestore();
+    }
+  });
+
   it("reports an anchor on the included file's own line when an own-line include runs over two lines (step 165 R7-4)", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     // Alone on its lines, the split directive is an own-line include: VitePress writes the pair

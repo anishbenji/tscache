@@ -28,11 +28,14 @@
 //     the included file's own line when exactly one raw line of the page
 //     and the files it includes reads the same, and that line, its file
 //     read on its own, holds the anchor, and neither the page nor a file it
-//     includes holds an inline include (an include directive with other
-//     text before its start or after its end on those lines, matched over
-//     the whole file as VitePress matches it, so also across a line
-//     break), which can assemble a line that reads the same as one a range
-//     leaves out. Otherwise it names its line on the expanded page.
+//     includes holds an inline include (an include directive with any other
+//     character before its start or after its end on those lines, a space
+//     or a tab included, matched over the whole file as VitePress matches
+//     it, so also across a line break), which can assemble a line that
+//     reads the same as one a range leaves out: VitePress keeps the text
+//     beside a directive, its indentation too, on the line the included
+//     text starts or ends. Otherwise it names its line on the expanded
+//     page.
 //   - Sources are parsed by TypeScript 6's compiler API (the site's TypeDoc
 //     pins it; TypeScript 7 has no JS API). A symbol resolves when the file
 //     declares it at top level (a function, class, variable, type,
@@ -586,8 +589,9 @@ async function shownAnchors(
       if (p.endsWith(".md") && !names.has(p)) markdownIncludes.add(p);
     }
     const files = paths.map(included);
-    // Only an inline include assembles a line no raw line holds whole; with none, every line inside
-    // a pair is a raw line's copy, so a unique text match places it exactly.
+    // Only an inline include, one with any character beside it on its lines, whitespace included,
+    // assembles a line no raw line holds whole; with none, every line inside a pair is a verbatim
+    // line of a file in `files`, so a unique text match places it exactly.
     const assembles = [pageText, ...files.map((f) => f.lines)].some((raw) =>
       holdsInlineInclude(raw.join("\n")),
     );
@@ -614,29 +618,28 @@ async function shownAnchors(
 const INCLUDE_DIRECTIVE = /<!--\s*@include:\s*(.*?)\s*-->/g;
 
 /**
- * Whether `text`, a file's whole source, holds an inline include: an include directive that is not
- * on its own line as VitePress's `isOwnLine` reads it, with other text before its start or after
- * its end on those lines. The source is matched whole, as VitePress matches it, so a directive
- * that runs over several lines counts, and a directive beside another one is beside other text.
+ * Whether `text`, a file's whole source, holds an inline include: an include directive with any
+ * character before its start or after its end on those lines, a space or a tab included. The
+ * source is matched whole, as VitePress matches it, so a directive that runs over several lines
+ * counts, and a directive beside another one is beside other text.
  */
 function holdsInlineInclude(text: string): boolean {
   return [...text.matchAll(INCLUDE_DIRECTIVE)].some(
-    (match) => !isOwnLine(text, match.index, match[0].length),
+    (match) => !aloneOnItsLines(text, match.index, match[0].length),
   );
 }
 
 /**
- * VitePress's `isOwnLine` (`plugins/include.ts`): `src` holds nothing but whitespace before
- * `offset` on its line and after `offset + length` on its line.
+ * Whether `src` holds nothing before `offset` on its line and nothing after `offset + length` on
+ * its line. Stricter than VitePress's `isOwnLine` (`plugins/include.ts`), which allows whitespace
+ * there: VitePress keeps that whitespace beside the included text, so a line inside an
+ * `@include-start`/`@include-end` pair would no longer be a verbatim line of a raw file.
  */
-function isOwnLine(src: string, offset: number, length: number): boolean {
+function aloneOnItsLines(src: string, offset: number, length: number): boolean {
   const before = src.lastIndexOf("\n", offset - 1) + 1;
   const newline = src.indexOf("\n", offset + length);
   const after = newline === -1 ? src.length : newline;
-  return (
-    src.slice(before, offset).trim() === "" &&
-    src.slice(offset + length, after).trim() === ""
-  );
+  return before === offset && after === offset + length;
 }
 
 /**
