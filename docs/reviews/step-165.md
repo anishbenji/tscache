@@ -1,6 +1,6 @@
 # Step 165 — the changelog on the site, the Unreleased workflow, and the backfill since 0.2.0
 
-Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Rounds: 3 · Status: Codex round 3 fixed; awaiting round 4
+Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Rounds: 4 · Status: Codex round 4 fixed; awaiting round 5
 
 ## Scope
 
@@ -521,3 +521,76 @@ One-line mutants, each restored and re-run green:
 | The file from `## [0.2.0]` on, and the `## [0.2.0]` and `## [0.1.0]` sections, compared with `origin/main`'s (Python, bytes) | identical                                                                                                                                                      |
 | A `release()` dry run on this branch's `CHANGELOG.md` for `0.3.0`                                                            | succeeds (25 bytes added)                                                                                                                                      |
 | `wc -c` of the indexed documents this batch changed                                                                          | `docs/INDEX.md` re-measured: `CHANGELOG.md` 61.3 to 61.2 KB, `docs/releasing.md` 21.7 to 22.1 KB, `docs/releases/` 29.8 to 29.6 KB; `site/` 310.7 KB unchanged |
+
+## Internal settle round 1 (not the gate)
+
+Frozen head `80f7aa75`. Lanes A, B, C and D reviewed it, and a Claude Fable 5.2 validity check graded
+their findings (`reviews/step-165/settle-1-validity.md` in `tscache-reports`): 0 valid P0, 1 valid P1
+(F1), 6 valid P2 (F2, F3, F5, F6, F7, F9), 4 valid P3 (F4, F8, F10, F11), 1 observation valid but out
+of scope (O1) and 1 decision (O2). Every valid finding except F4 is fixed. `packages/tscache/src/` and
+`site/.vitepress/config.ts` are not changed.
+
+| #   | Finding (validity check)                                                       | Action                                                                                                                                                                                                                                                                                                                              | Commit     |
+| --- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| F1  | P1. The `itemParagraph` and fence-line guards of `hasEntry` survived mutation  | `scripts/changelog.test.ts`: `- ### Fixed` / `Added` / `---` and a lone ` ```md ` / ` ``` ` fence added to the refusal loop (`:343`); `- ...` / `A fix.` / `---` to the entry loop (`:386`); `[0.2.0] changed the name:` / a fence / `---` to the no-heading loop (`:311`)                                                          | `7b42e1e3` |
+| F2  | P2. "Never missed" is false for marker lines that cannot interrupt a paragraph | `docs/releasing.md` and the TSDoc of `release()` say "is refused" and name the limit: a marker line such as `2) note`, a bare `*` or a marker indented four spaces still ends the run, so a setext heading wrapped over it is not refused. `hasEntry` and `MARKED` are unchanged                                                    | `73c8ae6a` |
+| F3  | P2. `includedPages` duplicated VitePress's include scan for the log count      | `site/scripts/check-doc-anchors.ts`: `shownAnchors` returns `{ anchors, included }`, `included` being the distinct Markdown files in `env.includes` that are not pages; the log counts pages plus those. `includedPages`, `outsideCode`, their six regular expressions and the `dirname` and `normalize` imports are removed        | `e812a424` |
+| F4  | P3. No check enforces the no-raw-HTML and no-`{{` rule for `CHANGELOG.md`      | Accepted as P3, not changed: nothing is wrong at `80f7aa75`, and an unclosed tag already fails `docs:build`. No `config.ts` check is added                                                                                                                                                                                          | —          |
+| F5  | P2. The #193 fix to post-0.2.0 code sat under `### Fixed`                      | `CHANGELOG.md`: its substance, the `import.meta.resolve` fallback sentence included, is folded into the `Changed` entry on pages sharing a SharedWorker, which names "the 0.3.0 release notes" in prose; the `Fixed` entry is removed (seven `Fixed` entries remain under `## [Unreleased]`). [The backfill](#the-backfill) says so | `fca04ee2` |
+| F6  | P2. `cliff()` passed the caller's `GIT_CLIFF_*` variables to git-cliff         | `scripts/changelog.ts`: `cliff(tag, cwd = ROOT)` is exported, leaves every variable starting with `GIT_CLIFF` out of git-cliff's environment and passes `--config <cwd>/cliff.toml`. `docs/releasing.md` says so                                                                                                                    | `9d38ec67` |
+| F7  | P2. No test ran the pinned git-cliff against `cliff.toml`                      | `scripts/changelog.test.ts:509`: a throwaway `git init` repository holding a copy of `cliff.toml` and one commit, `GIT_CLIFF_OUTPUT=CHANGELOG.md` stubbed; `cliff("v9.9.9", dir)` exits 0, prints `## [9.9.9] - YYYY-MM-DD`, which `release()` accepts, and writes no `CHANGELOG.md`                                                | `9d38ec67` |
+| F8  | P3. `diagramReader` left the LF conversion to `run()`                          | `site/scripts/check-mermaid.ts:148`: the returned reader converts `\r\n?` to `\n` itself. `site/scripts/check-mermaid.test.ts:126` calls it directly on an LF, a bare-CR and a CRLF page with an include                                                                                                                            | `71916b22` |
+| F9  | P2. The format 2 sentences overstated what the reader checks                   | `CHANGELOG.md` and `docs/releases/0.3.0.md`: a reader whose time-zone data places a slot boundary (one of those instants) in another slot refuses the snapshot, or skips the stored page, which then reads as never fetched                                                                                                         | `fca04ee2` |
+| F10 | P3. The two list-item fence fixtures were not valid CommonMark                 | `scripts/changelog.test.ts`: the `## [0.3.0]` lines inside the fences are indented two spaces, the assertions unchanged (`7b42e1e3`). The TSDoc and `docs/releasing.md` say a fence opened inside a list item is held open until its closing fence (`73c8ae6a`)                                                                     | both       |
+| F11 | P3. The status line said round 3                                               | Line 3 updated with this record; `docs/INDEX.md` re-measured in `cf801deb`                                                                                                                                                                                                                                                          | —          |
+| O1  | `gitLsFiles` in `check-doc-anchors.ts` splits on `\n` without `-z`             | Pre-existing and out of scope: left for a tooling chore                                                                                                                                                                                                                                                                             | —          |
+| O2  | Decision 5's amendment called itself a user decision awaiting approval         | `docs/decisions/05-changelog.md:11`: "Step 165, on the user's request of 2026-11-30; proposed here and approved by the user's merge of this pull request", naming the heading-only git-cliff role as the step's own proposal (Decisions taken, item 1)                                                                              | `b34ca41d` |
+
+**Removed tests.** The seven unit tests of `includedPages` (the "included pages" group of
+`site/scripts/check-doc-anchors.test.ts`, added in this step, not Codex contract tests) are removed
+with the function. Three tests of the count replace them (`:797`, `:809`, `:818`): a page including
+one file twice, a second page including it with a range and a nested include count each file once
+(4 pages); an include in fenced code counts, as VitePress expands it (2); a page another page
+includes and an included `.ts` file do not count (2). The five log assertions "in 2 pages" pass
+unchanged, and `bun site/scripts/check-doc-anchors.ts` prints `249 anchors in 43 pages resolve`
+before and after the change.
+
+### Mutants
+
+Each was applied with `sed`, run with `bunx vitest run <test file>`, and restored from a copy; each
+file then ran green again.
+
+- `scripts/changelog.ts:185`, `itemParagraph` always `"marked"`: "refuses an unreleased section
+  holding only group headings" failed on `- ### Fixed` / `Added` / `---`.
+- `scripts/changelog.ts:185`, `itemParagraph` always `"none"`: "takes a list item above a thematic
+  break, or one starting with #, for an entry" failed on `- ...` / `A fix.` / `---`.
+- `scripts/changelog.ts:122`, `prose(line, i)` for a fence's opening line: "reads a rule below a list
+  item that follows release-like text as no heading" failed (`line 9 underlines "[0.2.0] changed the
+  name:"`), and "refuses an unreleased section holding only group headings" failed on
+  ` ```md ` / ` ``` `.
+- `scripts/changelog.ts:351`, the `GIT_CLIFF` filter replaced by `filter(() => true)`: "prints the
+  release heading …" failed, `expected '' to match` the heading.
+- `scripts/changelog.ts:356`, `"--tag", tag` dropped: the same test failed, `expected '##
+  [Unreleased]' to match` the heading.
+- `site/scripts/check-doc-anchors.ts:574`, `!names.has(p)` dropped, and separately
+  `p.endsWith(".md")` dropped: "counts neither a page another page includes nor an included file
+  that is not Markdown" failed each time; with nothing added, seven tests failed, the five "in 2
+  pages" log tests among them.
+- `site/scripts/check-mermaid.ts:148`, `const markdown = raw`: "counts a bare CR or a CRLF as a line
+  ending when called directly" failed on the bare-CR page (`[2, undefined]` for `[5, undefined]`).
+  The test was also run red before the fix, with the same result.
+
+### Verification after the fixes
+
+| Command                                                                                                               | Result                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bunx vitest run scripts/changelog.test.ts site/scripts/check-doc-anchors.test.ts site/scripts/check-mermaid.test.ts` | 3 files, 189 passed (44, 96 and 49)                                                                                                                                                                                                                |
+| `bun run docs:check`                                                                                                  | exit 0: `doc-anchors: 249 anchors in 43 pages resolve`, `mermaid: 12 diagrams in 107 pages parse`                                                                                                                                                  |
+| `bun scripts/test-clocks.ts`                                                                                          | `test-clocks: 249 files clean`                                                                                                                                                                                                                     |
+| `bun run typecheck`, `tsc -p site/scripts`, `bun run knip`, `bun run fallow` before each commit                       | exit 0; Knip no issues (the two configuration hints); Fallow `dead code 0 · complexity 0 · duplication 0`, with the `git-cliff` diff-risk warning there since round 1                                                                              |
+| The file from `## [0.2.0]` on compared with `origin/main`'s (`6d4a6a21`), `shasum`                                    | identical                                                                                                                                                                                                                                          |
+| A `release()` dry run on this branch's `CHANGELOG.md` for `0.3.0`                                                     | succeeds (25 bytes added)                                                                                                                                                                                                                          |
+| `wc -c` of the indexed documents this round changed                                                                   | `docs/INDEX.md` re-measured: `docs/decisions/` 251.5 to 251.6 KB, `docs/releasing.md` 22.1 to 22.8 KB, `CHANGELOG.md` 61.2 to 61.1 KB; `docs/releases/` 29.6 KB and `site/` 310.7 KB of Markdown unchanged                                         |
+| `~/code/tscache-reports/bin/heavy-run.sh "165 s1-fixes ci" bun run ci` at `cf801deb`                                  | passed, exit 0: Vitest 199 files and 4225 tests; `docs:check` as above; `docs:build` complete; `event-orders (bound 5): 6/6 cases passed`; Playwright 233 passed; every size within its budget (`worker` 21.59 kB of 22.08 kB); the bench smoke ok |
+| `git merge-tree --write-tree origin/main HEAD` (`origin/main` at `6d4a6a21`)                                          | exit 0                                                                                                                                                                                                                                             |
+| `/usr/bin/grep -l worktrees <main checkout>/.git/hooks/*`                                                             | prints nothing (exit 1)                                                                                                                                                                                                                            |
