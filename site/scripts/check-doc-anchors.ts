@@ -27,11 +27,11 @@
 //     and `<!-- @include-end -->` lines VitePress writes around one) names
 //     the included file's own line when exactly one raw line of the page
 //     and the files it includes reads the same, and that line, its file
-//     read on its own, holds the anchor. Otherwise, and for every anchor
-//     an inline include outside every own-line Markdown include assembles,
-//     it names its line on the expanded page; one an inline include
-//     assembles inside such a pair is attributed as the pair's other lines
-//     are.
+//     read on its own, holds the anchor, and no raw line of the page or of
+//     the files it includes holds an inline include (an include directive
+//     beside other text on its line), which can assemble a line that reads
+//     the same as one a range leaves out. Otherwise it names its line on
+//     the expanded page.
 //   - Sources are parsed by TypeScript 6's compiler API (the site's TypeDoc
 //     pins it; TypeScript 7 has no JS API). A symbol resolves when the file
 //     declares it at top level (a function, class, variable, type,
@@ -539,13 +539,12 @@ interface Shown {
  * keeps the page's line. One on a line between VitePress's `@include-start` and `@include-end`
  * lines (`insideIncludes`), which it writes around an own-line Markdown include, is reported on the
  * included file's own line when exactly one raw line of the page and the files it includes reads
- * the same, and that line, its file read on its own, holds an anchor with the same file and symbol;
- * any other is `expanded`, among them one an inline include outside every own-line Markdown
- * include assembles (one assembled inside such a pair is attributed as the pair's other lines
- * are). An included file whose own parse throws (a range can leave out frontmatter that does
- * not parse) attributes nothing: its anchors are reported on the expanded page. An anchor two pages
- * show at the same place with the same target is listed once. Also returns the Markdown files the
- * includes read (`Shown.included`).
+ * the same, and that line, its file read on its own, holds an anchor with the same file and symbol,
+ * unless a raw line of the page or of the files it includes holds an inline include
+ * (`assemblesLine`); any other is `expanded`. An included file whose own parse throws (a range can
+ * leave out frontmatter that does not parse) attributes nothing: its anchors are reported on the
+ * expanded page. An anchor two pages show at the same place with the same target is listed once.
+ * Also returns the Markdown files the includes read (`Shown.included`).
  */
 async function shownAnchors(
   pages: readonly string[],
@@ -586,10 +585,15 @@ async function shownAnchors(
       if (p.endsWith(".md") && !names.has(p)) markdownIncludes.add(p);
     }
     const files = paths.map(included);
+    // Only an inline include assembles a line no raw line holds whole; with none, every line inside
+    // a pair is a raw line's copy, so a unique text match places it exactly.
+    const assembles = [pageText, ...files.map((f) => f.lines)].some((raw) =>
+      raw.some(assemblesLine),
+    );
     for (const a of find(page, src)) {
       const line = toPage(a.line);
       const attributed =
-        inside[a.line - 1] === true
+        !assembles && inside[a.line - 1] === true
           ? includedAt(a, lines[a.line - 1], pageText, files)
           : undefined;
       const at =
@@ -603,6 +607,15 @@ async function shownAnchors(
     }
   }
   return { anchors: [...found.values()], included: [...markdownIncludes] };
+}
+
+/** An include directive, as VitePress matches it. */
+const INCLUDE_DIRECTIVE = /<!--\s*@include:\s*(.*?)\s*-->/g;
+
+/** Whether `line` holds an include directive beside other text: an inline include. */
+function assemblesLine(line: string): boolean {
+  const rest = line.replace(INCLUDE_DIRECTIVE, "");
+  return rest !== line && rest.trim() !== "";
 }
 
 /**

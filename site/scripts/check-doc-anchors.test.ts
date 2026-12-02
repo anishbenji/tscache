@@ -670,6 +670,27 @@ describe("check-doc-anchors: the command", () => {
     ]);
   });
 
+  it("reports the expanded-page line for an anchor an inline include assembles inside an own-line include (step 165 R6-3)", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // The assembled line lies inside the pair VitePress writes around OUTER.md and reads the same
+    // as FRAG.md:2, which OUTER.md's range leaves out: no raw line holds it, so it is not placed.
+    const code = await runRepository({
+      "site/page.md": "Intro.\n\n<!--@include: ../OUTER.md-->\n",
+      "OUTER.md": `Outer.\n\n<!--@include: ./FRAG.md{1,1}-->\n\n<!--@include: ./PART.txt-->(${BLOB}${A})\n`,
+      "FRAG.md": `Fragment.\n[\`${A}#gone\`](${BLOB}${A})\n`,
+      "PART.txt": `[\`${A}#gone\`]`,
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [
+        `site/page.md, line 13 of the page with its includes expanded: ${A}#gone: ${A} declares no gone`,
+      ],
+    ]);
+  });
+
   it("reports an anchor after a nested own-line include closes on the outer file's own line", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     // INNER.md's @include-end line closes only its own pair: OUTER.md:5 still lies inside the pair
