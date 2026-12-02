@@ -67,8 +67,9 @@ With a SharedWorker every tab of that worker reads the same caches. `cache.clear
 `client.clearAll()` empty them for all its tabs, and every one of them hears `cacheCleared`. Use them
 for resets that should apply everywhere (a version change you detected yourself), not for one view's
 housekeeping; to refetch a range for one view, `invalidate` it. `cache.clear()` reaches its own worker
-only. For a logout, call `client.clearAll()`: it also reaches the other SharedWorkers of the origin of
-0.3.0 or later, with the limits in the persistence guide ("Sensitive data and logout",
+only. A `clearAll` keeps the fetcher's context in place, so a logout replaces the context with
+`updateAuth` first, then calls `client.clearAll()`, which also reaches the other SharedWorkers of the
+origin of 0.3.0 or later, with the limits in the persistence guide ("Sensitive data and logout",
 `site/guides/persistence.md`). In a browser without SharedWorker (Samsung Internet, for example), each
 tab has its own dedicated worker and a `cache.clear()` stays in that tab.
 
@@ -152,8 +153,9 @@ const candles = await client.cache({
   the page; tscache never does, since some browsers prompt the user.
 - **Sensitive data.** The records are readable by every script of the origin and outlive the session.
   Keep per-user or sensitive caches in memory; that is why `persist` is per cache.
-- **Logout.** One `client.clearAll()` from a tab of the SharedWorker empties every cache, tries to empty
-  the database, and resolves once that clear has settled. From 0.3.0 it also reaches every
+- **Logout.** A logout replaces the fetcher's context with `updateAuth` first, since a clear keeps the
+  context in place. Then one `client.clearAll()` from a tab of the SharedWorker empties every cache,
+  tries to empty the database, and resolves once that clear has settled. From 0.3.0 it also reaches every
   other SharedWorker of the origin of 0.3.0 or later that takes part in the workers' channel
   (`site/guides/workers.md`, What takes no part), another deploy's included: each clears its memory
   and the disk, and the call does not wait for them (architecture §4.10.7, N135). A worker of 0.1.0 or
