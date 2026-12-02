@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -901,6 +902,20 @@ describe("cliffCommand", () => {
     expect(() => cliffCommand("/nonexistent-tscache-root/")).toThrow(
       /^git-cliff is not installed in this workspace \(no \/nonexistent-tscache-root\/.*cli\.js\): run bun install --frozen-lockfile$/,
     );
+  });
+
+  it("says how to install git-cliff when the workspace lacks this platform's binary (step 165 R8-1)", () => {
+    const root = mkdtempSync(join(tmpdir(), "changelog-root-"));
+    try {
+      const cli = join(root, "node_modules", "git-cliff", "lib", "cli");
+      mkdirSync(cli, { recursive: true });
+      writeFileSync(join(cli, "cli.js"), "");
+      expect(() => cliffCommand(root)).toThrow(
+        /^git-cliff has no git-cliff-[a-z]+-[a-z0-9]+\/bin\/git-cliff(?:\.exe)? in this workspace \(.*\): run bun install --frozen-lockfile$/s,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
