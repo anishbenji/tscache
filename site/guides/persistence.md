@@ -176,11 +176,15 @@ for the next fetch.
 `updateAuth(undefined)` revokes nothing the browser or the fetcher sends outside the context, such as
 a session cookie. Views that read again after the clear, as the integrations' subscribed views do,
 then fetch with that cookie until the server revokes the session, and their responses are stored
-again, on disk too for a `persist: true` cache. So with a cookie session, either stop those reads
-before the logout, or call `clearAll()` again once the sign-out request has succeeded (the server
-confirmed the session is revoked): that clear drops the responses of fetches issued before it, and a
-fetch after it no longer carries a session the server accepts. A sign-out that fails is a failed
-logout: keep the reads stopped, retry it, then call `clearAll()` again.
+again, on disk too for a `persist: true` cache. A `get` already in flight at the clear does the same
+even when no view reads again: one that was waiting for a fetch when the clear ran asks once more for
+what is missing ([Versions and watermarks](/concepts/freshness#the-dataset-version)), with the
+cookie. So with a cookie session, always call `clearAll()` again once the sign-out request has
+succeeded (the server confirmed the session is revoked): that clear drops the responses of fetches
+issued before it, and a fetch after it no longer carries a session the server accepts. Stopping those
+reads before the logout only avoids fetching in between; it does not replace the second clear. A
+sign-out that fails is a failed logout: keep the reads stopped, retry it, then call `clearAll()`
+again.
 
 `updateAuth` reaches the calling client's worker, or in-process its engine, and no other: a tab served
 by another worker, or by an engine of its own, replaces its own context at its logout.

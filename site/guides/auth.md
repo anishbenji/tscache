@@ -44,10 +44,11 @@ With tokens, the flow is:
    sign-out request to the server after the logout resolves, so that an offline network cannot skip
    the switch. A session cookie, or any credential sent outside the context, survives
    `updateAuth(undefined)`, and views that read again after the clear send it until the server revokes
-   the session: stop those reads before the logout, or call `clearAll()` again once the sign-out
-   request has succeeded (the server confirmed the session is revoked); a sign-out that fails is a
-   failed logout — keep the reads stopped, retry it, then call `clearAll()` again
-   ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
+   the session, as does a `get` already in flight at the clear when it asks once more for what is
+   missing. So call `clearAll()` again once the sign-out request has succeeded (the server confirmed
+   the session is revoked), even if you stop those reads before the logout, which only avoids fetching
+   in between; a sign-out that fails is a failed logout — keep the reads stopped, retry it, then call
+   `clearAll()` again ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 5. Any tab refreshes and calls `client.updateAuth(newContext)`. The fetcher's optional `updateAuth` hook
    runs, the new context takes effect, and fetching resumes.
 6. Tabs read again; the ranges that were `'auth-pending'` are fetched.
