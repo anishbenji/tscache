@@ -23,9 +23,10 @@
 //     page's definition, and a line an include's range or region leaves out
 //     is not checked (a range can also take a line out of a fence, so it
 //     renders as prose). A problem with an anchor that came in with an
-//     include names the included file's own line when exactly one line of
-//     the included files holds the same text and anchor; otherwise it names
-//     its line on the expanded page.
+//     include names the included file's own line when exactly one raw line
+//     of the page and the files it includes reads the same, and that line,
+//     its file read on its own, holds the anchor; otherwise it names its
+//     line on the expanded page.
 //   - Sources are parsed by TypeScript 6's compiler API (the site's TypeDoc
 //     pins it; TypeScript 7 has no JS API). A symbol resolves when the file
 //     declares it at top level (a function, class, variable, type,
