@@ -81,14 +81,23 @@ may break the API, a patch release never does.
 - Pages share a SharedWorker only when they pass the same fetcher module, by
   the same string: a page without a fetcher, or one naming the module
   differently, gets a worker of its own. Two such workers of one deploy each
-  keep their own cache, both write to storage, and neither is superseded. A
-  fetcher served under a fixed file name needs a URL that changes with its
-  contents, or a running worker keeps the module it loaded.
+  keep their own cache, both write to storage, and neither is superseded. To
+  tell whether two workers run the same fetcher, a relative
+  `fetcher.module` is compared by the URL the worker imports, where
+  `import.meta.resolve` is available, so different relative strings for one
+  module raise no false `superseded` event and distinct modules do not
+  collide when the tscache chunk sits in another directory. Where
+  `import.meta.resolve` is missing or hidden (an older engine, webpack
+  without module output, Rspack, or a wrapped non-module worker), the string
+  is resolved against the worker script's URL instead; the 0.3.0 release
+  notes give the limits. A fetcher served under a fixed file name needs a URL
+  that changes with its contents, or a running worker keeps the module it
+  loaded.
 - A calendar cache writes its snapshots and stored records in a new
   `format: 2`, which 0.2.0 refuses as unsupported; fixed-interval caches keep
-  writing `format: 1`, byte for byte. A reader whose time-zone data would put
-  a bar in another day refuses the snapshot, or skips the stored page and
-  fetches it again.
+  writing `format: 1`, byte for byte. A reader whose time-zone data places
+  one of the slot boundaries they record in another slot refuses the
+  snapshot, or skips the stored page, which then reads as never fetched.
 - Against a worker script from before these features, a client sends no
   memory budget, warning once in a development build, and `memoryStats()`
   rejects; `client.cache()` rejects a calendar interval with `ConfigError`
@@ -137,15 +146,6 @@ may break the API, a patch release never does.
   the cache now queues a cleanup deletion (or leaves it to an active
   `clearAll()`) and waits for it to settle or reach its deadline before
   resolving, instead of resolving immediately with old records still on disk.
-- **Fetcher identity by imported URL.** Where `import.meta.resolve` is
-  available, a relative `fetcher.module` is now compared by the URL the worker
-  actually imports, so workers whose tabs name the same fetcher module with
-  different relative strings count as one generation instead of triggering a
-  false `superseded` event, and distinct modules no longer collide when the
-  tscache chunk sits in another directory. Where `import.meta.resolve` is
-  missing or hidden (an older engine, webpack without module output, Rspack, or
-  a wrapped non-module worker), the string is still resolved against the worker
-  script's URL as before; see the known limits in `docs/releases/0.3.0.md`.
 
 ### Security
 
