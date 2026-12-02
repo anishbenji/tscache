@@ -17,9 +17,9 @@ may break the API, a patch release never does.
   never as a confirmed gap. Pages a pending read is using and pages holding a
   provisional bar are never evicted, so the budget can be exceeded while they
   are held. With a persisted cache, an evicted page is also deleted from
-  storage at the next write, so stored points stay within what memory held
-  once a flush succeeds; covered ranges with no point keep their small
-  records. Without a budget nothing changes.
+  storage at its cache's next flush, so each cache's stored points stay
+  within what memory held for it once that flush succeeds; covered ranges
+  with no point keep their small records. Without a budget nothing changes.
 - **`memoryStats()`** on the client and the engine reports the budget in
   force, the bytes the cached points hold, how much of that is pinned, the
   pages evicted so far and one row per cache.
@@ -83,9 +83,12 @@ may break the API, a patch release never does.
   `'memoryBudget'`, `'superseded'` and `'calendar-grid'`.
 - Pages share a SharedWorker only when they pass the same fetcher module, by
   the same string: a page without a fetcher, or one naming the module
-  differently, gets a worker of its own. Two such workers of one deploy each
-  keep their own cache, both write to storage, and neither is superseded. To
-  tell whether two workers run the same fetcher, a relative
+  differently, gets a worker of its own. Two workers that differ only in this
+  way (the same worker URL, tscache version and resolved fetcher module, or
+  one of them without a fetcher) each keep their own cache, both write to
+  storage, and neither is superseded; workers that load different fetcher
+  modules are ranked like two deploys, and the lower-ranked one is
+  superseded. To tell whether two workers run the same fetcher, a relative
   `fetcher.module` is compared by the URL the worker imports, where
   `import.meta.resolve` is available, so different relative strings for one
   module raise no false `superseded` event and distinct modules do not
