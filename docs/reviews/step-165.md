@@ -596,3 +596,73 @@ file then ran green again.
 | `~/code/tscache-reports/bin/heavy-run.sh "165 s1-fixes ci" bun run ci` at `cf801deb`                                  | passed, exit 0: Vitest 199 files and 4225 tests; `docs:check` as above; `docs:build` complete; `event-orders (bound 5): 6/6 cases passed`; Playwright 233 passed; every size within its budget (`worker` 21.59 kB of 22.08 kB); the bench smoke ok |
 | `git merge-tree --write-tree origin/main HEAD` (`origin/main` at `6d4a6a21`)                                          | exit 0                                                                                                                                                                                                                                             |
 | `/usr/bin/grep -l worktrees <main checkout>/.git/hooks/*`                                                             | prints nothing (exit 1)                                                                                                                                                                                                                            |
+
+## Internal settle round 2 (not the gate)
+
+Frozen head `2d8346b7`. Four lanes reviewed it (`reviews/step-165/settle-2-consolidated.md` in
+`tscache-reports`): lane A (correctness and tests, Gemini 4 Neon) raised 3 findings (1 P1, 2 P2);
+lane B (security, Claude Opus 5.5 through Antigravity, run 7, `security-7.md`) raised 1 P3 (S7.1);
+lane C (gate mimic, Claude Opus 5.5) raised none (`Verdict: merge`); lane D (claims and prose,
+Gemini 4 Neon) raised 2 (1 P1, 1 P2). A Claude Fable 5.2 validity check (`settle-2-validity.md`)
+graded the six: 0 valid P0, 1 valid P1 (S2-F2), 2 valid P2 (S2-F1, partly; S2-F4), 3 valid P3
+(S2-F3, partly; S2-F5; S2-F6), none invalid. Every finding is fixed. `packages/tscache/src/` and
+`site/.vitepress/config.ts` are not changed.
+
+| #     | Finding (validity check)                                                            | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S2-F1 | P2 (partly). The #188 entry implied deletion at resolve; #175 said "cleaned up"     | `bd5a65a2`. `CHANGELOG.md:143-151`: "a watermark moved back"; the call "used to resolve as soon as the cache's persistence stopped, with nothing deleted"; when the deletion fails, reaches its deadline or is abandoned on supersede, old records can still remain and a later session can load them, with the Persistence, Failures link of `:55`. `CHANGELOG.md:125-127`: "that cache's next removal tries to delete them"                                          |
+| S2-F2 | P1. `pageLines()` mapped no page line before or after an include in any test        | `d5969dd4`. `site/scripts/check-doc-anchors.test.ts:731`: a page with a dead anchor on line 1, a whole-file include and a dead anchor on line 5 reports `site/page.md:1:` and `site/page.md:5:` (line 14 of the expanded page)                                                                                                                                                                                                                                         |
+| S2-F3 | P3 (partly). The #191 logout fence sat under `### Fixed`                            | `bd5a65a2`. `CHANGELOG.md:56-64`: the `Added` entry on `clearAll` reaching the other workers says a worker that has run a `clearAll` loads nothing more from the database for its life and a persisted cache it first opens afterwards starts empty, as `docs/releases/0.3.0.md:58-62` does; the `Fixed` bullet is removed (6 `Fixed` entries remain). [The backfill](#the-backfill) says so                                                                           |
+| S2-F4 | P2. Four branches of `scripts/changelog.ts` survived mutation                       | `e13a1953`. `scripts/changelog.test.ts:79` adds `["--other", "v0.3.0"]` to the refusal list; `:148` a `~~~` line inside a backtick fence, followed by `## [0.3.0] - 2026-12-05`, stays code; `:391` adds `-` / `Fixed` / `---` to the refusal loop; `:158` an unreleased section holding only ` ```ts ` / `const x = 1;` / ` ``` ` releases                                                                                                                            |
+| S2-F5 | P3. No test read a bare-CR page                                                     | `d5969dd4`. `site/scripts/check-doc-anchors.test.ts:749-752`: the line-ending test runs for `"\r\n"` and `"\r"`                                                                                                                                                                                                                                                                                                                                                        |
+| S2-F6 | P3 (S7.1). A lowercase `git_cliff__changelog__output` passed the `GIT_CLIFF` filter | `eb3e1617`. `scripts/changelog.ts:353`: `!key.toUpperCase().startsWith("GIT_CLIFF")`; the TSDoc (`:344-347`) and `docs/releasing.md:148-150` say "in any case". The real git-cliff test (`scripts/changelog.test.ts:530`) also stubs `git_cliff__changelog__output` to a file in its temporary repository and checks that neither file is written; run before the fix, it failed with `expected '' to match` the heading, so git-cliff 2.14.2 reads the lowercase name |
+
+`docs/INDEX.md` is re-measured in `1c48d995`: `CHANGELOG.md` 61,132 to 61,391 bytes (61.1 to 61.4
+KB); `docs/releasing.md` 22,757 to 22,811 bytes (22.8 KB, unchanged); no site page changed.
+
+### Mutants
+
+Each was applied with the Edit tool, run with `bunx vitest run <test file>`, and undone with the
+Edit tool; each file then ran green again (`scripts/changelog.test.ts` 46 passed,
+`site/scripts/check-doc-anchors.test.ts` 98 passed).
+
+- mutant: broke `before` at `site/scripts/check-doc-anchors.ts:637` (set to 0 after the loop) ->
+  "reports a page's own anchors before and after an include on the page's own lines" failed
+  (`site/page.md, line 1 of the page with its includes expanded: …` for `site/page.md:1: …`);
+  restored & green.
+- mutant: broke the `after` offset at `site/scripts/check-doc-anchors.ts:647` (`return line`) ->
+  the same test failed (`site/page.md:14: …` for `site/page.md:5: …`); restored & green.
+- mutant: broke `/\r\n?/g` to `/\r\n/g` at `site/scripts/check-doc-anchors.ts:507` -> "reads a bare
+  CR page's lines as an LF page's" failed (`site/page.md:3: …` for line 7 of the expanded page);
+  restored & green.
+- mutant: broke `args[0] === "--tag"` to `true` at `scripts/changelog.ts:79` -> "refuses a missing,
+  unprefixed, zero-padded or prerelease tag, and extra arguments" failed (`expected [Function] to
+  throw an error`); restored & green.
+- mutant: broke `marker[0] === fence[0]` to `true` at `scripts/changelog.ts:98` -> "ends a fence
+  only at a line of its own fence character" failed (`CHANGELOG.md already has a section for
+  0.3.0`); restored & green.
+- mutant: broke `text === ""` to `false` at `scripts/changelog.ts:185` -> "refuses an unreleased
+  section holding only group headings" failed on `-` / `Fixed` / `---`; restored & green.
+- mutant: broke the `code` callback to `() => {}` at `scripts/changelog.ts:221` -> "takes fenced
+  code holding text for an entry" failed (`CHANGELOG.md has nothing under ## [Unreleased] to
+  release`); restored & green.
+- mutant: broke `key.toUpperCase().startsWith` to `key.startsWith` at `scripts/changelog.ts:353` ->
+  "prints the release heading with the repository's cliff.toml, whatever GIT_CLIFF variable is
+  set, in any case" failed (`expected '' to match` the heading); restored & green.
+
+### Verification after the fixes
+
+| Command                                                                                                               | Result                                                                                                                                                                |
+| --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bunx vitest run scripts/changelog.test.ts site/scripts/check-doc-anchors.test.ts site/scripts/check-mermaid.test.ts` | 3 files, 193 passed (46, 98 and 49)                                                                                                                                   |
+| `bun run docs:check`                                                                                                  | exit 0: `doc-anchors: 249 anchors in 43 pages resolve`, `mermaid: 12 diagrams in 107 pages parse`                                                                     |
+| `bun scripts/test-clocks.ts`                                                                                          | `test-clocks: 249 files clean`                                                                                                                                        |
+| `bun run typecheck`, `tsc --noEmit -p site/scripts`, `bun run knip`, `bun run fallow`                                 | exit 0; Knip no issues (the two configuration hints); Fallow `dead code 0 · complexity 0 · duplication 0`, with the `git-cliff` diff-risk warning there since round 1 |
+| The file from `## [0.2.0]` on compared with `origin/main`'s (`6d4a6a21`), `shasum`                                    | identical (`47fae674…`); headings `## [Unreleased]` (8), `## [0.2.0] - 2026-11-17` (178), `## [0.1.0] - 2026-11-13` (376)                                             |
+| A `release()` dry run on this branch's `CHANGELOG.md` for `0.3.0`                                                     | succeeds (25 bytes added)                                                                                                                                             |
+| `git merge-tree --write-tree origin/main HEAD` (`origin/main` at `6d4a6a21`)                                          | exit 0                                                                                                                                                                |
+| `/usr/bin/grep -l worktrees <main checkout>/.git/hooks/*`                                                             | prints nothing (exit 1)                                                                                                                                               |
+
+## Security lane 7 (Claude, Antigravity Opus 5.5), not the gate
+
+Run 7, head `2d8346b7`: P0 0, P1 0, P2 0, P3 1; S7.1 P3: fixed in `eb3e1617` (S2-F6 above).
