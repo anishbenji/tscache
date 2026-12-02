@@ -19,15 +19,14 @@ With tokens, the flow is:
    at once as misses with reason `'auth-pending'`. A tab that connects while credentials are still
    invalid gets `'auth-pending'` too, and hears the same `authInvalid` once, right after it connects (a
    listener attached right after `await createClient(...)` receives it), so its own handler refreshes
-   or adopts the current tokens. A tab that connects while an `updateAuth` is pending waits for it, and hears
-   nothing if that update restores the credentials. Opening a tab never makes credentials valid again,
+   or adopts the current tokens. A tab waits for the auth updates already queued when it connects, and
+   hears nothing if they restore the credentials. Opening a tab never makes credentials valid again,
    whatever context it brings: only `updateAuth` does, or a `clearAll`. A `clearAll` while credentials
    are invalid makes them valid again and forgets the current refusal, so a tab opened after the clear
    has run in its worker is not sent that refusal. It keeps
    the context in place, and the next fetch carries it: a later refusal of that context, by the next
    fetch or by one in flight at the clear, starts a new episode whose `authInvalid` names it again, to
-   the tabs connected then and to a tab that connects while that episode is still open, until
-   `updateAuth` replaces it. A
+   the tabs connected then and to a tab that connects while that episode is still open. A
    logout therefore replaces the context with `updateAuth` before it clears with `clearAll`, since the
    context in place is what the next fetch sends: no fetch issued after the switch carries the earlier
    session's context, and a refusal that arrives after it, of a fetch issued before it, is ignored, as
