@@ -1,6 +1,6 @@
 # Step 165 — the changelog on the site, the Unreleased workflow, and the backfill since 0.2.0
 
-Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Rounds: 4 · Status: Codex round 4 fixed; awaiting round 5
+Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Rounds: 5 · Status: Codex round 5 fixed; awaiting round 6
 
 ## Scope
 
@@ -716,3 +716,117 @@ undone with the Edit tool; the file then ran green again (49 passed).
 ## Security lane 8 (Claude), not the gate
 
 Run 8, head `4f8a3fc0`: P0 0, P1 0, P2 0.
+
+## Security lane 9 (Claude), not the gate
+
+Run 9, head `6ceeae2c`: P0 0, P1 0, P2 0 (`reviews/step-165/security-9.md` in `tscache-reports`).
+
+## Finding check (claude-fable-5-2), round 5
+
+`reviews/step-165/check-5.md` in `tscache-reports`, head `6ceeae2c`: 2 valid, 4 partly, 0 invalid,
+0 decision.
+
+## Round 5 (Codex, head 6ceeae2c)
+
+Gate file `.reviews/step-165/round-5.md`. Every finding is fixed. `packages/tscache/src/` and
+`site/.vitepress/config.ts` are not changed.
+
+Decision #179 (the director's convergence breaker after round 3 of this guard family): the release
+script's hand-written fence, heading and definition scanner had needed a fix in five rounds (R2-2,
+R3-1, R4-1, PR5-1, R5-1). `scripts/changelog.ts` now reads `CHANGELOG.md` with markdown-it, the
+CommonMark parser the site renders it with. `markdown-it@14.3.3` and `@types/markdown-it@14.2.0`
+were already in `bun.lock` (through the site's VitePress and TypeDoc) and are promoted to root dev
+dependencies in the same commit that imports them: no new package is installed.
+
+| #    | Finding (Codex)                                                                              | Check        | Miss class                                                                 | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---- | -------------------------------------------------------------------------------------------- | ------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R5-1 | P1. A list-item fence can hide a duplicate release heading (R2-2)                            | valid        | Lane A, model and lens gap: CommonMark edge cases in a regex reader        | `f74e63b6`. `scripts/changelog.ts:87-104` (`sections`): a section starts at a `heading_open` token with tag `h2` and level 0, so a fence opened in a list item or a block quote ends where CommonMark ends it, and a heading inside code, a list item or a block quote starts none. `:176-191` (`refuseSetextReleases`) refuses a level-2 setext heading any line of whose text starts with `[Unreleased]` or `[X.Y.Z]`; `:197-218` (`unreleasedOf`) keeps the one-unreleased-section-first and duplicate-version rules, and also refuses a version named without brackets (`## 0.2.0`) |
+| R5-2 | P1. The entry check misclassifies link definitions and prose (PR5-2)                         | valid        | Lane A, model and lens gap: CommonMark edge cases in a regex reader        | `f74e63b6`. `scripts/changelog.ts:107-153` (`visible`, `shows`, `hasEntry`): an entry is a letter or a digit in a token outside every heading (text, a code span, an image, fenced or indented code, an HTML block without its comments and tags). markdown-it takes a link reference definition out of the tokens however it is wrapped, so `[ref]:` above an indented URL is no entry, and `- [Performance]: Resolved a regression.` is a paragraph, so it is one                                                                                                                     |
+| R5-3 | P1. Creating a second checker invalidates an existing Mermaid reader                         | partly (P2)  | Lane A, lens gap: the lifetime of `disposeMdItInstance()` across instances | `4007acf6`. `site/scripts/check-mermaid.ts:130` and `site/scripts/check-doc-anchors.ts:119` pass `{ highlight: () => "" }` to `createMarkdownRenderer`, so VitePress creates no Shiki highlighter and its dispose is a no-op (`vitepress/dist/node/chunk-BjrVv9r8.js:19610`). Neither reader uses rendered HTML                                                                                                                                                                                                                                                                         |
+| R5-4 | P2. Include diagnostics can still point to a line the page omits (R3-6)                      | partly (nit) | Lane A, edge case: an inline include beside a ranged include               | `deb38991`. `site/scripts/check-doc-anchors.ts:603-623` (`insideIncludes`): an anchor is attributed to an included file only when its expanded line lies between the `<!-- @include-start: … -->` and `<!-- @include-end -->` lines VitePress writes around an own-line Markdown include (`chunk-BjrVv9r8.js:19341`), nested pairs counted; any other is reported on its line of the expanded page. The header comment (`:25-31`) and the `shownAnchors` TSDoc state this rule                                                                                                          |
+| R5-5 | P2. The worker-sharing entry overstates when supersession is skipped (R3-4)                  | partly (P2)  | Lane D, prose precision                                                    | `b42011b5`. `CHANGELOG.md:86-91`: "Two workers that differ only in this way (the same worker URL, tscache version and resolved fetcher module, or one of them without a fetcher) each keep their own cache, both write to storage, and neither is superseded; workers that load different fetcher modules are ranked like two deploys, and the lower-ranked one is superseded", as `sameGeneration` (`packages/tscache/src/rpc/generations.ts:164-173`) and N140 decide                                                                                                                 |
+| R5-6 | P2. The persistence entry still implies a worker-wide disk bound after a flush (R2-5, S3-F2) | partly (nit) | Lane D, prose precision                                                    | `b42011b5`, `7209e642`. `CHANGELOG.md:19-22`: "deleted from storage at its cache's next flush, so each cache's stored points stay within what memory held for it once that flush succeeds"; `docs/releases/0.3.0.md:30-35` says the same. `site/guides/persistence.md:56-59`, which check-5 names as making the same claim more strongly, now says the same per cache and that another cache's flush can succeed first                                                                                                                                                                  |
+
+`docs/releasing.md` (`31569e52`) now says that the script reads the file with markdown-it and lists
+what it refuses; the regex reader's documented limits are removed. `docs/INDEX.md` is re-measured
+in `84e24105`: `docs/releasing.md` 22,172 bytes (22.8 to 22.2 KB), `CHANGELOG.md` 61,658 bytes (61.4
+to 61.7 KB), `docs/releases/` 29,685 bytes (29.7 KB, unchanged).
+
+### Behaviour that changes with the parser
+
+- A level-2 setext heading that names no release (`Notes` above `-----`) now starts a section, as it
+  does on the site, so entries below it are not under `## [Unreleased]`
+  (`scripts/changelog.test.ts:427`).
+- A heading indented as far as a list item's text after a blank line is part of that item, as
+  CommonMark reads it, not a section (`scripts/changelog.test.ts:402`).
+- HTML comments, character entities and a link reference definition's title on a line of its own
+  are read as CommonMark reads them: a comment alone is no entry (`:486`), `&#65;` is one (`:507`).
+- Fenced or indented code counts as an entry when it holds a letter or a digit, as before, so a fence
+  holding only `---` is no entry (`:486`); the brief proposed any non-blank code, which would have
+  loosened the previous rule.
+- A carriage return that ends no line is refused (`:438`): CommonMark reads it as a line ending, so
+  markdown-it's line numbers would no longer index the file's `\n`-split lines.
+
+### Test inputs moved, no assertion changed
+
+Three existing tests put a line indented two or more spaces right after the `- A fix.` list item
+that `UNRELEASED` ends with. CommonMark, and so the site, reads such a line after a blank line as
+part of that list item: `   ## [0.2.0]` is a heading inside the item, `  [0.2.0]` / `   ---  ` a
+setext heading inside it, and `    code` a paragraph of it that `[0.3.0] - 2026-12-02` continues. A
+new `TOP` paragraph (`scripts/changelog.test.ts:56-60`) now closes the list first in "reads an
+indented or extra-spaced level-2 heading as a section, as Markdown does", "refuses a release or
+unreleased heading underlined as a setext heading" and "refuses release heading text below other
+lines of a run that hyphens close"; each keeps its assertions and every input. The comment in the
+last one no longer says the refusal is "on doubt": CommonMark reads `Notes on` / `[0.3.0]` / `---` as
+one heading.
+
+### Fail-first runs
+
+| Command                                                                                                                        | Before the fix                                                                                                                                                                                                                                                                                                                                                                                                                                                | After     |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| The new `scripts/changelog.test.ts`, `-t release`, against `6ceeae2c`'s `scripts/changelog.ts` (a scratch copy, removed after) | 8 failed: R5-1 (list item, ordered list and block quote fences), R5-2 (wrapped definitions released; `- [Performance]: Resolved a regression.` refused), a heading indented into a list item, a version without brackets, a setext section that names no release, a carriage return that ends no line, and HTML comments or punctuation alone. "takes text beside an HTML comment, an entity, an image or an HTML block for an entry" passed before and after | 58 passed |
+| `bunx vitest run scripts/check-mermaid.test.ts -t R5-3`                                                                        | 1 failed: `ShikiError: Shiki instance has been disposed`                                                                                                                                                                                                                                                                                                                                                                                                      | 50 passed |
+| `bunx vitest run scripts/check-doc-anchors.test.ts -t R5-4` (in `site/`)                                                       | 1 failed: `FRAG.md:2: src/a.ts#gone: src/a.ts declares no gone` instead of `site/page.md, line 9 of the page with its includes expanded: …`                                                                                                                                                                                                                                                                                                                   | 99 passed |
+
+### Mutants
+
+Each was applied by a one-line text replacement, run with the file's tests, and replaced back; the
+file then ran green again.
+
+- mutant: broke `token.level === 0` to `true` at `scripts/changelog.ts:94` -> "reads a heading
+  indented into a list item as part of the item, not a section" failed; restored & green.
+- mutant: broke `headingDepth === 0 && shows(token)` to `shows(token)` at
+  `scripts/changelog.ts:151` -> "refuses an unreleased section holding only group headings" and
+  "refuses an unreleased section whose only list items are empty" failed; restored & green.
+- mutant: broke the fence check `return WORDY.test(token.content)` to `return true` at
+  `scripts/changelog.ts:128` -> "refuses an unreleased section holding only HTML comments or
+  punctuation" and "… only group headings" (` ```md ` / ` ``` `) failed; restored & green.
+- mutant: broke the `text` child test to `text_m` at `scripts/changelog.ts:110` -> 19 tests failed,
+  "takes a list item that starts like a link reference definition for an entry (step 165 R5-2)"
+  among them; restored & green.
+- mutant: broke the setext refusal to `s.setext && false` at `scripts/changelog.ts:180` -> 4 setext
+  refusal tests failed; restored & green.
+- mutant: broke `(named?.[1] ?? named?.[2])` to `named?.[1]` at `scripts/changelog.ts:212` ->
+  "refuses a version the file names without brackets" failed; restored & green.
+- mutant: broke `cr !== -1` to `cr !== -1 && false` at `scripts/changelog.ts:164` -> "refuses a
+  carriage return that ends no line" failed; restored & green.
+- mutant: removed `{ highlight: () => "" }` at `site/scripts/check-mermaid.ts:130` -> "keeps reading
+  a page with code after another reader is created (step 165 R5-3)" failed with `ShikiError`, and
+  four later tests that use the file's first reader failed with it; restored & green.
+- mutant: broke `inside[a.line - 1] === true` to `true` at `site/scripts/check-doc-anchors.ts:587`
+  -> "reports the expanded-page line for an anchor an inline include assembles (step 165 R5-4)"
+  failed, reporting `FRAG.md:2`; restored & green.
+
+The same `highlight` option in `site/scripts/check-doc-anchors.ts:119` has no test that fails
+without it: `anchorReader` only parses (`md.parse`), which never highlights.
+
+### Verification after the fixes
+
+| Command                                                                                                               | Result                                                                                                                                                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bunx vitest run scripts/changelog.test.ts site/scripts/check-doc-anchors.test.ts site/scripts/check-mermaid.test.ts` | 3 files, 207 passed (58, 99, 50)                                                                                                                                                                                               |
+| `bun run docs:check`                                                                                                  | exit 0: `doc-anchors: 249 anchors in 43 pages resolve`, `mermaid: 12 diagrams in 107 pages parse`                                                                                                                              |
+| `bun scripts/test-clocks.ts`                                                                                          | `test-clocks: 249 files clean`                                                                                                                                                                                                 |
+| `tsc --noEmit -p .`, `tsc -p site`, `tsc -p site/scripts`, `bun run knip`, `bun run fallow`, `bun run fallow:health`  | exit 0; Knip no issues (the two configuration hints); Fallow warns that `markdown-it` is a dev dependency an entry imports (`scripts/*.ts` are entries) and keeps the `git-cliff` diff-risk warning; health 15 above threshold |
+| A `release()` dry run on this branch's `CHANGELOG.md` for `9.9.9`, and for `0.2.0`                                    | succeeds (25 bytes added); refuses with `already has a section for 0.2.0`                                                                                                                                                      |
+| The file from `## [0.2.0]` on compared with `origin/main`'s, `cmp`                                                    | identical                                                                                                                                                                                                                      |
