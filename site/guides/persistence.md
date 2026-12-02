@@ -145,8 +145,12 @@ The lock does not cover a tab still starting. One that read the stored credentia
 and connects after it installs the earlier credential again, and if the logout was announced to the
 tabs before it had a client, it never runs `logout` itself. Close that race in the starting tab: once
 `createClient` resolves, and the tab listens for the logout announcement, read the stored credential
-again and run `logout` if it is gone. Alternatively, read the stored credential and connect under the
-same lock, which then holds up every logout and refresh until the connection is made.
+again and compare it with the one the tab connected with. If it is gone, run `logout`. If it differs,
+because another tab logged out and a different user signed in while this one was connecting, the
+connection has installed the earlier user's credential for the new user's views: under the same
+lock, read the stored credential again and pass it to `updateAuth`. Alternatively, read the stored
+credential and connect under the same lock, which then holds up every logout and refresh until the
+connection is made.
 
 The lock closes that race only when both take the same one: pass `logout` the `lockName` the refresh
 is given (both default to `tscache-auth-refresh`). It closes it only because the refresh calls

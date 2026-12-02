@@ -41,9 +41,13 @@ With tokens, the flow is:
    progress, since the refresh calls `updateAuth` before it releases the lock. It does not cover a tab
    still starting: one that read the stored token before the logout brings it back when it connects,
    and never logs out if the logout was announced before it had a client. So once its `createClient`
-   resolves, it reads the stored credential again and logs out if it is gone. The refresh snippet needs
-   Web Locks, so a secure context; without them it reports the session lost instead of refreshing, and
-   the logout's steps run unlocked. A rejected removal or switch is a failed logout: retry it, then call
+   resolves, it reads the stored credential again and compares it with the one it connected with: if
+   it is gone, it logs out; if it differs, as when another user signed in meanwhile, its connection
+   installed the earlier one, so under the refresh lock it reads the stored credential again and calls
+   `updateAuth` with it. Alternatively, it reads the stored credential and connects under that lock
+   ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)). The refresh snippet
+   needs Web Locks, so a secure context; without them it reports the session lost instead of
+   refreshing, and the logout's steps run unlocked. A rejected removal or switch is a failed logout: retry it, then call
    `clearAll()` again. A logout waits for a refresh in progress and for its own credential removal, so
    the refresh's `load`, `refresh` and `save` must each be bounded, for example with
    `AbortSignal.timeout`, and so must an asynchronous removal. Keep the removal local, and send any
