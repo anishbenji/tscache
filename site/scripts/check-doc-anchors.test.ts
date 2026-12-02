@@ -728,11 +728,32 @@ describe("check-doc-anchors: the command", () => {
     ]);
   });
 
-  it("reads a CRLF page's lines as an LF page's", async () => {
+  it("reports a page's own anchors before and after an include on the page's own lines", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // VitePress expands the include into ten lines, its start and end comments among them, so
+    // line 5 of the page is line 14 of the expanded page.
+    const code = await runRepository({
+      "site/page.md": `[\`${A}#one\`](${BLOB}${A})\n\n<!--@include: ../A.md-->\n\n[\`${A}#two\`](${BLOB}${A})\n`,
+      "A.md": "A.\n\nMore.\n\nEnd.\n",
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes(" declares no "),
+    );
+    expect(reported).toEqual([
+      [`site/page.md:1: ${A}#one: ${A} declares no one`],
+      [`site/page.md:5: ${A}#two: ${A} declares no two`],
+    ]);
+  });
+
+  it.each([
+    ["CRLF", "\r\n"],
+    ["bare CR", "\r"],
+  ])("reads a %s page's lines as an LF page's", async (_, eol) => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const line = `[\`${A}#gone\`](${BLOB}${A})`;
     const code = await runRepository({
-      "site/page.md": `<!--@include: ../A.md{1,1}-->\r\n\r\n${line}\r\n\r\n<!--@include: ../A.md{1,1}-->\r\n`,
+      "site/page.md": `<!--@include: ../A.md{1,1}-->${eol}${eol}${line}${eol}${eol}<!--@include: ../A.md{1,1}-->${eol}`,
       "A.md": `A.\n\n${line}\n`,
     });
     expect(code).toBe(1);
