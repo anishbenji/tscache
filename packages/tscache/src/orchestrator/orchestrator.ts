@@ -360,6 +360,9 @@ export class Orchestrator {
       });
       return await this.#loading;
     }
+    // The updates queued before this join, taken before the import is
+    // awaited: one queued while the first import runs comes after it.
+    const queued = this.#authUpdate;
     const url = await this.#loading;
     // A joining tab with other material takes the updateAuth path once the
     // module is there, so its hook hears it and the generation advances.
@@ -376,7 +379,7 @@ export class Orchestrator {
     ) {
       await this.#update(config.context, true);
     } else {
-      await this.#authUpdate;
+      await queued;
     }
     return url;
   }

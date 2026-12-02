@@ -1828,6 +1828,41 @@ describe("a tab that joins while auth is invalid is told (step 142, #106 C)", ()
       expect(log().auth).toEqual([]);
     },
   );
+
+  it("C9: a join during the first import waits only for the updates queued before it", async () => {
+    // Codex round 8, R8-2: an updateAuth queued after the join's init, while
+    // the first import is still running, does not hold up its init-ok (N142:
+    // the updates "queued before it").
+    resetLog();
+    // A source of its own: a data: URL imported before is not imported again.
+    const slowModule = gatedModule(
+      `export { default } from ${JSON.stringify(fetcherModule)}; // C9`,
+    );
+    const server = new RpcServer(new Engine(), "0.0.0");
+    const channel = new MessageChannel();
+    server.attach(channel.port1 as MessagePortLike);
+    const pull = await PortClient.connect(channel.port2 as MessagePortLike);
+    open.push(pull);
+    const openImport = gateImport();
+    const first = spiedJoin(server, { fetcher: { module: slowModule } });
+    await eventually(() => expect(log().importing).toBe(true));
+    const joining = spiedJoin(server, { fetcher: { module: slowModule } });
+    await joining.arrived;
+
+    const authReleases = captureAuthReleases();
+    const updating = pull.request("updateAuth", { context: { token: "new" } });
+    // The server has taken the update before the import completes.
+    await pull.request("cache", config);
+    openImport();
+    await eventually(() => expect(authReleases).toHaveLength(1));
+    await eventually(() => expect(joining.posted).toContain("init-ok"));
+    expect(log().auth).toEqual([]);
+
+    authReleases[0]?.();
+    await updating;
+    open.push(await first.connecting, await joining.connecting);
+    expect(log().auth).toEqual([{ token: "new" }]);
+  });
 });
 
 /**
