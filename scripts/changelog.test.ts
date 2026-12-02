@@ -135,6 +135,23 @@ describe("release", () => {
     );
   });
 
+  it("does not end a fence at a shorter line of its fence character", () => {
+    // `~~~` does not close the `~~~~` fence, so the unreleased heading below it is still code.
+    const entries = "- A fence:\n\n~~~~\n~~~\n## [Unreleased]\n~~~~";
+    const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n\n${OLDER}`,
+    );
+  });
+
+  it("ends a fence at a longer line of its fence character", () => {
+    // ```` closes the ``` fence, so the 0.2.0 section below it is read.
+    const before = `${HEADER}\n## [Unreleased]\n\n\`\`\`\n## [0.2.0] - x\n\`\`\`\`\n\n${OLDER}`;
+    expect(() => release(before, "## [0.2.0] - 2026-12-05", "0.2.0")).toThrow(
+      "already has a section for 0.2.0",
+    );
+  });
+
   it("ends a fence only at a line holding nothing but the fence", () => {
     // A backtick line with an info string opens a fence but never closes one.
     const entries =
@@ -194,6 +211,13 @@ describe("release", () => {
     const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n${OLDER}`;
     expect(release(before, HEADING, "0.3.0")).toBe(
       `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n${OLDER}`,
+    );
+  });
+
+  it("takes a paragraph that ends the file with no blank line after it for an entry", () => {
+    const before = `${HEADER}\n## [Unreleased]\n\nFixed a crash.\n`;
+    expect(release(before, HEADING, "0.3.0")).toBe(
+      `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\nFixed a crash.\n`,
     );
   });
 
