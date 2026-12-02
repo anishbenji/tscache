@@ -763,6 +763,49 @@ describe("16: clearAll across workers (N135)", () => {
     expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([]);
   });
 
+  it("E3: auth is valid again at the relayed clearAll's memory clear, before its disk clear settles (step 142, R8-3)", async () => {
+    // Codex round 8, R8-3: E2 checks that the refusal is forgotten; this
+    // checks that fetching resumes too, while the disk clear is still held.
+    const bus = fakeChannels();
+    const receiverStore = new MemoryStore();
+    const sender = shared(bus, {}, new MemoryStore());
+    const receiver = shared(bus, {}, receiverStore);
+    const a = await connect(sender.server);
+    const b = await connect(receiver.server, refusingModule, "session-a");
+    await b.client.request("cache", plain);
+    const range = { start: 0, end: 0 };
+    expect(
+      await b.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    expect(b.events.map(({ event }) => event)).toContain("authInvalid");
+
+    const gate = receiverStore.gate("clearAll");
+    await a.client.request("clearAll", {});
+    await gate.entered;
+    // The receiver's disk clear is held open.
+    await barrier(b.client);
+    expect(b.events.map(({ event }) => event)).toContain("cacheCleared");
+
+    const c = await connect(receiver.server);
+    // The refusing fetcher answers only a fetch that was issued: the fresh
+    // refusal proves auth was valid again while the disk clear is held.
+    expect(
+      await c.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([
+      {
+        t: "evt",
+        scope: "client",
+        event: "authInvalid",
+        payload: {
+          error: { name: "Error", message: "401" },
+          context: "session-a",
+        },
+      },
+    ]);
+    gate.release();
+  });
+
   it("a worker hearing another's clearAll clears memory and disk for each message, and relays once", async () => {
     const bus = fakeChannels();
     const store = new MemoryStore();

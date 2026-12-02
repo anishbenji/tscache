@@ -1944,6 +1944,10 @@ describe("clearAll ends the auth episode (step 142, S1.1)", () => {
 
     const c = await join(server);
     expect(await kept(c)).toEqual([]);
+    // Codex round 8, R8-3: auth is valid again too, so the next get fetches.
+    log().mode = "ok";
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests).toHaveLength(2);
   });
 
   it("C: the next fetch can start a new auth episode for the tabs already present", async () => {
