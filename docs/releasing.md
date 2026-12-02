@@ -145,8 +145,10 @@ that each protection on the path from `main` to npm is still in place.
      quote or a list item as a heading; these are documented limits, not bugs. It writes the result
      to a temporary file
      beside `CHANGELOG.md` and renames it over the file, so a failed write leaves the file as it
-     was. Do not run git-cliff on `CHANGELOG.md` directly: `--prepend` puts the new heading above
-     `## [Unreleased]`, away from the entries, and `-o` rewrites the whole file;
+     was. It runs the workspace's own git-cliff with the repository's `cliff.toml` and without any
+     `GIT_CLIFF_*` variable of your environment, so `GIT_CLIFF_OUTPUT` cannot make git-cliff write
+     the file. Do not run git-cliff on `CHANGELOG.md` directly: `--prepend` puts the new heading
+     above `## [Unreleased]`, away from the entries, and `-o` rewrites the whole file;
    - write the release notes in `docs/releases/X.Y.Z.md`; this file becomes the GitHub release text.
 2. Open a pull request, let CI pass and merge it.
 3. Run a dry run on `main` (see [Dry run](#dry-run)) and check that it passes with no warning: with the

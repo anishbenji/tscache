@@ -339,12 +339,23 @@ export function cliffCommand(root: string = ROOT): [string, string[]] {
   return [process.execPath, [launcher]];
 }
 
-function cliff(tag: string): CliffResult {
+/**
+ * Runs the workspace's git-cliff in the repository `cwd` with that repository's `cliff.toml`, and
+ * returns what it printed for `tag`: the new release's heading. Every `GIT_CLIFF` variable of this
+ * process's environment is left out of git-cliff's, so none can change what it does: with
+ * `GIT_CLIFF_OUTPUT` set, git-cliff would write a file instead of printing the heading.
+ */
+export function cliff(tag: string, cwd: string = ROOT): CliffResult {
   const [command, args] = cliffCommand();
-  const out = spawnSync(command, [...args, "--unreleased", "--tag", tag], {
-    cwd: ROOT,
-    encoding: "utf8",
-  });
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_CLIFF")),
+  );
+  const config = join(cwd, "cliff.toml");
+  const out = spawnSync(
+    command,
+    [...args, "--config", config, "--unreleased", "--tag", tag],
+    { cwd, env, encoding: "utf8" },
+  );
   return {
     status: out.status,
     stdout: out.stdout ?? "",

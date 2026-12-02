@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdtempSync,
   readdirSync,
@@ -8,9 +10,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type CliffResult,
+  cliff,
   cliffCommand,
   release,
   run,
@@ -494,6 +498,52 @@ describe("cliffCommand", () => {
     expect(() => cliffCommand("/nonexistent-tscache-root/")).toThrow(
       /^git-cliff is not installed in this workspace \(no \/nonexistent-tscache-root\/.*cli\.js\): run bun install --frozen-lockfile$/,
     );
+  });
+});
+
+describe("cliff", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("prints the release heading with the repository's cliff.toml, whatever GIT_CLIFF_* is set", () => {
+    const dir = mkdtempSync(join(tmpdir(), "changelog-cliff-"));
+    try {
+      // The throwaway repository's git runs with none of the GIT_* variables a surrounding hook
+      // sets (GIT_DIR would point it at this repository) and no global or system config.
+      const env: NodeJS.ProcessEnv = {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(
+            ([key]) => !key.startsWith("GIT_"),
+          ),
+        ),
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+      };
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: dir, env, encoding: "utf8" });
+      git("init", "-q", "-b", "main");
+      git("config", "user.name", "Changelog Test");
+      git("config", "user.email", "anishbenji@users.noreply.github.com");
+      copyFileSync(
+        fileURLToPath(new URL("../cliff.toml", import.meta.url)),
+        join(dir, "cliff.toml"),
+      );
+      git("add", "cliff.toml");
+      git("commit", "-q", "-m", "chore: add cliff.toml");
+      // Set for the caller, it would make git-cliff write CHANGELOG.md and print nothing.
+      vi.stubEnv("GIT_CLIFF_OUTPUT", "CHANGELOG.md");
+      const out = cliff("v9.9.9", dir);
+      expect(out.status).toBe(0);
+      const heading = out.stdout.trim();
+      expect(heading).toMatch(/^## \[9\.9\.9\] - \d{4}-\d{2}-\d{2}$/);
+      expect(() =>
+        release(`${HEADER}\n${UNRELEASED}\n${OLDER}`, heading, "9.9.9"),
+      ).not.toThrow();
+      expect(existsSync(join(dir, "CHANGELOG.md"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
