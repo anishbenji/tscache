@@ -121,11 +121,13 @@ const newlines = (text: string) => text.split("\n").length - 1;
  * VitePress's Markdown renderer for the site under `root`, with its default options: the site's
  * config adds Mermaid's fence renderer, which changes how a fence renders, not how a page parses.
  * VitePress keeps one renderer per process and resolves an `@` include against the site it was
- * created for, so the one it holds is disposed first.
+ * created for, so the one it holds is disposed first. Code is not highlighted (`highlight` returns
+ * nothing), so VitePress creates no Shiki highlighter: disposing the renderer would dispose that
+ * highlighter too and break a reader made earlier, which still renders with its own renderer.
  */
 async function renderer(root: string): Promise<MarkdownRenderer> {
   disposeMdItInstance();
-  return createMarkdownRenderer(join(root, "site"));
+  return createMarkdownRenderer(join(root, "site"), { highlight: () => "" });
 }
 
 /** A file's text with its line endings made LF, as VitePress reads a page or an include. */

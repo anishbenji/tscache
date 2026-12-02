@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { anchorReader } from "./check-doc-anchors";
 import {
   diagramReader,
   formatFailure,
@@ -95,6 +96,17 @@ describe("check-mermaid: pages", () => {
   it("ignores fences of other languages and mermaid shown as code", async () => {
     const page = `\`\`\`ts\nconst a = 1;\n\`\`\`\n\n\`\`\`\`md\n${FLOWCHART}\`\`\`\`\n`;
     expect(await lines(page)).toEqual([]);
+  });
+
+  it("keeps reading a page with code after another reader is created (step 165 R5-3)", async () => {
+    // VitePress keeps one renderer per process, and creating a reader disposes the one it holds.
+    // A reader created earlier must still render a page with highlighted code in it.
+    const first = await diagramReader();
+    await diagramReader();
+    await anchorReader();
+    const page = `\`\`\`ts\nconst a = 1;\n\`\`\`\n\n${FLOWCHART}`;
+    const diagrams = await first("site/page.md", page);
+    expect(diagrams.map((d) => d.line)).toEqual([5]);
   });
 
   it("keeps the diagram's text without the fence", async () => {

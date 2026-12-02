@@ -110,11 +110,13 @@ const newlines = (text: string) => text.split("\n").length - 1;
  * config adds a rule that fails the build on a link to a missing repository file and Mermaid's
  * fences, neither of which changes how a page parses. VitePress keeps one renderer per process and
  * resolves an `@` include against the site it was created for, so the one it holds is disposed
- * first.
+ * first. Code is not highlighted (`highlight` returns nothing), so VitePress creates no Shiki
+ * highlighter: disposing the renderer would dispose that highlighter too and break a reader made
+ * earlier, which still renders with its own renderer.
  */
 async function renderer(root: string): Promise<MarkdownRenderer> {
   disposeMdItInstance();
-  return createMarkdownRenderer(join(root, "site"));
+  return createMarkdownRenderer(join(root, "site"), { highlight: () => "" });
 }
 
 /**
