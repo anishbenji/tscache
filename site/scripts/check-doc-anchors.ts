@@ -28,7 +28,10 @@
 //     the included file's own line when exactly one raw line of the page
 //     and the files it includes reads the same, and that line, its file
 //     read on its own, holds the anchor. Otherwise, and for every anchor
-//     an inline include assembles, it names its line on the expanded page.
+//     an inline include outside every own-line Markdown include assembles,
+//     it names its line on the expanded page; one an inline include
+//     assembles inside such a pair is attributed as the pair's other lines
+//     are.
 //   - Sources are parsed by TypeScript 6's compiler API (the site's TypeDoc
 //     pins it; TypeScript 7 has no JS API). A symbol resolves when the file
 //     declares it at top level (a function, class, variable, type,
@@ -537,7 +540,9 @@ interface Shown {
  * lines (`insideIncludes`), which it writes around an own-line Markdown include, is reported on the
  * included file's own line when exactly one raw line of the page and the files it includes reads
  * the same, and that line, its file read on its own, holds an anchor with the same file and symbol;
- * any other is `expanded`, one an inline include assembles among them. An included file whose own parse throws (a range can leave out frontmatter that does
+ * any other is `expanded`, among them one an inline include outside every own-line Markdown
+ * include assembles (one assembled inside such a pair is attributed as the pair's other lines
+ * are). An included file whose own parse throws (a range can leave out frontmatter that does
  * not parse) attributes nothing: its anchors are reported on the expanded page. An anchor two pages
  * show at the same place with the same target is listed once. Also returns the Markdown files the
  * includes read (`Shown.included`).
@@ -609,8 +614,9 @@ const INCLUDE_MARKER = /^[ \t]*<!-- @include-(start: .*|end) -->[ \t]*$/;
 /**
  * For each line of the expanded text `lines`, whether it lies between an `@include-start` line and
  * its `@include-end` line (`INCLUDE_MARKER`), nested pairs counted. A line an inline include
- * assembles, or one a non-Markdown include or an include in fenced code brings in, lies in no such
- * pair, since VitePress writes the pair only around an own-line Markdown include.
+ * assembles, or one a non-Markdown include or an include in fenced code brings in, gets no pair of
+ * its own, since VitePress writes the pair only around an own-line Markdown include: it lies inside
+ * a pair only when an own-line Markdown include around it brought it in.
  */
 function insideIncludes(lines: readonly string[]): boolean[] {
   let depth = 0;

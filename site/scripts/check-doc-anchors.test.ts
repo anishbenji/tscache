@@ -670,6 +670,24 @@ describe("check-doc-anchors: the command", () => {
     ]);
   });
 
+  it("reports an anchor after a nested own-line include closes on the outer file's own line", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // INNER.md's @include-end line closes only its own pair: OUTER.md:5 still lies inside the pair
+    // VitePress writes around OUTER.md, so the anchor is reported on OUTER.md's own line.
+    const code = await runRepository({
+      "site/page.md": "Intro.\n\n<!--@include: ../OUTER.md-->\n",
+      "OUTER.md": `Outer.\n\n<!--@include: ./INNER.md-->\n\n[\`${A}#gone\`](${BLOB}${A})\n`,
+      "INNER.md": "Inner.\n",
+    });
+    expect(code).toBe(1);
+    const reported = error.mock.calls.filter(([m]) =>
+      String(m).includes("#gone:"),
+    );
+    expect(reported).toEqual([
+      [`OUTER.md:5: ${A}#gone: ${A} declares no gone`],
+    ]);
+  });
+
   it("checks a ranged include by the expanded page when the frontmatter it leaves out does not parse", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
