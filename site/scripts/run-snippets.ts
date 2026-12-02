@@ -614,7 +614,26 @@ const RUNS: Record<string, Run> = {
     checkColumns(result, CANDLE_FIELDS);
   },
   async "client.ts"(logs) {
-    await load("client.ts");
+    // Its authInvalid listener is stopped before any read, so it never
+    // hears a refusal here: keep it as on() registers it, to call it below.
+    const { createClient } = await import("@anishbenji/tscache");
+    const probe = await createClient({ mode: "in-process" });
+    await probe.dispose();
+    const client = Object.getPrototypeOf(probe) as TscacheClient;
+    type Listener = (payload: unknown) => void;
+    type On = (this: TscacheClient, event: string, fn: Listener) => () => void;
+    const on = client.on;
+    const listeners: Listener[] = [];
+    const recording: On = function (event, fn) {
+      if (event === "authInvalid") listeners.push(fn);
+      return (on as unknown as On).call(this, event, fn);
+    };
+    client.on = recording as unknown as TscacheClient["on"];
+    try {
+      await load("client.ts");
+    } finally {
+      client.on = on;
+    }
     // Its modeFallback listener reports each step down to in-process; the
     // client delivers those steps on a timer after createClient resolves.
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -622,6 +641,20 @@ const RUNS: Record<string, Run> = {
     check(
       steps.length === 2 && String(steps[1]?.[0]).endsWith("using in-process"),
       `logged ${JSON.stringify(logs)}`,
+    );
+    // The listener logs a refusal without its context, which holds the
+    // credential (step 142, R7-3 and R8-4).
+    const secret = "sentinel-secret-token-r8";
+    const before = logs.length;
+    check(listeners.length === 1, `${listeners.length} authInvalid listeners`);
+    listeners[0]?.({
+      error: { name: "Error", message: "401" },
+      context: { token: secret },
+    });
+    const said = Bun.inspect(logs.slice(before));
+    check(
+      said.includes("credentials refused") && !said.includes(secret),
+      `the authInvalid listener logged ${said}`,
     );
   },
   async "cache.ts"() {
