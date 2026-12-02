@@ -118,45 +118,45 @@ that each protection on the path from `main` to npm is still in place.
    - run `bun install`, so that `bun.lock` records the workspace package at the same `X.Y.Z`, and
      check that `bun install --frozen-lockfile` still exits 0. The version, `LIB_VERSION` and the
      lockfile are the three places that name it;
-   - read the `## [Unreleased]` entries in `CHANGELOG.md` once more as a whole (see
-     [The changelog](#the-changelog)), then turn them into the release with
-     `bun run changelog --tag vX.Y.Z`. It moves them, unchanged, under a new `## [X.Y.Z] - <date>`
-     heading, with the date of the run in UTC, and leaves an empty `## [Unreleased]` above it; every
-     other byte of the file stays as it is. It refuses, changing nothing, when the tag is not a plain
-     `vX.Y.Z` (a number with a leading zero, such as `v0.03.0`, included), when `## [Unreleased]` is
-     missing, holds no entry (only blank lines, group headings such as `### Fixed` or
-     `> ### Fixed`, link reference definitions such as `[unreleased]: <url>`, wrapped ones
-     included, HTML comments, task-list items with no text, such as `- [x] ...`, or text with no
-     letter or digit, such as `-`, `- -`, `- ...` or `---`) or is not the first section, when
-     another level-2 heading of the file names "unreleased" as a word, in any case and however it
-     is formatted (`## **[Unreleased]**`, `## [Unreleased](<url>)`, `## Unreleased`,
-     `## ![Unreleased](<image>)`, and also `## Unreleased notes`), when a line of text under `## [Unreleased]` starts like a footnote
-     definition (`[^note]: text`) or a link reference definition there has a label starting with
-     `^`, which the site can read as a footnote (even `[^release notes]: <url>`, which it reads as
-     a link: rename such a label), or when a level-2 heading of the file already names `X.Y.Z`
-     anywhere in its text (`##  [X.Y.Z]`, `## [X.Y.Z](<url>) - <date>`, `## vX.Y.Z`; not `1X.Y.Z`
-     or `X.Y.Z1`). A heading's text there is what the site shows, an image's alt text included,
-     with raw inline HTML read as written, so `<img alt="X.Y.Z">` names `X.Y.Z` too. It reads the file as CommonMark with markdown-it, the parser the documentation
-     site renders it with, but without VitePress's extensions, except that a task-list marker
-     (`[x] `) is not read as text: other site-only syntax (raw HTML, Vue interpolation, footnotes,
-     emoji shortcodes, attribute braces, custom containers, `[[toc]]`) is kept out of entries by
-     the entry rule in [The changelog](#the-changelog), not read as the site renders it, so the
-     entry check is a CommonMark floor against an empty section. A section starts at
-     a level-2 heading at the top level of the file, so a heading inside fenced or indented code, a
-     list item or a block quote starts none, and a fence opened in a list item or a block quote
-     ends where CommonMark ends it. It refuses a level-2 setext heading (text underlined with
-     hyphens) any line of whose text starts with `[Unreleased]` or `[X.Y.Z]`, such as `Notes on` /
-     `[0.3.0]` / `---`: write release headings as `## ` headings. Any other level-2 setext heading
-     starts a section, as it does on the site. It also refuses a carriage return that ends no line
-     (a file with bare CR line endings). It writes the result to a temporary file beside
-     `CHANGELOG.md` and renames it over the file, so a failed write leaves the file as it was. It
-     runs the workspace's own git-cliff, the platform's native binary started directly, with the
-     repository's `cliff.toml` and without any `GIT_CLIFF` variable of your environment, in any
-     case; no JavaScript runtime sits between, so none can read such a variable back from a
-     dotenv file. So neither `GIT_CLIFF_OUTPUT` nor `git_cliff__changelog__output` can make
-     git-cliff write a file. Do not run git-cliff on
-     `CHANGELOG.md` directly: `--prepend` puts the new heading above `## [Unreleased]`, away from
-     the entries, and `-o` rewrites the whole file;
+   -  read the `## [Unreleased]` entries in `CHANGELOG.md` once more as a whole (see [The
+changelog](#the-changelog)), then turn them into the release with
+      `bun run changelog --tag vX.Y.Z`. It moves them, unchanged, under a new `## [X.Y.Z] - <date>`
+      heading, with the date of the run in UTC, and leaves an empty `## [Unreleased]` above it; every
+      other byte of the file stays as it is. It refuses, changing nothing, when the tag is not a
+      plain `vX.Y.Z` (a number with a leading zero, such as `v0.03.0`, included), when
+      `## [Unreleased]` is missing, holds no entry (only blank lines, group headings such as
+      `### Fixed` or `> ### Fixed`, link reference definitions such as `[unreleased]: <url>`, wrapped
+      ones included, HTML comments, task-list items with no text, such as `- [x] ...`, or text with
+      no letter or digit, such as `-`, `- -`, `- ...` or `---`) or is not the first section, when
+      another level-2 heading of the file names "unreleased" as a word, in any case and however it is
+      formatted (`## **[Unreleased]**`, `## [Unreleased](<url>)`, `## Unreleased`,
+      `## ![Unreleased](<image>)`, and also `## Unreleased notes`), when a line of text under
+      `## [Unreleased]` starts like a footnote definition (`[^note]: text`) or a link reference
+      definition there has a label starting with `^`, which the site can read as a footnote (even
+      `[^release notes]: <url>`, which it reads as a link: rename such a label), or when a level-2
+      heading of the file already names `X.Y.Z` anywhere in its text (`##  [X.Y.Z]`,
+      `## [X.Y.Z](<url>) - <date>`, `## vX.Y.Z`; not `1X.Y.Z` or `X.Y.Z1`). A heading's text there is
+      what the site shows, an image's alt text included, with raw inline HTML read as written, so
+      `<img alt="X.Y.Z">` names `X.Y.Z` too. It reads the file as CommonMark with markdown-it, the
+      parser the documentation site renders it with, but without VitePress's extensions, except that
+      a task-list marker (`[x] `) is not read as text: other site-only syntax (raw HTML, Vue
+      interpolation, footnotes, emoji shortcodes, attribute braces, custom containers, `[[toc]]`) is
+      kept out of entries by the entry rule in [The changelog](#the-changelog), not read as the site
+      renders it, so the entry check is a CommonMark floor against an empty section. A section starts
+      at a level-2 heading at the top level of the file, so a heading inside fenced or indented code,
+      a list item or a block quote starts none, and a fence opened in a list item or a block quote
+      ends where CommonMark ends it. It refuses a level-2 setext heading (text underlined with
+      hyphens) any line of whose text starts with `[Unreleased]` or `[X.Y.Z]`, such as `Notes on` /
+      `[0.3.0]` / `---`: write release headings as `## ` headings. Any other level-2 setext heading
+      starts a section, as it does on the site. It also refuses a carriage return that ends no line
+      (a file with bare CR line endings). It writes the result to a temporary file beside
+      `CHANGELOG.md` and renames it over the file, so a failed write leaves the file as it was. It
+      runs the workspace's own git-cliff, the platform's native binary started directly, with the
+      repository's `cliff.toml` and without any `GIT_CLIFF` variable of your environment, in any
+      case; no JavaScript runtime sits between, so none can read such a variable back from a dotenv
+      file. So neither `GIT_CLIFF_OUTPUT` nor `git_cliff__changelog__output` can make git-cliff write
+      a file. Do not run git-cliff on `CHANGELOG.md` directly: `--prepend` puts the new heading above
+      `## [Unreleased]`, away from the entries, and `-o` rewrites the whole file;
    - write the release notes in `docs/releases/X.Y.Z.md`; this file becomes the GitHub release text.
 2. Open a pull request, let CI pass and merge it.
 3. Run a dry run on `main` (see [Dry run](#dry-run)) and check that it passes with no warning: with the
