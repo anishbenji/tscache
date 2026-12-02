@@ -49,7 +49,9 @@ may break the API, a patch release never does.
 - **The `superseded` event and `client.superseded`.** When SharedWorkers of
   two deploys run on one origin, the lower-ranked one (the lower tscache
   version, else the earlier start) stops writing to storage, so the database
-  has one writer again, and its tabs hear `superseded`. They keep working
+  has one writer again, within the limits in
+  [What takes no part](https://anishbenji.github.io/tscache/guides/workers#what-takes-no-part),
+  and its tabs hear `superseded`. They keep working
   from memory and their fetcher, and a reload into the newer build joins its
   worker; the library never reloads a page itself. The superseded worker's
   persisted caches report `persistStopped` with the new reason
@@ -110,7 +112,9 @@ may break the API, a patch release never does.
 - Against a worker script from before these features, a client sends no
   memory budget, warning once in a development build, and `memoryStats()`
   rejects; `client.cache()` rejects a calendar interval with `ConfigError`
-  before anything is sent.
+  before anything is sent. A development build also warns once when the
+  worker script a page reaches is of another tscache version or reports
+  none.
 - The first upgrade from 0.2.0 behaves as 0.2.0 did: the old worker runs
   beside the new one until its tabs close, is not told it was superseded and
   is not reached by `clearAll`.
