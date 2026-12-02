@@ -127,8 +127,10 @@ Stored records are readable by every script of the origin and outlive the sessio
 sensitive caches in memory; that is why `persist` is per cache. A logout replaces the context with
 `updateAuth`, since the context in place is what the next fetch sends, and then calls `clearAll()`,
 which empties every cache and the database. In this order, once the switch succeeds, no fetch issued
-after the clear carries the earlier session's credential, and the clear drops the responses of fetches issued before it
-([Credentials and refresh](/guides/auth)), until the earlier session's credential is installed again.
+after the clear carries a credential the earlier session's fetcher context held, and the clear drops
+the responses of fetches issued before it ([Credentials and refresh](/guides/auth)), until the earlier
+session's credential is installed again. A credential sent outside the context, such as a session
+cookie, needs one more step, below.
 A tab that read the stored token before the logout brings it back when it connects afterwards, and a
 refresh in progress brings it back when it finishes, since it saves its new tokens and passes them to
 `updateAuth`. So log out in every tab, and in each run the three steps (remove the stored credential,
@@ -170,6 +172,14 @@ logout, its `clearAll` and the refreshes of other tabs. Send any sign-out reques
 `logout` resolves, outside the lock: a removal that waited for one would reject on every attempt while
 the network is down, skip `updateAuth(undefined)` each time, and leave the earlier session's context
 for the next fetch.
+
+`updateAuth(undefined)` revokes nothing the browser or the fetcher sends outside the context, such as
+a session cookie. Views that read again after the clear, as the integrations' subscribed views do,
+then fetch with that cookie until the server revokes the session, and their responses are stored
+again, on disk too for a `persist: true` cache. So with a cookie session, either stop those reads
+before the logout, or call `clearAll()` again once the sign-out request has resolved: that clear drops
+the responses of fetches issued before it, and a fetch after it no longer carries a session the server
+accepts.
 
 `updateAuth` reaches the calling client's worker, or in-process its engine, and no other: a tab served
 by another worker, or by an engine of its own, replaces its own context at its logout.

@@ -75,7 +75,9 @@ tab has its own dedicated worker and a `cache.clear()` stays in that tab.
 
 ## Credentials
 
-Cookie-based authentication needs no tscache code: cookies go with the worker's fetches.
+Cookie-based authentication needs no tscache code: cookies go with the worker's fetches. Since
+`updateAuth` does not revoke a cookie, a logout takes one more step (persistence guide, "Sensitive data
+and logout").
 
 With tokens, the fetcher receives them in its `context`, throws `AuthInvalidError` (from
 `@anishbenji/tscache/fetcher`) when the backend refuses one, and every tab hears `authInvalid` with the refused

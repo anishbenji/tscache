@@ -3,7 +3,8 @@
 ## Cookies need nothing
 
 Cookie-based authentication needs no tscache code: cookies go with the worker's fetches, as with any
-same-origin request.
+same-origin request. Since `updateAuth` does not revoke a cookie, a logout takes one more step
+([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 
 ## Tokens
 
@@ -42,7 +43,10 @@ With tokens, the flow is:
    the refresh's `load`, `refresh` and `save` must each be bounded, for example with
    `AbortSignal.timeout`, and so must an asynchronous removal. Keep the removal local, and send any
    sign-out request to the server after the logout resolves, so that an offline network cannot skip
-   the switch ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
+   the switch. A session cookie, or any credential sent outside the context, survives
+   `updateAuth(undefined)`, and views that read again after the clear send it until the server revokes
+   the session: stop those reads before the logout, or call `clearAll()` again once the sign-out
+   request has resolved ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 5. Any tab refreshes and calls `client.updateAuth(newContext)`. The fetcher's optional `updateAuth` hook
    runs, the new context takes effect, and fetching resumes.
 6. Tabs read again; the ranges that were `'auth-pending'` are fetched.
