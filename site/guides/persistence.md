@@ -163,9 +163,13 @@ neither wait. A refresh in progress in any tab holds the lock until it finishes,
 `load`, `refresh` and `save` must each be bounded, for example with `AbortSignal.timeout` on a request
 they make, as the React example's `refreshTokens` does. A fetcher `updateAuth` hook that never settles
 holds up the logout too, since the switch waits for it, so bound the hook's own work, with a timeout on
-any request it makes. The logout's own `removeStoredCredential` runs under the same lock, so an
-asynchronous removal, such as a sign-out request, must also settle within a bound, or it holds up the
-logout, its `clearAll` and the refreshes of other tabs.
+any request it makes. The logout's own `removeStoredCredential` runs under the same lock, so keep it
+local: it removes the credential this browser stores and sends nothing over the network. An
+asynchronous removal, such as one from IndexedDB, must also settle within a bound, or it holds up the
+logout, its `clearAll` and the refreshes of other tabs. Send any sign-out request to your server after
+`logout` resolves, outside the lock: a removal that waited for one would reject on every attempt while
+the network is down, skip `updateAuth(undefined)` each time, and leave the earlier session's context
+for the next fetch.
 
 `updateAuth` reaches the calling client's worker, or in-process its engine, and no other: a tab served
 by another worker, or by an engine of its own, replaces its own context at its logout.

@@ -39,9 +39,10 @@ With tokens, the flow is:
    Web Locks, so a secure context; without them it reports the session lost instead of refreshing, and
    the logout's steps run unlocked. A rejected removal or switch is a failed logout: retry it, then call
    `clearAll()` again. A logout waits for a refresh in progress and for its own credential removal, so
-   the refresh's `load`, `refresh` and `save` and an asynchronous removal must each be bounded, for
-   example with `AbortSignal.timeout`
-   ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
+   the refresh's `load`, `refresh` and `save` must each be bounded, for example with
+   `AbortSignal.timeout`, and so must an asynchronous removal. Keep the removal local, and send any
+   sign-out request to the server after the logout resolves, so that an offline network cannot skip
+   the switch ([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 5. Any tab refreshes and calls `client.updateAuth(newContext)`. The fetcher's optional `updateAuth` hook
    runs, the new context takes effect, and fetching resumes.
 6. Tabs read again; the ranges that were `'auth-pending'` are fetched.
