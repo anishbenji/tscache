@@ -191,7 +191,9 @@ expect block "cp /tmp/fake .git/ci-verified-stamp"
 expect block "mv /tmp/fake .git/ci-verified-tail.log"
 
 # ── Out of scope (run-time values, stdin, aliases, unparseable input) ──
-# These pass by design; `bun run ci` re-checks every commit on the branch.
+# These pass by design; `bun run ci` re-checks gitleaks and commitlint per
+# commit and the tree checks on the checked-out tree, but not the pre-push
+# push-email check (scripts/check-push-email.ts).
 expect allow "F=$nv; git commit \$F -m x"
 expect allow "git commit \$(echo $nv) -m x"
 expect allow "echo test | xargs bun"

@@ -109,7 +109,11 @@ export default defineConfig({
       timeout: 30_000,
     },
     ...selected.map((app) => ({
-      command: `bun run --cwd ${appDir(app)} build && bun run --cwd ${appDir(app)} preview --host 127.0.0.1 --port ${appPort(app)} --strictPort`,
+      // --bypass-lock: Vite 8.4's vite:command-lock refuses a second `vite
+      // preview` of the same app, and the demo serves these builds again on
+      // its own ports. Preview only reads the built app; `vite dev` and
+      // `vite build` keep the lock.
+      command: `bun run --cwd ${appDir(app)} build && bun run --cwd ${appDir(app)} preview --host 127.0.0.1 --port ${appPort(app)} --strictPort --bypass-lock`,
       url: appUrl(app),
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

@@ -130,11 +130,13 @@ run_static() {
     exit 1
   }
   rm -rf "$nomktemp"
-  # Backstop for skipped git hooks: re-run the commit-time checks over every
-  # commit on the branch, however a hook was bypassed. `-m` includes merge
-  # diffs, so a secret added while resolving a merge is scanned too. Skipped
-  # when HEAD is the base itself (a run on main): the range holds no commits,
-  # and commitlint rejects an empty one.
+  # Backstop for skipped git hooks: re-run gitleaks and commitlint over every
+  # commit on the branch, however a hook was bypassed. Only those two run per
+  # commit; the type check, Biome, Knip and the tests below run on the
+  # checked-out tree, not per commit.
+  # `-m` includes merge diffs, so a secret added while resolving a merge is
+  # scanned too. Skipped when HEAD is the base itself (a run on main): the
+  # range holds no commits, and commitlint rejects an empty one.
   if [ "$(git rev-parse "$base")" != "$(git rev-parse HEAD)" ]; then
     gitleaks git --log-opts="-m ${base}..HEAD" --redact --no-banner .
     bunx commitlint --from "$base" --to HEAD
@@ -150,7 +152,7 @@ run_static() {
   # types from dist/, so before the build they miss its promises in the examples,
   # reference clients and snippets (step 116 PR-1). dist/ is gitignored, and Biome
   # honours .gitignore (biome.json, vcs.useIgnoreFile), so it is not linted.
-  bunx biome ci .
+  ./node_modules/.bin/biome ci .
   # Generated before Fallow and the site's type check: the site's config imports
   # TypeDoc's sidebar, site/api/ is gitignored, and a fresh checkout has none.
   bun run --cwd site api
