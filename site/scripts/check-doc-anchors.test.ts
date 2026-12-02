@@ -9,7 +9,6 @@ import {
   BLOB,
   checkAnchors,
   declarations,
-  includedPages,
   NOT_LINKED,
   repoReader,
   resolves,
@@ -489,113 +488,6 @@ describe("check-doc-anchors: reading the repository", () => {
   });
 });
 
-describe("check-doc-anchors: included pages", () => {
-  const reader =
-    (files: Record<string, string>) =>
-    (path: string): string | undefined =>
-      files[path];
-
-  it("finds a page's Markdown include, from the page's folder or from site/", () => {
-    const read = reader({
-      "site/changelog.md": "<!--@include: ../CHANGELOG.md-->\n",
-      "site/guide/a.md": "Text\n\n<!-- @include: @/parts/b.md -->\n",
-      "CHANGELOG.md": "# Changelog\n",
-      "site/parts/b.md": "Part\n",
-    });
-    expect(
-      includedPages(["site/changelog.md", "site/guide/a.md"], read),
-    ).toEqual(["CHANGELOG.md", "site/parts/b.md"]);
-  });
-
-  it("follows includes in included files, each file once", () => {
-    const read = reader({
-      "site/a.md": "<!--@include: ./b.md-->",
-      "site/b.md": "<!--@include: ./c.md--> <!--@include: ./a.md-->",
-      "site/c.md": "<!--@include: ./b.md-->",
-    });
-    expect(includedPages(["site/a.md"], read)).toEqual([
-      "site/b.md",
-      "site/c.md",
-    ]);
-  });
-
-  it("drops a line range or a region and skips what is not a readable Markdown file", () => {
-    const read = reader({
-      "site/a.md": [
-        "<!--@include: ./parts.md{3,10}-->",
-        "<!--@include: ./regions.md#intro-->",
-        "<!--@include: ./diagram.svg-->",
-        "<!--@include: ./missing.md-->",
-        "<!--@include: ./a.md-->",
-        "`<!-- @include -->` names the directive only",
-      ].join("\n"),
-      "site/parts.md": "",
-      "site/regions.md": "",
-      "site/diagram.svg": "<svg/>",
-    });
-    expect(includedPages(["site/a.md"], read)).toEqual([
-      "site/parts.md",
-      "site/regions.md",
-    ]);
-  });
-
-  it("drops a region and a line range together, as VitePress does", () => {
-    const read = reader({
-      "site/a.md": "<!--@include: ./both.md#intro{1,5}-->\n",
-      "site/both.md": "",
-    });
-    expect(includedPages(["site/a.md"], read)).toEqual(["site/both.md"]);
-  });
-
-  it("resolves a path after @, with or without a slash, against site/", () => {
-    const read = reader({
-      "site/guide/a.md":
-        "<!--@include: @parts/b.md-->\n<!--@include: @/parts/c.md-->\n",
-      "site/parts/b.md": "",
-      "site/parts/c.md": "",
-    });
-    expect(includedPages(["site/guide/a.md"], read)).toEqual([
-      "site/parts/b.md",
-      "site/parts/c.md",
-    ]);
-  });
-
-  it("skips a directive shown in a code span or in fenced code", () => {
-    const read = reader({
-      "site/a.md": [
-        "The page includes it (`<!--@include: ./span.md-->`), so ...",
-        "``a ` and <!--@include: ./double.md-->``",
-        "```md",
-        "<!--@include: ./fenced.md-->",
-        "```",
-        "~~~",
-        "```",
-        "<!--@include: ./tilde.md-->",
-        "~~~",
-        "<!--@include: ./real.md-->",
-      ].join("\n"),
-      "site/span.md": "",
-      "site/double.md": "",
-      "site/fenced.md": "",
-      "site/tilde.md": "",
-      "site/real.md": "",
-    });
-    expect(includedPages(["site/a.md"], read)).toEqual(["site/real.md"]);
-  });
-  it("closes a CRLF fence, so a directive after it is found and one inside it is not", () => {
-    const read = reader({
-      "site/a.md": "```md\r\ncode\r\n```\r\n<!--@include: ./real.md-->\r\n",
-      "site/b.md":
-        "~~~\r\n<!--@include: ./fenced.md-->\r\n~~~\r\n<!--@include: ./after.md-->\r\n",
-      "site/real.md": "",
-      "site/fenced.md": "",
-      "site/after.md": "",
-    });
-    expect(includedPages(["site/a.md"], read)).toEqual(["site/real.md"]);
-    expect(includedPages(["site/b.md"], read)).toEqual(["site/after.md"]);
-  });
-});
-
 describe("check-doc-anchors: the command", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -884,6 +776,53 @@ describe("check-doc-anchors: the command", () => {
     expect(reported).toEqual([
       [`site/parts/b.md:1: ${A}#gone: ${A} declares no gone`],
     ]);
+  });
+
+  /** Runs `runRepository` on `files` and returns the number of pages its log line counts. */
+  const pagesCounted = async (
+    files: Record<string, string>,
+  ): Promise<number> => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await runRepository(files)).toBe(0);
+    expect(error.mock.calls).toEqual([]);
+    const [line = ""] = log.mock.calls.map(([m]) => String(m));
+    const count = /^doc-anchors: \d+ anchors in (\d+) pages resolve$/.exec(
+      line,
+    );
+    expect(count, line).not.toBeNull();
+    return Number(count?.[1]);
+  };
+
+  it("counts each Markdown file the pages include once, beside the pages", async () => {
+    expect(
+      await pagesCounted({
+        "site/a.md":
+          "<!--@include: ../FRAG.md-->\n\n<!--@include: ../FRAG.md-->\n",
+        "site/b.md": "<!--@include: ../FRAG.md{1,1}-->\n",
+        "FRAG.md": "Fragment.\n\n<!--@include: ./NESTED.md-->\n",
+        "NESTED.md": "Nested.\n",
+      }),
+    ).toBe(4);
+  });
+
+  it("counts an include in fenced code, which VitePress expands as well", async () => {
+    expect(
+      await pagesCounted({
+        "site/a.md": "```md\n<!--@include: ../FRAG.md-->\n```\n",
+        "FRAG.md": "Fragment.\n",
+      }),
+    ).toBe(2);
+  });
+
+  it("counts neither a page another page includes nor an included file that is not Markdown", async () => {
+    expect(
+      await pagesCounted({
+        "site/a.md":
+          "<!--@include: ./b.md-->\n\n<!--@include: ../src/a.ts-->\n",
+        "site/b.md": "B.\n",
+      }),
+    ).toBe(2);
   });
 
   it("checks the Markdown files the pages include when given no page", async () => {
