@@ -1057,7 +1057,7 @@ P85. **`site/guides/auth.md:21-22`, step 4 (R7-4).** Before: "A tab that connect
 
 P86. **`docs/releases/0.3.0.md:133-135` (R7-4).** Before: "(one that connects during a pending `updateAuth` waits for it, and hears nothing if that update restores the credentials)". After: "(it waits for the auth updates already queued when it connects, and hears nothing if they restore the credentials)".
 
-P87. **`site/guides/auth.md:27-28`, step 4 (R7-5).** Before: "… to a tab that connects while that episode is still open, until `updateAuth` replaces it." After: "… to a tab that connects while that episode is still open."
+P87. **`site/guides/auth.md:28-29`, step 4 (R7-5).** Before: "… to a tab that connects while that episode is still open, until `updateAuth` replaces it." After (`:29`): "… to a tab that connects while that episode is still open."
 
 P88. **`docs/releases/0.3.0.md:142-143` (R7-5).** Before: "… also to a tab that connects while that episode is still open, until `updateAuth` replaces it." After: "… also to a tab that connects while that episode is still open."
 
@@ -1074,4 +1074,23 @@ Not normative: the `auth` region of `site/snippets/client.ts` (R7-3). `docs/deci
 - `bun run knip`: exit 0 (two configuration hints only).
 - `bun scripts/test-clocks.ts`: 253 files clean.
 - Each commit's pre-commit hook (gitleaks, Biome, typecheck) and commit-msg hook (commitlint) passed.
-- Full CI (`heavy-run.sh "142 r7-fixes ci" bun run ci`) runs on the clean commit that adds this record, so its verification stamp names that commit; its result is reported with the step.
+- Full CI (`heavy-run.sh "142 r7-fixes ci" bun run ci`) ran on `06f7d724`: exit 0 (Vitest 202 files, 4205 tests; event orders at bound 5, 6/6; Playwright 238 passed; sizes, publint, attw, Knip and gitleaks clean).
+
+## Security lane 14 (post-round-7)
+
+- `run 14, head 06f7d724: P0 0, P1 0, P2 1` (Opus 5.5, `Verdict: findings`).
+- `S14.1 P2`: fixed in this commit (`site/guides/persistence.md:179-183` and `site/guides/auth.md:47-50` require the sign-out request to have succeeded, with retry guidance on failure; P89, P90 below).
+
+### Cross-family re-check (Gemini 4 Neon, not the gate)
+
+Re-check of `bbceb1d9..06f7d724` against R7-1..R7-5: 0 P0, 0 P1, 0 P2, 1 P3 off-by-one line citation in P87 (`site/guides/auth.md:27-28` → `:28-29`), fixed in this commit.
+
+### Spec text (security run 14, for approval at merge)
+
+Line numbers before are `06f7d724`'s.
+
+P89. **`site/guides/persistence.md:179-182` (S14.1).** Changed "once the sign-out request has resolved" to "once the sign-out request has succeeded (the server confirmed the session is revoked)" and added: "A sign-out that fails is a failed logout: keep the reads stopped, retry it, then call `clearAll()` again."
+
+P90. **`site/guides/auth.md:47-48`, step 4 (S14.1).** Matching change: "once the sign-out request has succeeded (the server confirmed the session is revoked); a sign-out that fails is a failed logout — keep the reads stopped, retry it, then call `clearAll()` again".
+
+`docs/INDEX.md`, re-measured (`wc -c`, 1 KB = 1,000 bytes): `site/` 321.5 KB (321,548 bytes) of Markdown in 42 tracked pages, `site/api/` excluded.
