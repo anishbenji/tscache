@@ -129,12 +129,96 @@ the user:
 ## Sensitive data and logout
 
 Stored records are readable by every script of the origin and outlive the session. Keep per-user or
-sensitive caches in memory; that is why `persist` is per cache. At logout, one `clearAll()` empties
-every cache and the database:
+sensitive caches in memory; that is why `persist` is per cache. A logout replaces the context with
+`updateAuth`, since the context in place is what the next fetch sends, and then calls `clearAll()`,
+which empties every cache and the database. In this order, once the switch succeeds, no fetch the calling
+tab's worker or engine issues after the clear carries a credential the earlier session's fetcher
+context held, and the clear drops
+the responses of fetches issued before it ([Credentials and refresh](/guides/auth)), until the earlier
+session's credential is installed again. A credential sent outside the context, such as a session
+cookie, needs one more step, below.
+Two hazards can bring the earlier credential back after a logout: a tab that read the stored token
+before the logout brings it back when it connects afterwards, and a refresh in progress brings it back
+when it finishes, since it saves its new tokens and passes them to `updateAuth`. Run the three steps
+(remove the stored credential, `updateAuth`, `clearAll`) under the Web Lock the
+[refresh snippet](/guides/auth#refreshing-once-across-tabs) takes. For a refresh in a tab that shares
+the logging-out tab's worker, the lock orders the two: that refresh finishes first and the logout
+overwrites what it installed, and one queued behind the logout finds no refresh token and ends the
+session through `onSessionLost`:
 
 <<< @/snippets/persistence.ts#logout{ts}
 
-From 0.3.0 it reaches every SharedWorker of 0.3.0 or later in the origin that takes part in the
+The lock orders them only when both take the same one: pass `logout` the `lockName` the refresh is
+given (both default to `tscache-auth-refresh`). It orders them only because the refresh calls
+`updateAuth` before it releases the lock, as the refresh snippet does: a refresh that switches after
+releasing it can switch after the logout and bring the earlier session back. Web Locks exist only in
+secure contexts (HTTPS, and `localhost`), and the refresh snippet needs them: without them it
+refreshes nothing and reports the session lost through `onSessionLost`, and the logout snippet runs
+the same steps unlocked. It runs them unlocked too when the lock request is refused before the steps
+begin (an opaque origin, a document no longer fully active); a refresh in progress in another tab can
+then still bring the earlier session back.
+
+A logout acts on one worker. Its switch reaches the calling tab's worker, or in-process its engine, and
+no other: another worker keeps its context until one of its own tabs replaces it, since the `clearAll`
+relay empties a worker's caches but leaves its context in place. A tab that connects with another
+account's credential, or an `updateAuth` with it, switches the context but drops nothing: what the
+earlier account fetched stays cached and is served, and a fetch issued under the earlier credential is
+still applied after the switch. So an application that switches accounts in one browser profile without
+relying on coordination between its tabs should scope its cache IDs by user or session, for example
+with the user's ID in every cache ID (`u/${userId}/candles/ACME/1m`), and bind each fetch to that same
+user: either the backend authorises the user the request names, or, with a token credential, the
+fetcher refuses a request whose `cacheId` names a user other than its context's, by throwing instead of
+fetching. With a session cookie only the backend can check, since the browser, not the fetcher,
+attaches the cookie. Without that binding, a worker still holding the earlier account's credential
+fetches the earlier account's data into the new account's cache. Scoping isolates reads between
+accounts by construction, but it does not delete the earlier account's records, in memory or on disk:
+the logout's `clearAll()` does that, and a tab still holding the earlier session can fetch them again
+afterwards. A reload does not take the place of the logout or of scoping: it resets only the page, and
+a SharedWorker keeps its context and memory while other tabs hold it.
+
+A step that rejects must not hold up the clear, hence the `finally`. A removal that rejects skips the
+switch and leaves the stored credential for a tab or a refresh to read again; a fetcher `updateAuth`
+hook that rejects leaves the earlier context in place. Either way the logout has not finished: the next
+fetch still sends the earlier credential, and its response is stored again after the clear. So treat a rejected removal or switch as a failed logout: retry it until the removal and the
+switch both succeed, then call `clearAll()` again (calling `logout` again does all three), before a new
+session starts. Closing every tab does not take its place, since persisted records and a worker kept
+running after its last tab can remain ([What is stored, and when](#what-is-stored-and-when)). A hook
+must accept the signed-out context.
+
+A logout waits for the lock and then for the auth updates queued before its own, and tscache bounds
+neither wait. A refresh in progress in any tab holds the lock until it finishes, so the refresh's
+`load`, `refresh` and `save` must each be bounded, for example with `AbortSignal.timeout` on a request
+they make, as the React example's `refreshTokens` does. A fetcher `updateAuth` hook that never settles
+holds up the logout too, since the switch waits for it, so bound the hook's own work, with a timeout on
+any request it makes. The logout's own `removeStoredCredential` runs under the same lock, so keep it
+local: it removes the credential this browser stores and sends nothing over the network. An
+asynchronous removal, such as one from IndexedDB, must also settle within a bound, or it holds up the
+logout, its `clearAll` and the refreshes of other tabs. Send any sign-out request to your server after
+`logout` resolves, outside the lock: a removal that waited for one would reject on every attempt while
+the network is down, skip `updateAuth(undefined)` each time, and leave the earlier session's context
+for the next fetch.
+
+`updateAuth(undefined)` revokes nothing the browser or the fetcher sends outside the context, such as
+a session cookie. Views that read again after the clear, as the integrations' subscribed views do,
+then fetch with that cookie until the server revokes the session, and their responses are stored
+again, on disk too for a `persist: true` cache. A `get` already in flight at the clear does the same
+even when no view reads again: one that was waiting for a fetch when the clear ran asks once more for
+what is missing ([Versions and watermarks](/concepts/freshness#the-dataset-version)), with the
+cookie. So with a cookie session, always call `clearAll()` again once the sign-out request has
+succeeded (the server confirmed the session is revoked): that clear drops the responses of fetches
+issued before it, and a fetch after it no longer carries a session the server accepts. Stopping those
+reads before the logout only avoids fetching in between; it does not replace the second clear. That
+clear reaches the calling tab's worker or engine and, through the relay below, the SharedWorkers that
+take part in the workers' channel, but not another tab's dedicated worker or in-process engine, which
+keeps what its own reads fetched with the cookie. So the second clear must run in every tab whose
+worker or engine the relay does not reach: in practice, every tab calls `clearAll()` again once it
+learns the sign-out request succeeded, and keeps its reads stopped until then. A sign-out that fails
+is a failed logout: stop those reads (or keep them stopped), retry it, then call `clearAll()` again.
+
+`updateAuth` reaches the calling client's worker, or in-process its engine, and no other: a tab served
+by another worker, or by an engine of its own, replaces its own context at its logout.
+
+From 0.3.0 `clearAll` reaches every SharedWorker of 0.3.0 or later in the origin that takes part in the
 workers' channel (see the [workers guide](/guides/workers#what-takes-no-part)), an older deploy's that
 other tabs still use included: each clears its memory and the disk too, so none of them writes the data
 back. The promise resolves when the calling worker's own clear is done and does not wait for the others.

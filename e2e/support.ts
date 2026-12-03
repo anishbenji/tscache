@@ -135,6 +135,8 @@ export interface RefreshLog {
   lost: string[];
   /** The shared tokens at the end, where the scenario reports them. */
   stored?: Tokens;
+  /** Messages of the errors passed to reportError, where the scenario reports them. */
+  reported?: (string | undefined)[];
 }
 
 /** pages/refresh-harness.js */
@@ -177,46 +179,102 @@ export async function openNext(context: BrowserContext): Promise<Page> {
 }
 
 /**
- * Creates the page's client and starts logging its events. `superseded` is
- * `client.superseded` as it was when `createClient` resolved.
+ * Creates the page's client and starts logging its events. Pass the
+ * backend namespace to attach the refresh handler in the same turn as
+ * `createClient` resolves. The returned `superseded` is its value at
+ * that point.
  */
 export async function connect(
   page: Page,
   options: ClientOptions,
+  refreshNs?: string,
 ): Promise<{
   mode: HostingMode;
   fallbacks: unknown[];
   superseded: ClientEvents["superseded"] | undefined;
 }> {
-  return page.evaluate(async (opts) => {
-    const w = window as unknown as E2EWindow;
-    w.client = await w.tscache.createClient(opts);
-    const superseded = w.client.superseded;
-    w.log = [];
-    w.gets = new Map();
-    const events = [
-      "authInvalid",
-      "modeFallback",
-      "cacheCleared",
-      "mergeWarning",
-      "workerLost",
-      "persistStopped",
-      "superseded",
-    ] as const;
-    for (const event of events) {
-      w.client.on(event, (payload) => w.log.push({ event, payload }));
-    }
-    // modeFallback arrives on a zero timer queued inside createClient; this
-    // later one runs after it.
-    // clock-ok: zero timers run in the order queued; this waits for no time.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const fallbacks = w.log.filter((e) => e.event === "modeFallback");
-    return {
-      mode: w.client.mode,
-      fallbacks: fallbacks.map((e) => e.payload),
-      superseded,
-    };
-  }, options);
+  return configureClient(page, options, refreshNs);
+}
+
+function configureClient(
+  page: Page,
+  options: ClientOptions | undefined,
+  refreshNs: string | undefined,
+) {
+  return page.evaluate(
+    async ({ opts, ns, initial }) => {
+      const w = window as unknown as E2EWindow;
+      // Load the served snippet before connecting so its handler can be
+      // attached without yielding after createClient resolves.
+      const snippet = "/auth-refresh.js";
+      const refresh =
+        ns === undefined
+          ? undefined
+          : ((await import(snippet)) as RefreshSnippet);
+      if (opts !== undefined) {
+        w.client = await w.tscache.createClient(opts);
+        w.log = [];
+        w.gets = new Map();
+        const events = [
+          "authInvalid",
+          "modeFallback",
+          "cacheCleared",
+          "mergeWarning",
+          "workerLost",
+          "persistStopped",
+          "superseded",
+        ] as const;
+        for (const event of events) {
+          w.client.on(event, (payload) => w.log.push({ event, payload }));
+        }
+      }
+      const superseded = w.client.superseded;
+      if (ns !== undefined && refresh !== undefined) {
+        const client = w.client;
+        const update = client.updateAuth.bind(client);
+        w.updates = 0;
+        client.updateAuth = async (context) => {
+          await update(context);
+          w.updates = (w.updates ?? 0) + 1;
+        };
+        const key = `tscache-e2e-auth:${ns}`;
+        if (localStorage.getItem(key) === null) {
+          localStorage.setItem(key, JSON.stringify(initial));
+        }
+        w.sessionLost = [];
+        refresh.refreshOnAuthInvalid(client, {
+          load: () => JSON.parse(localStorage.getItem(key) ?? "null"),
+          save: (tokens) => localStorage.setItem(key, JSON.stringify(tokens)),
+          refresh: async (token) => {
+            const response = await fetch(`/backend/${ns}/refresh`, {
+              method: "POST",
+              body: JSON.stringify({ refresh: token }),
+            });
+            if (!response.ok) {
+              throw new Error(`refresh answered ${response.status}`);
+            }
+            return (await response.json()) as Tokens;
+          },
+          toContext: (access) => ({ ns, token: access }),
+          accessOf: (context) => context.token,
+          onSessionLost: (error) => w.sessionLost?.push(String(error)),
+        });
+      }
+      if (opts !== undefined) {
+        // modeFallback arrives on a zero timer queued inside createClient; this
+        // later one runs after it.
+        // clock-ok: zero timers run in the order queued; this waits for no time.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      const fallbacks = w.log.filter((e) => e.event === "modeFallback");
+      return {
+        mode: w.client.mode,
+        fallbacks: fallbacks.map((e) => e.payload),
+        superseded,
+      };
+    },
+    { opts: options, ns: refreshNs, initial: initialTokens },
+  );
 }
 
 /** `client.superseded` of the page's client, now. */
@@ -685,46 +743,7 @@ export function heard<E extends keyof ClientEvents>(
  * client's updateAuth calls that resolved, whoever made them.
  */
 export async function installRefresh(page: Page, ns: string): Promise<void> {
-  await page.evaluate(
-    async ({ ns, initial }) => {
-      const w = window as unknown as E2EWindow;
-      const client = w.client;
-      const update = client.updateAuth.bind(client);
-      w.updates = 0;
-      client.updateAuth = async (context) => {
-        await update(context);
-        w.updates = (w.updates ?? 0) + 1;
-      };
-      const key = `tscache-e2e-auth:${ns}`;
-      if (localStorage.getItem(key) === null) {
-        localStorage.setItem(key, JSON.stringify(initial));
-      }
-      // A served URL, not a module of this repository's graph.
-      const snippet = "/auth-refresh.js";
-      const { refreshOnAuthInvalid } = (await import(
-        snippet
-      )) as RefreshSnippet;
-      w.sessionLost = [];
-      refreshOnAuthInvalid(client, {
-        load: () => JSON.parse(localStorage.getItem(key) ?? "null"),
-        save: (tokens) => localStorage.setItem(key, JSON.stringify(tokens)),
-        refresh: async (token) => {
-          const response = await fetch(`/backend/${ns}/refresh`, {
-            method: "POST",
-            body: JSON.stringify({ refresh: token }),
-          });
-          if (!response.ok) {
-            throw new Error(`refresh answered ${response.status}`);
-          }
-          return (await response.json()) as Tokens;
-        },
-        toContext: (access) => ({ ns, token: access }),
-        accessOf: (context) => context.token,
-        onSessionLost: (error) => w.sessionLost?.push(String(error)),
-      });
-    },
-    { ns, initial: initialTokens },
-  );
+  await configureClient(page, undefined, ns);
 }
 
 /** Runs a scenario of pages/refresh-harness.js in the page. */

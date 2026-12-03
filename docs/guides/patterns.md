@@ -67,18 +67,24 @@ With a SharedWorker every tab of that worker reads the same caches. `cache.clear
 `client.clearAll()` empty them for all its tabs, and every one of them hears `cacheCleared`. Use them
 for resets that should apply everywhere (a version change you detected yourself), not for one view's
 housekeeping; to refetch a range for one view, `invalidate` it. `cache.clear()` reaches its own worker
-only. For a logout, call `client.clearAll()`: it also reaches the other SharedWorkers of the origin of
-0.3.0 or later, with the limits in the persistence guide ("Sensitive data and logout",
-`site/guides/persistence.md`). In a browser without SharedWorker (Samsung Internet, for example), each
-tab has its own dedicated worker and a `cache.clear()` stays in that tab.
+only. A `clearAll` keeps the fetcher's context in place, so a logout replaces the context with
+`updateAuth` first, then calls `client.clearAll()`, which also reaches the other SharedWorkers of the
+origin of 0.3.0 or later, with the limits in the persistence guide ("Sensitive data and logout",
+`site/guides/persistence.md`). `updateAuth` reaches only the caller's worker: another worker keeps its
+context until one of its own tabs replaces it. In a browser without SharedWorker (Samsung
+Internet, for example), each tab has its own dedicated worker and a `cache.clear()` stays in that tab.
 
 ## Credentials
 
-Cookie-based authentication needs no tscache code: cookies go with the worker's fetches.
+Cookie-based authentication needs no tscache code: cookies go with the worker's fetches. Since
+`updateAuth` does not revoke a cookie, a logout takes one more step (persistence guide, "Sensitive data
+and logout").
 
 With tokens, the fetcher receives them in its `context`, throws `AuthInvalidError` (from
-`@anishbenji/tscache/fetcher`) when the backend refuses one, and every tab hears `authInvalid` with the refused
-context (design (b), architecture §6.2, N33). That holds with a SharedWorker. With dedicated workers each tab has its own worker, and in-process
+`@anishbenji/tscache/fetcher`) when the backend refuses one, and every tab connected to the worker whose fetch was
+refused hears `authInvalid` with the refused context (design (b), architecture §6.2, N33). With a SharedWorker those
+are the tabs that share it, not always every tab of the origin: a deploy's two generations run separate
+SharedWorkers, and so do pages that name the fetcher module by different strings. With dedicated workers each tab has its own worker, and in-process
 (no worker) each client has its own engine, each with its own credential state, so `authInvalid`
 reaches only the tab whose fetch was refused and `updateAuth` restores only that tab's worker, or that
 client's engine. The other tabs hear their own
@@ -152,8 +158,11 @@ const candles = await client.cache({
   the page; tscache never does, since some browsers prompt the user.
 - **Sensitive data.** The records are readable by every script of the origin and outlive the session.
   Keep per-user or sensitive caches in memory; that is why `persist` is per cache.
-- **Logout.** One `client.clearAll()` from a tab of the SharedWorker empties every cache, tries to empty
-  the database, and resolves once that clear has settled. From 0.3.0 it also reaches every
+- **Logout.** A logout replaces the fetcher's context with `updateAuth` first, since a clear keeps the
+  context in place. `updateAuth` reaches only the caller's worker: another worker keeps its context
+  until one of its own tabs replaces it. Then one `client.clearAll()` from a tab of the
+  SharedWorker empties every cache, tries to empty the database, and resolves once that clear has
+  settled. From 0.3.0 it also reaches every
   other SharedWorker of the origin of 0.3.0 or later that takes part in the workers' channel
   (`site/guides/workers.md`, What takes no part), another deploy's included: each clears its memory
   and the disk, and the call does not wait for them (architecture §4.10.7, N135). A worker of 0.1.0 or

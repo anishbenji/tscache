@@ -3,7 +3,8 @@
 ## Cookies need nothing
 
 Cookie-based authentication needs no tscache code: cookies go with the worker's fetches, as with any
-same-origin request.
+same-origin request. Since `updateAuth` does not revoke a cookie, a logout takes one more step
+([Sensitive data and logout](/guides/persistence#sensitive-data-and-logout)).
 
 ## Tokens
 
@@ -13,11 +14,30 @@ With tokens, the flow is:
 2. The fetcher sends it, and **throws `AuthInvalidError`** when the backend refuses it.
 3. The worker marks credentials invalid and **broadcasts `authInvalid` to every tab connected to it**,
    once each time credentials become invalid, with the `context` the refused fetch carried. With a
-   SharedWorker that is every tab of the origin; in a fallback it is one tab (see below).
+   SharedWorker those are the tabs that share that worker, not always every tab of the origin: a
+   deploy's two generations run separate SharedWorkers, and so do pages that name the fetcher module by
+   different strings ([One SharedWorker per generation](/guides/workers#one-sharedworker-per-generation));
+   in a fallback it is one tab (see below).
 4. While credentials are invalid, no fetch runs: `get` does not wait, and the affected ranges come back
-   at once as misses with reason `'auth-pending'`. A tab opened while credentials are invalid gets
-   `'auth-pending'` too, without an `authInvalid`: the event was broadcast before it connected. Whether
-   such a tab should be told is an open design decision.
+   at once as misses with reason `'auth-pending'`. A tab that connects to that worker while credentials
+   are still invalid gets `'auth-pending'` too, and hears the same `authInvalid` once, right after it connects (a
+   listener attached right after `await createClient(...)` receives it), so its own handler refreshes
+   or adopts the current tokens. A tab waits for the auth updates already queued when it connects, and
+   hears nothing if they restore the credentials. Opening a tab never makes credentials valid again,
+   whatever context it brings: only `updateAuth` does, or a `clearAll`. A `clearAll` while credentials
+   are invalid makes them valid again and forgets the current refusal, so a tab opened after the clear
+   has run in its worker is not sent that refusal. It keeps
+   the context in place, and the next fetch carries it: a later refusal of that context, by the next
+   fetch or by one in flight at the clear, starts a new episode whose `authInvalid` names it again, to
+   the tabs connected then and to a tab that connects while that episode is still open. A
+   logout therefore replaces the context with `updateAuth` before it clears with `clearAll`, since the
+   context in place is what the next fetch sends: no fetch issued after the switch carries the earlier
+   session's context, and a refusal that arrives after it, of a fetch issued before it, is ignored, as
+   below. A logout acts on one worker: another worker keeps its context until one of its own tabs
+   replaces it, and a tab that read the stored token before the logout, or a refresh that finishes
+   after it, brings the earlier context back. The lock a logout takes, its failures, the second clear a
+   session cookie needs, and cache IDs scoped by user for an application that switches accounts in one
+   browser profile are in [Sensitive data and logout](/guides/persistence#sensitive-data-and-logout).
 5. Any tab refreshes and calls `client.updateAuth(newContext)`. The fetcher's optional `updateAuth` hook
    runs, the new context takes effect, and fetching resumes.
 6. Tabs read again; the ranges that were `'auth-pending'` are fetched.
@@ -43,11 +63,18 @@ hosting a tab has.
 
 ## Refreshing once across tabs
 
-With a SharedWorker, every tab hears `authInvalid`. With a rotating refresh token, each refresh token works once, and many
+With a SharedWorker, every tab connected to it hears `authInvalid`. With a rotating refresh token, each refresh token works once, and many
 servers revoke the whole session when a spent one comes back; if every tab refreshed, all but the first
 would present a spent token. The examples' snippet refreshes under a Web Lock, one tab at a time: a tab
 that gets the lock after another's refresh compares the stored access token with the refused one (the
-event's `context`) and adopts the new tokens instead of refreshing again.
+event's `context`) and adopts the new tokens instead of refreshing again. It calls `updateAuth` before
+it releases the lock, so a logout under the same lock, in a tab of the same worker, overwrites what it
+installed. Web Locks exist only
+in secure contexts (HTTPS, and `localhost`): without them the snippet refreshes nothing and ends the
+session through `onSessionLost`, since tabs refreshing unlocked would present one refresh token twice.
+It does the same when the browser refuses the lock request before the refresh begins (an opaque
+origin, or a document no longer fully active); a rejected `updateAuth` after the refresh is reported
+instead.
 
 <<< ../../examples/react-lwcharts/src/auth-refresh.ts{ts}
 
@@ -64,8 +91,17 @@ per extra tab.
   <figcaption id="demo-refresh">Two tabs of one origin share one access token. The backend expires it; tab 1 scrolls back, and the backend refuses its fetches. One tab refreshes the token under the lock and the other adopts it: the backend counts one refresh, both tabs stay signed in, and tab 1 receives the history it asked for. Recorded headless with Playwright from the demo hub's vanilla reference client; the counters above the page are its mock backend's. The two tabs are two frames of one page, which share the SharedWorker, the Web Lock and localStorage as two tabs do.</figcaption>
 </figure>
 
-The reference clients use the same scheme with a sign-in flow around it
-([`reference/shared/src/auth.ts`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/auth.ts)).
+The reference clients use the same scheme, `updateAuth` inside the lock included, with a sign-in flow
+around it
+([`reference/shared/src/auth.ts`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/auth.ts)),
+under a lock name of their own, `tscache-reference:auth-refresh`, which a logout there must pass as
+`lockName`. Their refresh request is bounded with `AbortSignal.timeout`, as the React example's is.
+They assume Web Locks, since they run on `localhost` or HTTPS, so they leave out the snippet's
+`"locks" in navigator` fallback. Their storage-event adoption (`onTokensStored`, which lets a signed-out tab recover when
+another tab stores tokens) calls `updateAuth` outside that lock with the tokens the event carried, so
+an app that adds a logout to them must make that adoption re-read the stored tokens under the same
+lock and call `updateAuth` inside it, or an event queued before the logout can install its tokens
+after it.
 
 ## Why broadcast
 

@@ -3,7 +3,6 @@ import {
   connect,
   drainEvents,
   expect,
-  heard,
   installRefresh,
   lockQueue,
   open,
@@ -112,7 +111,7 @@ test("any tab's updateAuth recovers every tab", async ({
 // Loading): through the real SharedWorker its context arrives as a clone in
 // the worker's realm, the same material as the refused one, so it changes
 // nothing; auth stays invalid until an updateAuth.
-test("a tab that joins after a refusal with the refused context changes nothing", async ({
+test("a tab that joins after a refusal with the refused context changes nothing and is told once", async ({
   context,
   backend,
 }) => {
@@ -135,8 +134,16 @@ test("a tab that joins after a refusal with the refused context changes nothing"
     { range: { start: 83, end: 103 }, reason: "auth-pending" },
   ]);
   expect((await backend.state()).requests).toEqual({ "3-33": 1 });
-  // A refusal would reach B's port before the answer to its read.
-  expect(await heard(b, "authInvalid")).toEqual([]);
+  // #106 C, step 142: B hears the current refusal once at startup.
+  expect(await drainEvents(b, config, "authInvalid")).toEqual([
+    {
+      error: {
+        name: "AuthInvalidError",
+        message: "candles refused the access token",
+      },
+      context: { ns: backend.ns, token: "at-0" },
+    },
+  ]);
   expect(await drainEvents(a, config, "authInvalid")).toHaveLength(1);
   // An explicit updateAuth with a fresh token recovers both tabs.
   const { access } = await backend.refresh("rt-0");
@@ -149,6 +156,76 @@ test("a tab that joins after a refusal with the refused context changes nothing"
     expect(got.coverage).toEqual([range]);
     expect(got.misses).toEqual([]);
   }
+});
+
+test("a joining tab recovers through its own startup auth handler", async ({
+  context,
+  backend,
+}) => {
+  const config = cacheConfig();
+  const range = { start: 3, end: 33 };
+  const a = await open(context);
+  await connect(a, backend.clientOptions());
+  await backend.control({ expire: true });
+  expect((await read(a, config, range)).misses).toEqual([
+    { range, reason: "auth-pending" },
+  ]);
+  expect((await backend.state()).requests).toEqual({ "3-33": 1 });
+
+  const b = await open(context);
+  await connect(b, backend.clientOptions(), backend.ns);
+  await expect.poll(() => updateCount(b)).toBe(1);
+  expect(await drainEvents(b, config, "authInvalid")).toEqual([
+    {
+      error: {
+        name: "AuthInvalidError",
+        message: "candles refused the access token",
+      },
+      context: { ns: backend.ns, token: "at-0" },
+    },
+  ]);
+  expect(await backend.state()).toMatchObject({ refreshes: 1, reused: 0 });
+  expect(await sessionLost(b)).toEqual([]);
+  const got = await read(a, config, range);
+  expect(got.coverage).toEqual([range]);
+  expect(got.misses).toEqual([]);
+});
+
+test("opening a tab with fresh credentials does not resume fetching", async ({
+  context,
+  backend,
+}) => {
+  const config = cacheConfig();
+  const aRange = { start: 3, end: 33 };
+  const bRange = { start: 43, end: 63 };
+  const a = await open(context);
+  await connect(a, backend.clientOptions());
+  await backend.control({ expire: true });
+  expect((await read(a, config, aRange)).misses).toEqual([
+    { range: aRange, reason: "auth-pending" },
+  ]);
+  expect(await drainEvents(a, config, "authInvalid")).toHaveLength(1);
+  const { access } = await backend.refresh("rt-0");
+
+  const b = await open(context);
+  await connect(b, backend.clientOptions(access));
+  expect((await read(b, config, bRange)).misses).toEqual([
+    { range: bRange, reason: "auth-pending" },
+  ]);
+  expect((await backend.state()).requests).toEqual({ "3-33": 1 });
+  expect(await drainEvents(b, config, "authInvalid")).toEqual([
+    {
+      error: {
+        name: "AuthInvalidError",
+        message: "candles refused the access token",
+      },
+      context: { ns: backend.ns, token: "at-0" },
+    },
+  ]);
+
+  await updateAuth(b, { ns: backend.ns, token: access });
+  expect((await read(a, config, aRange)).misses).toEqual([]);
+  expect((await read(b, config, bRange)).misses).toEqual([]);
 });
 
 // The snippet on its own, with stand-in clients (pages/refresh-harness.js):
@@ -218,6 +295,18 @@ test("a failed save ends the session instead of reusing the token", async ({
   });
 });
 
+test("without Web Locks the session is lost and nothing refreshes", async ({
+  context,
+}) => {
+  const page = await open(context);
+  expect(await refreshScenario(page, "withoutWebLocks")).toEqual({
+    refreshed: [],
+    updates: [],
+    lost: ["a"],
+    stored: { access: "at-0", refresh: "rt-0" },
+  });
+});
+
 test("without storage the refresh token is never spent", async ({
   context,
 }) => {
@@ -227,5 +316,31 @@ test("without storage the refresh token is never spent", async ({
     updates: [],
     lost: ["a"],
     stored: { access: "at-0", refresh: "rt-0" },
+  });
+});
+
+test("a refused lock request ends the session and refreshes nothing", async ({
+  context,
+}) => {
+  const page = await open(context);
+  expect(await refreshScenario(page, "lockRefused")).toEqual({
+    refreshed: [],
+    updates: [],
+    lost: ["a"],
+    stored: { access: "at-0", refresh: "rt-0" },
+    reported: [],
+  });
+});
+
+test("a rejected updateAuth is reported and keeps the session", async ({
+  context,
+}) => {
+  const page = await open(context);
+  expect(await refreshScenario(page, "updateRejected")).toEqual({
+    refreshed: ["rt-0"],
+    updates: ["a:at-x1"],
+    lost: [],
+    stored: { access: "at-x1", refresh: "rt-x1" },
+    reported: ["update refused"],
   });
 });

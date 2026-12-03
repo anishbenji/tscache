@@ -66,7 +66,8 @@ async function fetchPage(request: FetchRequest, start: number): Promise<Page> {
       headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
     },
   );
-  // The one error the worker treats specially: every tab hears authInvalid.
+  // The one error the worker treats specially: every tab connected to the
+  // worker hears authInvalid.
   if (response.status === 401) throw new AuthInvalidError("token refused");
   // Anything else thrown makes the range 'fetch-failed' for this get.
   if (!response.ok) throw new Error(`backend answered ${response.status}`);

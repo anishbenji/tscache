@@ -9,7 +9,7 @@ import { refreshOnAuthInvalid } from "/auth-refresh.js";
 // clock-ok: a turn of the event loop, not a wait for time.
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function harness({ tokens, failSave = () => false }) {
+function harness({ tokens, failSave = () => false, failUpdate = false }) {
   const lockName = `refresh-harness-${crypto.randomUUID()}`;
   const store = { tokens };
   const log = { refreshed: [], updates: [], lost: [] };
@@ -24,6 +24,7 @@ function harness({ tokens, failSave = () => false }) {
       },
       updateAuth: (context) => {
         log.updates.push(`${name}:${context.token}`);
+        if (failUpdate) return Promise.reject(new Error("update refused"));
         return new Promise((resolve) => answers.push(resolve));
       },
     };
@@ -69,6 +70,21 @@ function harness({ tokens, failSave = () => false }) {
   }
 
   return { store, log, tab, drain, until };
+}
+
+// Records the errors the snippet passes to reportError (an error event on
+// the window) until the returned function is called.
+function captureReported() {
+  const reported = [];
+  const onError = (event) => {
+    reported.push(event.error?.message);
+    event.preventDefault();
+  };
+  addEventListener("error", onError);
+  return () => {
+    removeEventListener("error", onError);
+    return reported;
+  };
 }
 
 export const scenarios = {
@@ -151,6 +167,24 @@ export const scenarios = {
     return { ...h.log, stored: h.store.tokens };
   },
 
+  // Without Web Locks (an insecure context) nothing is refreshed, since tabs
+  // refreshing unlocked would present one refresh token twice: the session
+  // is reported lost instead.
+  async withoutWebLocks() {
+    const h = harness({ tokens: { access: "at-0", refresh: "rt-0" } });
+    const emit = h.tab("a");
+    const locks = Object.getOwnPropertyDescriptor(Navigator.prototype, "locks");
+    Reflect.deleteProperty(Navigator.prototype, "locks");
+    try {
+      if ("locks" in navigator)
+        throw new Error("navigator.locks is still there");
+      emit("at-0");
+    } finally {
+      Object.defineProperty(Navigator.prototype, "locks", locks);
+    }
+    return { ...h.log, stored: h.store.tokens };
+  },
+
   // Nothing can be stored at all: the refresh token is never spent.
   async storageUnavailable() {
     const h = harness({
@@ -161,5 +195,43 @@ export const scenarios = {
     emit("at-0");
     await h.drain();
     return { ...h.log, stored: h.store.tokens };
+  },
+
+  // The browser refuses the lock request before its callback starts (an
+  // opaque origin, or a document no longer fully active): nothing is
+  // refreshed, and the session is reported lost rather than left pending.
+  async lockRefused() {
+    const h = harness({ tokens: { access: "at-0", refresh: "rt-0" } });
+    const emit = h.tab("a");
+    const stop = captureReported();
+    const locks = navigator.locks;
+    locks.request = () =>
+      Promise.reject(new DOMException("lock refused", "SecurityError"));
+    try {
+      emit("at-0");
+    } finally {
+      Reflect.deleteProperty(locks, "request");
+    }
+    if (locks.request !== LockManager.prototype.request) {
+      throw new Error("navigator.locks.request is still replaced");
+    }
+    await tick();
+    await h.drain();
+    return { ...h.log, stored: h.store.tokens, reported: stop() };
+  },
+
+  // The refresh ran under the lock and its updateAuth rejects: the error is
+  // reported, and the session, whose new tokens are stored, is not lost.
+  async updateRejected() {
+    const h = harness({
+      tokens: { access: "at-0", refresh: "rt-0" },
+      failUpdate: true,
+    });
+    const emit = h.tab("a");
+    const stop = captureReported();
+    emit("at-0");
+    await h.drain();
+    await tick();
+    return { ...h.log, stored: h.store.tokens, reported: stop() };
   },
 };

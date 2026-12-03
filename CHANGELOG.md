@@ -147,9 +147,14 @@ may break the API, a patch release never does.
   [Sensitive data and logout](https://anishbenji.github.io/tscache/guides/persistence#sensitive-data-and-logout).
 - A tab that opens while the shared credentials are refused, carrying the
   same refused credentials, no longer marks them valid again: reads keep
-  returning `auth-pending` for what is not cached until `updateAuth`, or a
-  tab that opens with other credentials, supplies new ones, and the
-  application reads those ranges again.
+  returning `auth-pending` for what is not cached until `updateAuth`
+  supplies new ones and the application reads those ranges again.
+- A tab that connects to a SharedWorker while credentials are already invalid
+  now receives `authInvalid` on connect instead of staying silently
+  `auth-pending`, and opening a new tab no longer resumes fetching without
+  `updateAuth`. `clearAll()` ends the invalid-credentials state in the worker
+  it clears, so a tab that connects to that worker after a logout does not hear
+  the previous session's refusal.
 - `encodeSnapshot` and `decodeSnapshot` throw `TscacheError` on a big-endian
   host, where they used to produce snapshots that decode to wrong numbers.
 - In the framework integrations, a server snapshot that fails to apply no
