@@ -41,10 +41,11 @@ export interface PersisterOptions {
 
 type StopEvent = ClientEvents["persistStopped"];
 /**
- * A stop's cleanup: true runs it now when a store is open, "deferred" at the
- * first later removal (a stop that ended the load, user decision 113 A),
- * false never. Unless false, a stop of a cache holding a removal not yet
- * durable queues the cleanup at once (user decision 131 A).
+ * A stop's cleanup: true runs it now when a store is open, and otherwise at
+ * the first later removal (user decision 157 B); "deferred" at the first
+ * later removal (a stop that ended the load, user decision 113 A); false
+ * never. Unless false, a stop of a cache holding a removal not yet durable
+ * queues the cleanup at once (user decision 131 A).
  */
 type Cleanup = boolean | "deferred";
 type Reason = StopEvent["reason"];
@@ -100,8 +101,9 @@ interface Tracked {
   /** Stopped: whether the cleanup after the stop has settled, or there is none. */
   cleaned: boolean;
   /**
-   * Stopped: the stop ended the load, so its cleanup waits for the first
-   * later removal, which clears this (user decision 113 A). Never set for a
+   * Stopped: the stop ended the load (user decision 113 A) or found no
+   * store open (user decision 157 B), so its cleanup waits for the first
+   * later removal, which clears this. Never set for a
    * cache that held a removal not yet durable at the stop (user decision
    * 131 A), unless a clearAll was pending then: the clear settles that
    * removal (round 5, R5-1).
@@ -220,6 +222,12 @@ export class Persister {
   #heldUpTo = new Map<Tracked, number>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #timerAt = Infinity;
+  /**
+   * Deletions owed when the store's opening under way resolves (user
+   * decision 164 A): the caches whose cleanup reached its deadline during
+   * it, and undefined for a clearAll job that did.
+   */
+  #owed: (Tracked | undefined)[] = [];
   /** close() callers waiting for the writer to drain. */
   readonly #drainWaiters: (() => void)[] = [];
   #closing: Promise<void> | undefined;
@@ -432,11 +440,11 @@ export class Persister {
    * This worker is superseded (N129, §4.10.6): a newer generation's worker
    * owns the stored records now. Every tracked cache stops with
    * 'superseded' and without a cleanup, every persisted cache opened later
-   * stops the same way and reads nothing, no data write and no cleanup
-   * starts for any cache again, and each later per-cache removal is flushed
-   * as a strict deletion of its pages (step 150). The engine is not
-   * touched. `clearAll` still empties the disk, and a clear pending now
-   * runs to its end. Idempotent.
+   * stops the same way and reads nothing, no data write, no cleanup and no
+   * cleanup's deletion at a late opening starts for any cache again, and
+   * each later per-cache removal is flushed as a strict deletion of its
+   * pages (step 150). The engine is not touched. `clearAll` still empties
+   * the disk, and a clear pending now runs to its end. Idempotent.
    */
   supersede(): void {
     if (this.#closed || this.#superseded) return;
@@ -889,12 +897,48 @@ export class Persister {
       );
       if (store !== undefined) {
         if (this.#closed) store.close();
-        else this.#store = store;
+        else {
+          this.#store = store;
+          // Before its awaiters continue: the owed deletions are the first
+          // transactions on the store, ahead of a pending clear's (D7-A).
+          this.#late(store);
+        }
       }
       return store;
     } finally {
       this.#opening = undefined;
+      this.#owed = [];
     }
+  }
+
+  /**
+   * The deletions owed at this opening (user decision 164 A); failures
+   * ignored. A failed clear's one `store.clearAll()` covers every cleanup
+   * owed, also after `supersede()`, unless a pending clear runs in its place.
+   */
+  #late(store: PersistStore): void {
+    const owed = this.#owed;
+    if (owed.includes(undefined)) {
+      if (this.#barrier === undefined) {
+        void new Promise((run) => run(store.clearAll())).catch(() => undefined);
+      }
+    } else if (!this.#superseded) {
+      for (const cache of owed) void this.#delete(store, cache as Tracked);
+    }
+  }
+
+  /** A stopped cache's cleanup write; its failure is ignored (§4.10.1). */
+  #delete(store: PersistStore, cache: Tracked): Promise<unknown> {
+    return new Promise((run) =>
+      run(
+        store.write(cache.id, {
+          deletePages: [{ ...EVERY_PAGE }],
+          putPages: [],
+          putCache: null,
+          strict: true,
+        }),
+      ),
+    ).catch(() => undefined);
   }
 
   #openFailed(error: Failure | undefined): void {
@@ -912,8 +956,9 @@ export class Persister {
    * Stops a cache's persistence for good (N59): its dirty state and jobs go,
    * `onStopped` is called once, and, when a store is open and `cleanup` is
    * true, one cleanup job deletes its records. "deferred" (a stop that
-   * ended the load) queues that job at the first later removal instead,
-   * opening the store if need be (user decision 113 A); false has none.
+   * ended the load), and true with no store open, queue that job at the
+   * first later removal instead, opening the store if need be (user
+   * decisions 113 A and 157 B); false has none.
    * A cache holding a removal not yet durable has its cleanup queued at the
    * stop, store open or not, unless `cleanup` is false or a clearAll is
    * pending (user decision 131 A).
@@ -944,7 +989,7 @@ export class Persister {
     if ((cleanup === true && this.#store !== undefined) || pending) {
       this.#queueCleanup(cache);
     } else {
-      cache.deferred = cleanup === "deferred";
+      cache.deferred = cleanup !== false;
       // During a clearAll the clear is this cache's deletion: a removal it
       // recorded before the stop settles with the job, as one after it does
       // (§4.10.6 (l), Success; round 5, R5-1).
@@ -989,7 +1034,9 @@ export class Persister {
    * and the transaction may still commit: the persister only stops waiting
    * for it. That costs coverage, the overlap of two writers §4.10.7
    * accepts. The `durable` waiters of both are released, as a settled
-   * cleanup releases them.
+   * cleanup releases them. A cleanup that expired before the call while the
+   * store's opening was under way runs no deletion at that opening either
+   * (`#late`).
    */
   #dropCleanups(): void {
     const current = this.#current;
@@ -1285,6 +1332,11 @@ export class Persister {
   #expire(job: Job): void {
     this.#unqueue(job);
     if (this.#current === job) this.#current = undefined;
+    // A deletion that never reached the store runs when it opens (164 A);
+    // an opening already over owes nothing (`#opening`, not `#store`).
+    if (job.kind !== "flush" && this.#opening !== undefined) {
+      this.#owed.push(job.cache);
+    }
     const reason = job.error === undefined ? "unavailable" : "error";
     const cache = job.cache;
     if (cache === undefined) {
@@ -1490,20 +1542,13 @@ export class Persister {
   async #attemptCleanup(job: Job, cache: Tracked): Promise<void> {
     // A deferred cleanup, or one queued at the stop for a removal not yet
     // durable, may find no store open: it opens one that exists (user
-    // decisions 113 A and 131 A). A failed opening fails the cleanup.
+    // decisions 113 A and 131 A). A failed opening fails the cleanup; one
+    // that resolves after the deadline still deletes (`#late`, user
+    // decision 164 A).
     const store =
       this.#store ?? (await this.#storeFor(true).catch(() => undefined));
     if (store !== undefined && this.#current === job) {
-      try {
-        await store.write(cache.id, {
-          deletePages: [{ ...EVERY_PAGE }],
-          putPages: [],
-          putCache: null,
-          strict: true,
-        });
-      } catch {
-        // Its failure is ignored: records can remain (§4.10.1).
-      }
+      await this.#delete(store, cache);
     }
     if (this.#current !== job) return;
     this.#cleaned(cache);
