@@ -914,12 +914,15 @@ export class Persister {
   /**
    * The deletions owed at this opening (user decision 164 A); failures
    * ignored. A failed clear's one `store.clearAll()` covers every cleanup
-   * owed, also after `supersede()`, unless a pending clear runs in its place.
+   * owed, also after `supersede()`, unless a later clear is the writer's
+   * running or next job and runs in its place; one behind another job
+   * could stall with it (round 1, R1-DC1).
    */
   #late(store: PersistStore): void {
     const owed = this.#owed;
     if (owed.includes(undefined)) {
-      if (this.#barrier === undefined) {
+      const next = this.#current ?? this.#next(this.#now());
+      if (!next || next !== this.#barrier) {
         void new Promise((run) => run(store.clearAll())).catch(() => undefined);
       }
     } else if (!this.#superseded) {

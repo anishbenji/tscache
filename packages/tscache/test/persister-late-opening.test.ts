@@ -246,6 +246,22 @@ describe("deletions at a late store opening (user decision 164 A)", () => {
     expect(h.store.records("persist")).toEqual(empty);
   });
 
+  it("a later clearAll queued behind a deletion at the opening does not take the failed clear's place", async () => {
+    const { h, opening } = await expiredClear();
+    // After supersede() a removal is a deletion of its pages, which waits on
+    // the opening as the writer's current job; the later clear queues behind.
+    h.persister.supersede();
+    h.engine.put("persist", batch([0]));
+    invalidate(h);
+    await tick();
+    tracked(clearAll(h));
+    h.store.gate("write");
+    opening.resolve(h.store);
+    await tick(5000);
+    expect(h.store.log.map(({ kind }) => kind)).toContain("clearAll");
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
   it("a late clear's rejection is ignored unread", async () => {
     const { h, opening } = await expiredClear();
     const name = vi.fn(() => "UnknownError");
