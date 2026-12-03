@@ -17,6 +17,14 @@ does.
   the cache now queues a cleanup deletion (or leaves it to an active
   `clearAll()`) and waits for it to settle or reach its deadline before
   resolving, instead of resolving immediately with old records still on disk.
+- When IndexedDB finishes opening only after a deletion's deadline, the deletion
+  now still runs: a removal's cleanup, and the clear of a `clearAll()` that gave
+  up waiting for the database, delete the stored records as soon as the database
+  opens, instead of leaving them for the next session to load. A cache removal
+  made after a cache stopped persisting because a write timed out while the
+  database was opening now waits for one deletion of the cache's records, as it
+  already did after a load that timed out, instead of answering at once with the
+  records left on disk.
 - **Fetcher identity by imported URL.** Where `import.meta.resolve` is
   available, a relative `fetcher.module` is now compared by the URL the worker
   actually imports, so workers whose tabs name the same fetcher module with
