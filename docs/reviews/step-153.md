@@ -459,3 +459,41 @@ After all restores: `bunx vitest run test/persister- test/persist-`, 27 files, 5
 ### Round 2 docs
 
 `docs/architecture.md` (§4.10.6 Stopping, `clearAll` Failure, property (n); §4.10.9); `docs/INDEX.md`: `docs/architecture.md` 430.2 → 432.9 KB (`wc -c`; most of the growth is the §4.10.9 table's re-padded first column). The N59 amendment, the release note and `CHANGELOG.md` do not state the pending-clear exception and are unchanged. `bun run docs:check` passed.
+
+## Security run 3
+
+Opus security run 3 (`153-sec-3`) raised one P1, S3.1, a race left by R2-1's deadline check; the director took its option (b).
+
+| #    | Sev | Finding                                                                                                                                                                                                                                                                                                                                                                                                                | Decision | Resolution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S3.1 | P1  | `#late` defers the owed late clear to a queued later `clearAll` still inside its deadline at the resolution. If the event loop stalls so that the opening resolves at `deadline - 0.5 ms` and the writer's timer runs its step at `deadline + 1 ms`, `#sweep` expires the later clear with `#opening` already `undefined`, so nothing is owed any more and no `store.clearAll()` is ever sent: the logout records stay | accepted | `#late` records the job it defers to in `#lateClear` (the running job included, which costs nothing and covers its expiry before it calls the store too). `#attemptClear` clears it just before its own `store.clearAll()`, so a clear that then fails, retries or expires issues no second one (L9, PR-3). `#expire` issues the late clear when the expiring job is still `#lateClear`; `#late` and `#expire` share `#clearLate`. Fail-first test "a later clearAll still inside its deadline at the opening but expired before it starts clears in the failed one's place" (run before the fix, on `58131332`'s code: failed with `expected [] to deeply equal [ 'clearAll' ]`). Pin "a later clearAll that took the failed clear's place and expires in its own clear issues no second clear". Commit `777272b5`; spec `37941ee5`; budget `36847ca5` |
+
+**The test.** `expiredClear()`, then a later `clearAll()` (queued: it only arms the writer's timer). `performance.now` reads 4,999.5 ms on while the opening resolves and its microtasks drain (ten `await Promise.resolve()`; no fake timer runs while they do), so `#late` defers to the later clear; then 5,001 ms on for `tick()`, whose step expires that clear before it starts. Asserted: the later call answered, the store log `["clearAll"]`, `persist`'s records empty. A single `await Promise.resolve()`, as in R2-1's test, was not enough: the opener's thenable needs a few microtasks to reach `#late`, so the first version passed before the fix and was corrected. The pin gates the later clear's own `store.clearAll()` at the opening and lets its deadline pass: one `clearAll` in the log, and the later call answered.
+
+**Deviations from the brief.** The brief set `#lateClear` only for a queued job and guarded `#expire`'s clear with `this.#store !== undefined && !this.#closed`. Setting it for the running job too is shorter and also covers that job expiring before it reaches the store. Both guards are always true when `#lateClear` matches: `#late` sets it only after keeping the store, which is never dropped, and `close()` settles only once `#queue`, `#current` and `#barrier` are empty (`#checkDrained`), so the job has ended first; a comment at the site says so. Dropping them kept `index:lazy:nested` inside its budget (sizes below).
+
+### Security run 3 one-mutant checks
+
+Each in `packages/tscache`, undone with the editor; `bunx vitest run test/persister- test/persist-`.
+
+- S3.1, mutant A: `#expire`'s `this.#clearLate(this.#store as PersistStore)` replaced by `void 0` -> the new test failed alone (1 of 522; `expected [] to deeply equal [ 'clearAll' ]`); restored & green. Run on the brief's guarded form first, then again on the final form, with the same result.
+- S3.1, mutant B: `#attemptClear`'s `if (this.#lateClear === job) this.#lateClear = undefined` replaced by `void 0` -> all 521 tests then present passed, so nothing pinned it; the pin above was added, and with the mutant it failed alone (1 of 26 in `persister-late-opening.test.ts`; `expected [ 'clearAll', 'clearAll' ] to deeply equal [ 'clearAll' ]`); restored & green.
+
+After all restores: 27 files, 522 tests passed.
+
+### Security run 3 sizes
+
+`bun run build`, then `measureEntry` (`scripts/size-measure.ts`, `browser`), brotli bytes:
+
+| Code                                                         | `worker:lazy` (budget 7,040) | `index:lazy:nested` (budget 7,152) |
+| ------------------------------------------------------------ | ---------------------------- | ---------------------------------- |
+| Round 2 final (above)                                        | 7,035                        | 7,112                              |
+| S3.1 as briefed (`#store` and `#closed` guards in `#expire`) | 7,073                        | 7,155                              |
+| S3.1 without the guards (final)                              | 7,065                        | 7,142 (10 B left)                  |
+| Final, with an unconditional reset in `#attemptClear`        | 7,064                        | 7,143                              |
+
+The unconditional reset saved 1 B on one entry and was not kept. `worker:lazy` is over at 7,065, so its budget is `budgetFor(7065)` = 7,584 (`docs/benchmarking.md`), in its own commit `36847ca5`. `bun run size`: every entry `ok`.
+
+### Security run 3 docs
+
+`docs/architecture.md` (§4.10.6 `clearAll` Failure: the later clear, should it reach its deadline before calling `store.clearAll()`, issues the owed clear then; property (n), the same in one clause); `docs/INDEX.md`: `docs/architecture.md` 432.9 → 433.0 KB (`wc -c`). §4.10.6 Stopping already says the cleanup's write is not issued when "a later `clearAll` job then clears in its place", which still holds. `bun run docs:check` passed.
