@@ -904,6 +904,11 @@ export class Persister {
       if (store !== undefined) {
         if (this.#closed) store.close();
         else {
+          // The writer's timer may not have run for a deadline already past:
+          // expire those jobs first, while the opening is under way and owes
+          // their deletions, as when the timer runs first (round 3, R3-1).
+          // `#closed` is set only after close() awaits, so it holds here.
+          this.#atomically(() => this.#expireDue(this.#now()));
           this.#store = store;
           // Before its awaiters continue: the owed deletions are the first
           // transactions on the store, ahead of a pending clear's (D7-A).
@@ -1275,15 +1280,20 @@ export class Persister {
    */
   #step(): void {
     const now = this.#now();
-    const current = this.#current;
-    if (current !== undefined && current.deadline <= now) this.#expire(current);
-    this.#overdue(now);
-    this.#sweep(now);
+    this.#expireDue(now);
     while (this.#current === undefined) {
       const next = this.#next(now);
       if (next === undefined) break;
       this.#start(next);
     }
+  }
+
+  /** Fails the running job, the absorbed removals and the queued jobs past their deadline. */
+  #expireDue(now: number): void {
+    const current = this.#current;
+    if (current !== undefined && current.deadline <= now) this.#expire(current);
+    this.#overdue(now);
+    this.#sweep(now);
   }
 
   /**

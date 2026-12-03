@@ -281,6 +281,56 @@ describe("deletions at a late store opening (user decision 164 A)", () => {
     expect(h.store.records("persist")).toEqual(empty);
   });
 
+  // Round 3, R3-1 and its queued-cleanup sibling: the opening's continuation
+  // runs while the writer's timer for a passed deadline is still pending.
+  // The deletions it expires then are owed, as when the timer runs first.
+  async function resolveOverdue(
+    h: ReturnType<typeof harness>,
+    opening: ReturnType<typeof deferred<MemoryStore | undefined>>,
+  ) {
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => now() + 5001);
+    opening.resolve(h.store);
+    // The opener's thenable takes a few microtasks to settle; no timer runs
+    // while they drain.
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    await tick();
+  }
+
+  it("a clearAll past its deadline when the opening resolves clears then", async () => {
+    const { h, opening } = await hung();
+    const clearing = tracked(clearAll(h));
+    await resolveOverdue(h, opening);
+    expect(clearing.done).toBe(true);
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
+  it("a clearAll past its deadline behind an expired cleanup clears alone when the opening resolves", async () => {
+    const { h, opening } = await hung();
+    invalidate(h);
+    await tick(6000);
+    const clearing = tracked(clearAll(h));
+    await resolveOverdue(h, opening);
+    expect(clearing.done).toBe(true);
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
+  it("a queued cleanup past its deadline when the opening resolves deletes then", async () => {
+    const { h, opening } = await hung(["persist", "B"]);
+    invalidate(h);
+    invalidate(h, "B");
+    await tick(5000);
+    await resolveOverdue(h, opening);
+    expect(writes(h.store).map(({ cacheId }) => cacheId)).toEqual([
+      "persist",
+      "B",
+    ]);
+    expect(h.store.records("persist")).toEqual(empty);
+    expect(h.store.records("B")).toEqual(empty);
+  });
+
   it("a failed clear still clears at the late opening after supersede()", async () => {
     const { h, opening } = await expiredClear();
     h.persister.supersede();
