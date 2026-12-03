@@ -1,10 +1,10 @@
 # Step 170 — checklist §12 after step 153 (user decisions 157 B and 164 A)
 
-Branch: `chore/170-checklist-step-153` · Reviewer: pending · Rounds: 0 · Status: open · Merge: by the user only (protected path)
+Branch: `chore/170-checklist-step-153` · Reviewer: Codex · Rounds: 1 · Status: settled [p2-settled] · Verdict after triage: merge · Merge: by the user only (protected path)
 
 ## Scope
 
-Step 153 (#205) merged user decisions 157 B and 164 A into A§4.10.6 (The writer; Stopping; Superseding; `clearAll`, Failure), properties (d), (n), (o) and (p), and the N59 amendment of 2026-11-26. `docs/review-checklist.md` §12 still described the behaviour before step 153: line 110 said a stop with no store open, no removal pending and nothing deferred has no cleanup, with a note that step 153 would update that sentence, and line 108 did not say that a failed clear still empties the store at a late opening. The checklist is a protected path, so step 153 proposed the wording (`docs/reviews/step-153.md`, Review checklist) and left the edit to this `chore/` step. The text here extends that initial proposal (`docs/reviews/step-153.md:228-230`) to cover step 153's later review rounds (R1-DC1, R2-1 and S3.1), which qualified the late clear's stand-in by a later `clearAll` job.
+Step 153 (#205) merged user decisions 157 B and 164 A into A§4.10.6 (The writer; Stopping; Superseding; `clearAll`, Failure), properties (d), (n), (o) and (p), and the N59 amendment of 2026-11-26. `docs/review-checklist.md` §12 still described the behaviour before step 153: line 110 said a stop with no store open, no removal pending and nothing deferred has no cleanup, with a note that step 153 would update that sentence, and line 108 did not say that a failed clear still has its clear issued at a late opening. The checklist is a protected path, so step 153 proposed the wording (`docs/reviews/step-153.md`, Review checklist) and left the edit to this `chore/` step. The text here extends that initial proposal (`docs/reviews/step-153.md:228-230`) to cover step 153's later review rounds (R1-DC1, R2-1 and S3.1), which qualified the late clear's stand-in by a later `clearAll` job.
 
 This step changes two items of §12 and nothing else in the checklist, re-measures the checklist in `docs/INDEX.md`, and adds this file. No source, test or configuration file changes.
 
@@ -29,7 +29,7 @@ Before:
 
 After:
 
-> A cache stopped by its load (the load's deadline, a rejected read, a store that fails to open, a persistence chunk that fails to import or times out), or a running cache stopped by a store that fails to open (A§4.10.6, Open), with no removal pending keeps its records until its first later removal, which queues that strict cleanup, opening an existing store when none is open; the removal's call, and every removal of the cache until the cleanup settles, waits for it, within one deadline, and a load stop with no later removal deletes nothing (user decisions 95 and 113 A). Any other stop that has a cleanup (not a failed `clearAll`'s, nor that of a cache opened after it, nor a `'superseded'` stop), with no store open and no removal pending, such as an addition flush that reached its deadline while the store's opening hung, defers its cleanup the same way: its first later removal queues that cleanup and waits for it, and with no later removal it deletes nothing (user decision 157 B; A§4.10.6, Stopping; property (p)). A `clearAll` absorbs a deferred cleanup as item 10 above says, and after `supersede()` a later removal is a deletion of its own pages instead (property (o)). A cleanup whose deadline passed while the store's opening was under way, queued or running, has issued no delete, and its call does not wait for one; when that opening resolves with a store, its deletion is issued then, once, before any other call on that store, with no retry and its failure ignored, after its call has answered, unless `supersede()` came before the opening resolved, `close()` had settled, or a failed `clearAll`'s clear owed at that opening stands in for it (item 10 above); an opening that fails or finds no database deletes nothing, and records can remain (user decision 164 A; A§4.10.6, Stopping; property (d)).
+> A cache stopped by its load (the load's deadline, a rejected read, a store that fails to open, a persistence chunk that fails to import or times out), or a running cache stopped by a store that fails to open (A§4.10.6, Open), with no removal pending keeps its records until its first later removal, which queues that strict cleanup, opening an existing store when none is open; the removal's call, and every removal of the cache until the cleanup settles, waits for it, within one deadline, and a load stop with no later removal deletes nothing (user decisions 95 and 113 A). Any other stop that has a cleanup (not a failed `clearAll`'s, nor that of a cache opened after it, nor a `'superseded'` stop), with no store open and no removal pending, such as an addition flush that reached its deadline while the store's opening hung, defers its cleanup the same way: its first later removal queues that cleanup and waits for it, and with no later removal it deletes nothing (user decision 157 B; A§4.10.6, Stopping; property (p)). A `clearAll` absorbs a deferred cleanup as item 10 above says, and after `supersede()` a later removal is a deletion of its own pages instead (property (o)), except in a worker whose persistence chunk failed to load, where a per-cache removal deletes nothing (A§4.10.8; A§4.10.1). A cleanup whose deadline passed while the store's opening was under way, queued or running, has issued no delete, and its call does not wait for one; when that opening resolves with a store, its deletion is issued then, once, before any other call on that store, with no retry and its failure ignored, unless `supersede()` came before the opening resolved, `close()` had settled, or a failed `clearAll`'s clear owed at that opening stands in for it (item 10 above); an opening that fails or finds no database deletes nothing, and records can remain (user decision 164 A; A§4.10.6, Stopping; property (d)).
 
 The item's other sentences (quota rejections, retries, the three writes with their own rules, the stop rule of 131 A and 156 A1 with its `supersede()` exception, the stops that run no cleanup, `navigator.storage.persist()`) are unchanged.
 
@@ -43,7 +43,7 @@ Before:
 
 After:
 
-> A failed clear stops every tracked cache without a cleanup, and the persister persists nothing more: a cache opened later stops at once, reads nothing and has no cleanup (property (n)). A failed clear whose job was still waiting for the store's opening at its deadline still empties the store when that opening resolves with a store: one `store.clearAll()`, with no retry and its failure ignored, after its call has answered, also after `supersede()` but not once `close()` has settled, standing in for the cleanups owed at that opening; a later `clearAll` job that is the writer's running job then, or its next job still inside its deadline, clears in its place, or issues that clear at its own deadline if it has called none (user decision 164 A; A§4.10.6, `clearAll`, Failure). In the dedicated-worker and in-process hostings
+> A failed clear stops every tracked cache without a cleanup, and the persister persists nothing more: a cache opened later stops at once, reads nothing and has no cleanup (property (n)). A failed clear whose job was still waiting for the store's opening at its deadline still has its clear issued when that opening resolves with a store: one `store.clearAll()`, with no retry and its failure ignored (when it fails, records can remain, A§4.10.1), without its call waiting for it, also after `supersede()` but not once `close()` has settled, standing in for the cleanups owed at that opening; a later `clearAll` job that is the writer's running job then, or its next job still inside its deadline, clears in its place, or issues that clear at its own deadline if it has called none (user decision 164 A; A§4.10.6, `clearAll`, Failure). In the dedicated-worker and in-process hostings
 
 The rest of the item is unchanged.
 
@@ -52,13 +52,13 @@ The rest of the item is unchanged.
 The other items of §12 (lines 99-107, 109, 111 and 112) were read against `main` at `d07e9560`; none contradicts step 153:
 
 - Line 107 ("Every removal"): a removal's call answers after the stop and "its cleanup, when one runs, or the clear standing in for it, settled". A cleanup whose deadline passes during a hung opening settles at that deadline, and the late deletion is not waited for (A§4.10.6, Stopping), so the sentence holds.
-- Line 109 ("Load time and deadlines"): "a removal's call waits at most two deadlines" holds, since a late deletion runs after its call has answered and a 157 B deferred cleanup has one deadline of its own.
+- Line 109 ("Load time and deadlines"): "a removal's call waits at most two deadlines" holds, since a late deletion is not waited for by its call and a 157 B deferred cleanup has one deadline of its own.
 - Line 111 (What can outlive a removal): names A§4.10.1 as the one normative statement, which step 153 updated; no restatement in §12 claims more than it.
 - Line 108, SharedWorker after a chunk failure: "(`ifExists`, strict, bounded by the deadline, its failure ignored)" describes the call's wait; A§4.10.8 (`docs/architecture.md:2395`) adds that a store whose opening resolves after the deadline still has the clear run then. That rule predates step 153 (step 132, security lane 3, S3.2) and the item does not deny it, so it is left as is.
 
 ## `docs/INDEX.md`
 
-`wc -c docs/review-checklist.md`: 20,970 bytes on `main`, 22,533 bytes after this step. The row now reads 22.5 KB (was 21.0 KB; 1 KB = 1,000 bytes).
+`wc -c docs/review-checklist.md`: 20,970 bytes on `main`, 22,683 bytes after this step. The row now reads 22.7 KB (was 21.0 KB; 1 KB = 1,000 bytes).
 
 ## Verification
 
@@ -86,3 +86,13 @@ Fable 5.2 pre-review 1 on `3624b155`: no P0, no P1, 1 P2, 3 nits; all four accep
 | PR-2 | nit | The explanation gave `#stop`'s removal condition without `cleanup !== false`                                                 | accepted | Added: a removal not yet durable queues a cleanup only when no `clearAll` is pending and `cleanup` is not `false` (`persister.ts:1011-1014`)                           |
 | PR-3 | nit | Scope did not say that this text extends step 153's initial proposal                                                         | accepted | One sentence added: it extends `docs/reviews/step-153.md:228-230` to cover the later rounds R1-DC1, R2-1 and S3.1                                                      |
 | PR-4 | nit | Three citations were off: `persister.ts:1626-1628`, `persister.ts:918-921`, and Superseding at `docs/architecture.md:2298`   | accepted | Now `:1626-1629` (includes the `store.clearAll()` call), `:919-922` (the `finally` block) and `:2295` (the Superseding heading)                                        |
+
+## Finding check (Fable 5.2), round 1
+
+Codex round 1 on `a17042c2`: 0 P0, 0 P1, 3 P2. Check: 2 valid, 1 partly, 0 invalid, 0 decision.
+
+## Codex round 1
+
+- R1-1 (P2, partly: nit): line 108 said a failed clear "still empties the store" at a late opening, though that `store.clearAll()` can fail. Accepted: it now "has its clear issued", and records can remain when it fails (A§4.10.1); Scope says the same.
+- R1-2 (P2, valid): "after its call has answered" (lines 108 and 110) is not guaranteed, since the opening can resolve before the call's response is delivered. Accepted: line 108 says "without its call waiting for it", line 110 drops the clause, and the line 109 note above follows.
+- R1-3 (P2, valid): line 110's supersede rule missed that after a chunk failure a per-cache removal deletes nothing. Accepted: the exception is appended (A§4.10.8; A§4.10.1). Line 107 has the same pre-existing omission; it is outside this step and left unchanged.
