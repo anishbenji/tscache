@@ -1,37 +1,200 @@
 # Changelog
 
-All notable changes to `@anishbenji/tscache`. The package follows semantic
-versioning within 0.x: a minor release may break the API, a patch release never
-does.
+All notable changes to `@anishbenji/tscache`. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package
+follows [semantic versioning](https://semver.org/) within 0.x: a minor release
+may break the API, a patch release never does.
 
 ## [Unreleased]
 
+### Added
+
+- **Memory budgets.** `createClient({ memoryBudget })` and
+  `new Engine({ memoryBudget })` set a soft budget, in bytes, for the cached
+  points a worker keeps; in a SharedWorker the budget covers the caches of all
+  its tabs together. A SharedWorker keeps the first budget it received until
+  it restarts, and a budget that reaches a worker already holding a cache is
+  not applied; a development build warns when a later client passes a
+  different budget or opens on such a worker. Above the budget the worker
+  evicts the least recently used pages with their coverage, so an evicted
+  range reads as never fetched, never as a confirmed gap. Pages a pending read
+  is using and pages holding a provisional bar are never evicted, so the
+  budget can be exceeded while they are held. With a persisted cache, an
+  evicted page is also deleted from storage at its cache's next successful
+  flush, while the cache still persists
+  ([Loading](https://anishbenji.github.io/tscache/guides/persistence#loading)),
+  but where two workers both write storage (below), it can hold
+  the pages of both until a full rewrite by one deletes the other's. Covered
+  ranges with no point keep their small records. Without a budget nothing
+  changes.
+- **`memoryStats()`** on the client and the engine reports the budget in
+  force, the bytes the cached points hold, how much of that is pinned, the
+  pages evicted so far and one row per cache.
+- **`evicted` in `cacheChanged`.** Change events list the coverage the budget
+  evicted, which a view showing it does not need to read again.
+- **Calendar intervals.** A cache's `interval` can be a calendar unit (day,
+  week, month, quarter or year) in an IANA time zone, starting at a local
+  time: `{ unit: "day", zone: "America/New_York", at: "09:30" }` keeps daily
+  bars at the session's open all year, across daylight saving time, and
+  `{ unit: "month" }` keeps monthly bars at their real instants. Ranges,
+  timestamps, coverage and events stay in milliseconds. Time-zone rules come
+  from the browser's `Intl`; nothing is bundled.
+- **`@anishbenji/tscache/grid`**, a new entry point with `snapRange`,
+  `slotStart` and `nextSlotStart`: the grid arithmetic the cache itself uses,
+  for fixed and calendar intervals, for a view that needs the range a read
+  returns, the bar forming now or the start of the next one.
+- **Deploys start their own worker.** A SharedWorker is now named after the
+  tscache version and the fetcher module string its pages pass. A deploy that
+  changes either, or the worker URL the page passes, starts a new worker,
+  where 0.2.0 refused new tabs with `ConfigError` after a fetcher-only deploy,
+  or ran them against the old worker's code. Tabs that agree on all three
+  still share one worker. A worker URL that redirects, where the page can send
+  it ([details](https://anishbenji.github.io/tscache/guides/workers#one-sharedworker-per-generation)), counts as the URL the
+  page passed.
+- **The `superseded` event and `client.superseded`.** When SharedWorkers of
+  two deploys run on one origin, the lower-ranked one (the lower tscache
+  version, else the earlier start) stops writing to storage, so the database
+  has one writer again, within the limits in
+  [What takes no part](https://anishbenji.github.io/tscache/guides/workers#what-takes-no-part),
+  and its tabs hear `superseded`. They keep working
+  from memory and their fetcher, and a reload into the newer build joins its
+  worker; the library never reloads a page itself. The superseded worker's
+  persisted caches report `persistStopped` with the new reason
+  `'superseded'`, and its invalidations and clears still try to delete what
+  they remove from storage
+  ([Persistence, Failures](https://anishbenji.github.io/tscache/guides/persistence#failures)).
+- **`clearAll` reaches the other workers.** A logout's `clearAll` is relayed
+  to every SharedWorker of 0.3.0 or later on the origin, and each clears its
+  memory and storage, so an older deploy's worker no longer writes the data
+  back, within the limits in
+  [Sensitive data and logout](https://anishbenji.github.io/tscache/guides/persistence#sensitive-data-and-logout).
+  Workers of 0.2.0 and earlier are not reached. A worker that has run a
+  `clearAll` loads nothing more from the database for its life, so it cannot
+  serve back records a slower worker wrote late; a persisted cache it first
+  opens afterwards starts empty.
+- **`ConfigError.code`.** The refusal of a second fetcher module carries
+  `code: 'fetcher-conflict'` (type `ConfigErrorCode`), so code can recognise
+  it without matching the message.
+
+### Changed
+
+- **Breaking, types only.** `CacheConfig.interval` is now
+  `number | CalendarInterval`, and `ResolvedCacheConfig.interval` and
+  `FetchRequest.interval` are `number | ResolvedCalendarInterval`:
+  arithmetic on them compiles again after `typeof interval === "number"`. The
+  snapshot and payload types are unions of their format 1 and format 2
+  shapes; narrow on `format` before reading `interval`. A fetcher that turns
+  `request.interval` into a string still compiles, and sends
+  `[object Object]` for a calendar cache.
+- **Breaking, types only.** `TscacheClient` gains `memoryStats()` and
+  `superseded`, so a hand-written implementation, such as a test double, must
+  add both. `persistStopped`'s `reason` gains `'superseded'`, so an
+  exhaustive `switch` over it needs one more case. `WorkerFeature` gains
+  `'memoryBudget'`, `'superseded'` and `'calendar-grid'`.
+- Pages share a SharedWorker only when they pass the same fetcher module, by
+  the same string: a page without a fetcher, or one naming the module
+  differently, gets a worker of its own. Two workers that differ only in this
+  way (the same worker URL, tscache version and resolved fetcher module, or
+  one of them without a fetcher) each keep their own cache, both write to
+  storage, and neither is superseded; a development build of each such
+  worker warns once, in the worker's console. Workers that load different
+  fetcher modules are ranked like two deploys, and the lower-ranked one is
+  superseded. To tell whether two workers run the same fetcher, a relative
+  `fetcher.module` is compared by the URL the worker imports, where
+  `import.meta.resolve` is available, so different relative strings for one
+  module raise no false `superseded` event and distinct modules do not
+  collide when the tscache chunk sits in another directory. Where
+  `import.meta.resolve` is missing or hidden (an older engine, webpack
+  without module output, Rspack, or a wrapped non-module worker), the string
+  is resolved against the worker script's URL instead; the 0.3.0 release
+  notes give the limits. A fetcher served under a fixed file name needs a URL
+  that changes with its contents, or a running worker keeps the module it
+  loaded.
+- A calendar cache writes its snapshots and stored records in a new
+  `format: 2`, which 0.2.0 refuses as unsupported; fixed-interval caches keep
+  writing `format: 1`, byte for byte. A reader whose time-zone data places
+  one of the slot boundaries they record in another slot refuses the
+  snapshot, or skips the stored page, which then reads as never fetched.
+- Against a worker script from before these features, a client sends no
+  memory budget, warning once in a development build, and `memoryStats()`
+  rejects; `client.cache()` rejects a calendar interval with `ConfigError`
+  before anything is sent. A development build also warns once when the
+  worker script a page reaches is of another tscache version or reports
+  none.
+- The first upgrade from 0.2.0 behaves as 0.2.0 did: the old worker runs
+  beside the new one until its tabs close, is not told it was superseded and
+  is not reached by `clearAll`.
+- A `clearAll` is now heard, as `cacheCleared` and, where subscribed, as
+  `cacheChanged` without a `requestId`, in the tabs of the other SharedWorkers of 0.3.0 or later on the
+  origin that it reaches (within the limits in
+  [Sensitive data and logout](https://anishbenji.github.io/tscache/guides/persistence#sensitive-data-and-logout)),
+  possibly more than once for one call.
+- The bundles are larger: the main entry, the in-process hosting, the worker
+  and the engine each grow, and the new `grid` entry adds its own. Each entry
+  stays within its brotli size budget; the 0.3.0 release notes give the sizes
+  measured at the release.
+- The Solid integration and the Solid examples use the stable Solid 2.0
+  release and `@solidjs/vite-plugin` 3.0.1, in place of a release candidate.
+
 ### Fixed
 
-- SharedWorkers that have run `clearAll()` no longer reload stored records from
-  IndexedDB for the rest of their lifetime, closing a multi-worker logout race
-  where an older worker's late flush could bring pre-logout data back into a
-  cleared worker.
-- When IndexedDB fails to open or times out opening while a cache removal
-  (`invalidate`, `clear`, a moved watermark or a version change) is pending,
-  the cache now queues a cleanup deletion (or leaves it to an active
-  `clearAll()`) and waits for it to settle or reach its deadline before
-  resolving, instead of resolving immediately with old records still on disk.
-- **Fetcher identity by imported URL.** Where `import.meta.resolve` is
-  available, a relative `fetcher.module` is now compared by the URL the worker
-  actually imports, so workers whose tabs name the same fetcher module with
-  different relative strings count as one generation instead of triggering a
-  false `superseded` event, and distinct modules no longer collide when the
-  tscache chunk sits in another directory. Where `import.meta.resolve` is
-  missing or hidden (an older engine, webpack without module output, Rspack, or
-  a wrapped non-module worker), the string is still resolved against the worker
-  script's URL as before; see the known limits in `docs/releases/0.3.0.md`.
+- A persisted cache whose load from IndexedDB timed out or failed no longer
+  deletes the records it could not read: they stay for a later session, and
+  that cache's next removal tries to delete them.
+- When the persistence code failed to load, a logout's `clearAll` now tries to
+  empty the whole store, including caches no tab opened in that session,
+  within the limits in
+  [Sensitive data and logout](https://anishbenji.github.io/tscache/guides/persistence#sensitive-data-and-logout).
+- A tab that opens while the shared credentials are refused, carrying the
+  same refused credentials, no longer marks them valid again: reads keep
+  returning `auth-pending` for what is not cached until `updateAuth`
+  supplies new ones and the application reads those ranges again.
 - A tab that connects to a SharedWorker while credentials are already invalid
   now receives `authInvalid` on connect instead of staying silently
   `auth-pending`, and opening a new tab no longer resumes fetching without
   `updateAuth`. `clearAll()` ends the invalid-credentials state in the worker
   it clears, so a tab that connects to that worker after a logout does not hear
   the previous session's refusal.
+- `encodeSnapshot` and `decodeSnapshot` throw `TscacheError` on a big-endian
+  host, where they used to produce snapshots that decode to wrong numbers.
+- In the framework integrations, a server snapshot that fails to apply no
+  longer makes every later `cache()` call reject until a reload: a
+  development build warns, naming the error only, and the cache fetches
+  instead.
+- When IndexedDB fails to open or times out opening while a cache removal
+  (`invalidate`, `clear`, a watermark moved back or a version change) is
+  pending, the cache now queues a cleanup deletion (or leaves it to an active
+  `clearAll()`) and waits for it to settle or reach its deadline before
+  resolving. It used to resolve as soon as the cache's persistence stopped,
+  with nothing deleted. When that deletion fails or reaches its deadline, or a
+  newer build's worker supersedes this one and abandons it, old records can
+  still remain on disk and a later session can load them
+  ([Persistence, Failures](https://anishbenji.github.io/tscache/guides/persistence#failures)).
+
+### Security
+
+- `decodeSnapshot` and `hydrate` no longer print the values they refuse in
+  their error messages, except a format of 1 or 2. Most messages name only
+  the refused field and either the type it received or what was expected; a
+  few still print, as context, a timestamp or slot index that already passed
+  validation, so an application should log the error's name only. Several
+  messages are reworded: code that matched their text should match the prefix
+  `invalid encoded snapshot:` for `decodeSnapshot`, and `invalid snapshot:`
+  or `invalid segment payload:` for `hydrate`.
+
+### Documentation
+
+- **The documentation site,** <https://anishbenji.github.io/tscache/>, has
+  been published on GitHub Pages since 13 November 2026, with the demo videos
+  embedded where each scenario is explained. Since then it has gained guides
+  to memory budgets, calendar intervals, deploys that change the worker or
+  the fetcher (stale scripts, `superseded`), logout across workers, and what
+  happens to stored data when a load fails; it says who restores credentials when
+  a tab opens while they are refused, and that a server creating snapshots
+  must be little-endian. Its diagrams moved to Mermaid 12 with the earlier
+  look, the tab-sharing diagram draws again, and every diagram is now checked
+  before the site is published.
+- **A Changelog page** on the site shows this file.
 
 ## [0.2.0] - 2026-11-17
 

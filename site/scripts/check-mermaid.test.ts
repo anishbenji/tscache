@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { anchorReader } from "./check-doc-anchors";
 import {
   diagramReader,
   formatFailure,
@@ -97,6 +98,17 @@ describe("check-mermaid: pages", () => {
     expect(await lines(page)).toEqual([]);
   });
 
+  it("keeps reading a page with code after another reader is created (step 165 R5-3)", async () => {
+    // VitePress keeps one renderer per process, and creating a reader disposes the one it holds.
+    // A reader created earlier must still render a page with highlighted code in it.
+    const first = await diagramReader();
+    await diagramReader();
+    await anchorReader();
+    const page = `\`\`\`ts\nconst a = 1;\n\`\`\`\n\n${FLOWCHART}`;
+    const diagrams = await first("site/page.md", page);
+    expect(diagrams.map((d) => d.line)).toEqual([5]);
+  });
+
   it("keeps the diagram's text without the fence", async () => {
     const [diagram] = await find(
       "site/page.md",
@@ -118,6 +130,32 @@ describe("check-mermaid: pages", () => {
         [9, FLOWCHART.slice("```mermaid\n".length, -"```\n".length)],
       ]);
       expect(diagrams.map((d) => d.expanded)).toEqual([undefined, undefined]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  it("counts a bare CR or a CRLF as a line ending when called directly", async () => {
+    // e2e/docs/pages.ts passes a page's raw text, not the text run() has made LF. The include
+    // makes the expanded text differ from the page, so its lines are mapped back to the page's.
+    const page = `# Page\n\nA.\n\n${FLOWCHART}\n<!--@include: ./part.md-->\n\nB.\n\n${SEQUENCE}`;
+    const dir = fixture({ "part.md": "Part.\n\nMore.\n" });
+    try {
+      const path = join(dir, "page.md");
+      for (const eol of ["\n", "\r", "\r\n"]) {
+        const diagrams = await find(
+          "page.md",
+          page.replaceAll("\n", eol),
+          path,
+        );
+        expect(
+          diagrams.map((d) => [d.line, d.expanded]),
+          JSON.stringify(eol),
+        ).toEqual([
+          [5, undefined],
+          [16, undefined],
+        ]);
+      }
     } finally {
       rmSync(dir, { recursive: true });
     }
@@ -490,6 +528,52 @@ describe("check-mermaid: the command", () => {
     }
     expect(String(error.mock.calls[0]?.[0])).toContain(
       `${join(root, "site/guides/café.md")}:3: Parse error on line 4:`,
+    );
+  });
+
+  it("resolves an @ include against the site of the root it checks, in a CRLF page", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // VitePress puts an `@include-start` comment and a blank line above the included text.
+    const root = fixture({
+      "site/page.md": "# Page\r\n\r\n<!--@include: @/parts/d.md-->\r\n",
+      "site/parts/d.md": BROKEN,
+    });
+    const listed = () => ({
+      exitCode: 0,
+      stdout: "site/page.md\0",
+      stderr: "",
+    });
+    try {
+      expect(await run([], listed, root)).toBe(1);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+    expect(String(error.mock.calls[0]?.[0])).toContain(
+      `${join(root, "site/page.md")}, line 5 of the page with its includes expanded: Parse error on line 4:`,
+    );
+  });
+
+  it("reads a page's line endings as VitePress does, so a CR counts as a line", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Read as it is, the page has one line before its include by "\n" and eleven by Markdown's
+    // count, and the diagram the include brings was put on page line 4, which holds no diagram.
+    const root = fixture({
+      "site/page.md":
+        "# Page\r\rA.\rB.\rC.\rD.\rE.\rF.\r\r<!--@include: @/parts/d.md-->\r\n",
+      "site/parts/d.md": BROKEN,
+    });
+    const listed = () => ({
+      exitCode: 0,
+      stdout: "site/page.md\0",
+      stderr: "",
+    });
+    try {
+      expect(await run([], listed, root)).toBe(1);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+    expect(String(error.mock.calls[0]?.[0])).toContain(
+      `${join(root, "site/page.md")}, line 12 of the page with its includes expanded: Parse error on line 4:`,
     );
   });
 
