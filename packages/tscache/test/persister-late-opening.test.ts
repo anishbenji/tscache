@@ -219,6 +219,36 @@ describe("deletions at a late store opening (user decision 164 A)", () => {
     expect(h.store.records("persist")).toEqual(empty);
   });
 
+  it("a later clearAll already past its deadline at the opening does not take the failed clear's place", async () => {
+    const { h, opening } = await expiredClear();
+    const later = tracked(clearAll(h));
+    // The persister's clock is past the later clear's deadline while the
+    // writer's timer is pending: the opening's continuation sees the clear
+    // queued but overdue, and the writer expires it on its next step.
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => now() + 5001);
+    opening.resolve(h.store);
+    await Promise.resolve();
+    await tick();
+    expect(later.done).toBe(true);
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
+  it("a later clearAll running at the opening clears alone, also past its deadline", async () => {
+    const { h, opening } = await expiredClear();
+    const later = tracked(clearAll(h));
+    await tick();
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => now() + 5001);
+    opening.resolve(h.store);
+    await Promise.resolve();
+    await tick();
+    expect(later.done).toBe(true);
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
   it("a failed clear still clears at the late opening after supersede()", async () => {
     const { h, opening } = await expiredClear();
     h.persister.supersede();
