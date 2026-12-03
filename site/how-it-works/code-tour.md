@@ -193,7 +193,8 @@ What to notice:
   `annotate` relabels the misses those fetches leave as `'fetch-failed'` or `'auth-pending'`.
 - `Orchestrator.#refused` recognises an expired credential with `isAuthInvalidError`, and only a
   failure under the current auth generation flips `AuthState`, which broadcasts `authInvalid` once per
-  flip. While auth is invalid, or while `updateAuth` is swapping credentials, a round fetches and joins
+  flip; `RpcServer.#afterInit` sends `AuthState.refusal` to a connection that completes `init` while
+  auth is invalid. While auth is invalid, or while `updateAuth` is swapping credentials, a round fetches and joins
   nothing and its misses come back `'auth-pending'` at once.
 - `Orchestrator.updateAuth` applies updates one at a time: the fetcher's `updateAuth` hook hears a
   clone of the new context, then the context and the auth generation switch together.
@@ -202,7 +203,7 @@ What to notice:
   connection naming another module gets a `ConfigError`; one bringing a context that is not the
   identical value goes through `updateAuth`, except a context that `sameMaterial` finds equal to the context the last refusal named
   (`AuthState.wasRefused`, checked when its turn comes and again after the hook), which changes
-  nothing, whatever the auth state.
+  nothing, whatever the auth state; a join's update never restores auth.
 
 In the demo hub: **Candles with weekend gaps**: load an earlier fortnight; the page asks for the whole
 range and only what the cache does not cover is fetched: the older fortnight and the provisional slot

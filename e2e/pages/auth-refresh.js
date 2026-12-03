@@ -24,19 +24,36 @@
 // context yet (kept alive by a tab opened before an upgrade) sends the event
 // without one. The refused token is then unknown, so the tab refreshes: tabs
 // may rotate once each, always with the current refresh token.
+//
+// It needs Web Locks, which exist only in secure contexts (HTTPS, and
+// localhost). Without them it refreshes nothing and ends the session through
+// onSessionLost: tabs refreshing unlocked would present one refresh token
+// several times.
+//
+// The browser can also refuse the lock request itself (an opaque origin, or
+// a document no longer fully active); it then ends the session the same way.
 
 /**
+ * A logout waits for a refresh in progress, since it takes the same lock, so
+ * `load`, `save` and `refresh` must each settle within a bound.
+ *
  * @param client the tscache client of this tab
  * @param options.load returns the tokens all tabs share, `{ access, refresh }`
- *   (from localStorage, say); may return a promise
+ *   (from localStorage, say); may return a promise, which must settle within
+ *   a bound
  * @param options.save stores tokens where `load` finds them; may return a
- *   promise, which must reject if they were not stored
- * @param options.refresh exchanges a refresh token for new tokens
+ *   promise, which must reject if they were not stored and settle within a
+ *   bound
+ * @param options.refresh exchanges a refresh token for new tokens; must
+ *   settle within a bound, with a timeout on its request
+ *   (`AbortSignal.timeout` on a `fetch`)
  * @param options.toContext builds the fetcher context for an access token
  * @param options.accessOf returns the access token in a fetcher context
  *   (the inverse of `toContext`)
  * @param options.onSessionLost called with the error when the session cannot
  *   be recovered (send the user to sign in)
+ * @param options.lockName the Web Lock a refresh runs under,
+ *   `tscache-auth-refresh` by default; a logout must take the same one
  * @returns the unsubscribe function
  */
 export function refreshOnAuthInvalid(
@@ -52,8 +69,14 @@ export function refreshOnAuthInvalid(
   },
 ) {
   return client.on("authInvalid", ({ context }) => {
+    if (!("locks" in navigator)) {
+      onSessionLost(new Error("refreshing needs Web Locks (a secure context)"));
+      return;
+    }
+    let started = false;
     void navigator.locks
       .request(lockName, async () => {
+        started = true;
         let tokens;
         try {
           tokens = await load();
@@ -73,6 +96,12 @@ export function refreshOnAuthInvalid(
         // Tabs sharing a SharedWorker would recover from one tab's update,
         // but tabs on their own workers (after a fallback) each need theirs.
         await client.updateAuth(toContext(tokens.access));
+      })
+      .catch((error) => {
+        // A lock refused before the refresh began loses the session; a
+        // rejected updateAuth is reported.
+        if (started) reportError(error);
+        else onSessionLost(error);
       })
       .catch(reportError);
   });

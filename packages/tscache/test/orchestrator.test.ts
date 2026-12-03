@@ -28,6 +28,7 @@ interface Log {
   requests: FetchRequest[];
   auth: unknown[];
   mode: "ok" | "fail" | "auth" | "slow" | "bad" | "auth-mutate";
+  authError?: string;
   /** The auth hook vandalizes the context it is given. */
   mutateOnAuth?: boolean;
   /** What a stalled fetch does once released. */
@@ -36,6 +37,8 @@ interface Log {
   /** updateAuth stalls until releaseAuth is called. */
   slowAuth?: boolean;
   releaseAuth?: () => void;
+  /** updateAuth rejects, after its stall when slowAuth is set. */
+  rejectAuth?: boolean;
   /** Stalled fetches that have since returned or thrown. */
   done?: number;
   /** A gated module's import has started, and waits for importGate. */
@@ -61,7 +64,7 @@ const fetcherSource = `
       g.requests.push(req);
       if (g.mode === "fail") throw new Error("backend down");
       if (g.mode === "bad") return { timestamps: [req.range.start + 1], fields: { price: [1], volume: [1] } };
-      if (g.mode === "auth") { const e = new Error("401"); e.code = "tscache:auth-invalid"; throw e; }
+      if (g.mode === "auth") { const e = new Error(g.authError ?? "401"); e.code = "tscache:auth-invalid"; throw e; }
       if (g.mode === "auth-mutate") {
         // Vandalizes its context, then refuses: the worker's own copy must not change.
         delete req.context.token;
@@ -83,6 +86,7 @@ const fetcherSource = `
     async updateAuth(context) {
       const g = log();
       if (g.slowAuth) await new Promise((r) => { g.releaseAuth = r; });
+      if (g.rejectAuth) throw new Error("hook failed");
       g.auth.push(structuredClone(context));
       if (g.mutateOnAuth) { context.token = "vandalized"; context.fn = () => {}; }
     },
@@ -1261,44 +1265,59 @@ describe("round 10 and 11 regressions", () => {
   });
 });
 
+/** Connects one more tab to `server`, with `context` if one is given. */
+async function join(server: RpcServer, context?: unknown) {
+  const channel = new MessageChannel();
+  server.attach(channel.port1 as MessagePortLike);
+  const client = await PortClient.connect(channel.port2 as MessagePortLike, {
+    fetcher: {
+      module: fetcherModule,
+      ...(context !== undefined ? { context } : {}),
+    },
+  });
+  open.push(client);
+  return client;
+}
+
+/** A worker whose first tab has had its fetch refused: auth is invalid. */
+async function invalidated(context: unknown, engine = new Engine()) {
+  resetLog("auth");
+  const server = new RpcServer(engine, "0.0.0");
+  const a = await join(server, context);
+  await a.request("cache", config);
+  const seen: Evt[] = [];
+  a.on((e) => seen.push(e));
+  expect((await get(a, { start: 3, end: 13 })).misses[0]?.reason).toBe(
+    "auth-pending",
+  );
+  const refusals = () => seen.filter((e) => e.event === "authInvalid");
+  await eventually(() => expect(refusals()).toHaveLength(1));
+  expect(log().requests).toHaveLength(1);
+  return { server, a, refusals };
+}
+
+/** The refusal payloads posted to a joining port before its barrier. */
+async function kept(c: PortClient): Promise<unknown[]> {
+  await barrier(c);
+  return c
+    .takeKept(() => {})
+    .filter((e) => e.event === "authInvalid")
+    .map((e) => e.payload);
+}
+
+const refusedPayload = (context: unknown) => ({
+  error: { name: "Error", message: "401" },
+  context,
+});
+
 // Step 133, report (d): a tab that opens while auth is invalid (§4.9 Auth
 // and Loading). A joining tab whose context is the same material as the
 // refused one (sameMaterial), or that brings no context, changes nothing:
 // auth stays invalid until the next updateAuth (§4.9.1 rule 4). One with
-// other material takes the updateAuth path and restores auth. The same
-// holds when auth flips to invalid while the join's own hook is running.
+// other material reaches the fetcher's hook and switches the context, but
+// since step 142 a join never restores auth (#106 C). The same holds when
+// auth flips to invalid while the join's own hook is running.
 describe("a tab joining while auth is invalid (step 133)", () => {
-  /** Connects one more tab to `server`, with `context` if one is given. */
-  async function join(server: RpcServer, context?: unknown) {
-    const channel = new MessageChannel();
-    server.attach(channel.port1 as MessagePortLike);
-    const client = await PortClient.connect(channel.port2 as MessagePortLike, {
-      fetcher: {
-        module: fetcherModule,
-        ...(context !== undefined ? { context } : {}),
-      },
-    });
-    open.push(client);
-    return client;
-  }
-
-  /** A worker whose first tab has had its fetch refused: auth is invalid. */
-  async function invalidated(context: unknown) {
-    resetLog("auth");
-    const server = new RpcServer(new Engine(), "0.0.0");
-    const a = await join(server, context);
-    await a.request("cache", config);
-    const seen: Evt[] = [];
-    a.on((e) => seen.push(e));
-    expect((await get(a, { start: 3, end: 13 })).misses[0]?.reason).toBe(
-      "auth-pending",
-    );
-    const refusals = () => seen.filter((e) => e.event === "authInvalid");
-    await eventually(() => expect(refusals()).toHaveLength(1));
-    expect(log().requests).toHaveLength(1);
-    return { server, a, refusals };
-  }
-
   it("a tab without a context leaves auth invalid: nothing is fetched for any tab", async () => {
     const { server, a, refusals } = await invalidated({ token: "old" });
     const c = await join(server);
@@ -1327,17 +1346,6 @@ describe("a tab joining while auth is invalid (step 133)", () => {
     );
     expect(log().requests).toHaveLength(1);
     expect(log().auth).toEqual([]);
-  });
-
-  it("a tab with other material restores auth through the hook, and fetches carry its context", async () => {
-    const { server, a } = await invalidated({ token: "old" });
-    log().mode = "ok";
-    const c = await join(server, { token: "fresh" });
-    // The fetcher heard the material before auth was restored (§4.9 Auth).
-    expect(log().auth).toEqual([{ token: "fresh" }]);
-    expect((await get(a, { start: 3, end: 13 })).misses).toEqual([]);
-    expect(log().requests.at(-1)?.context).toEqual({ token: "fresh" });
-    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
   });
 
   it("a clone of the refused context leaves auth invalid: nothing is fetched and nothing is reported again", async () => {
@@ -1382,12 +1390,15 @@ describe("a tab joining while auth is invalid (step 133)", () => {
     expect(log().auth).toEqual([]);
   });
 
-  it("a context that differs anywhere, even deep inside, is new material and restores auth", async () => {
+  it("a context that differs anywhere, even deep inside, is new material: the hook hears it, auth stays invalid", async () => {
     const { server } = await invalidated({ token: "old", user: { id: 7 } });
     log().mode = "ok";
     const c = await join(server, { token: "old", user: { id: 8 } });
     expect(log().auth).toEqual([{ token: "old", user: { id: 8 } }]);
-    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    // #106 C, step 142: only an explicit updateAuth restores auth.
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([
+      { range: { start: 23, end: 33 }, reason: "auth-pending" },
+    ]);
   });
 
   it("a cyclic context is new material, and the join completes", async () => {
@@ -1400,7 +1411,10 @@ describe("a tab joining while auth is invalid (step 133)", () => {
     log().mode = "ok";
     const c = await join(server, cyclic());
     expect(log().auth).toHaveLength(1);
-    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    // #106 C, step 142: only an explicit updateAuth restores auth.
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([
+      { range: { start: 23, end: 33 }, reason: "auth-pending" },
+    ]);
   });
 
   it("a join queued while auth is valid does not restore auth that a refusal flipped during its hook", async () => {
@@ -1460,6 +1474,7 @@ describe("a tab joining while auth is invalid (step 133)", () => {
     await updating;
     const c = await joining;
     open.push(c);
+    expect(await kept(c)).toEqual([]);
     // The fetcher heard only the refresh, and fetches carry it.
     expect(log().auth).toEqual([{ token: "new" }]);
     log().mode = "ok";
@@ -1503,6 +1518,599 @@ describe("a tab joining while auth is invalid (step 133)", () => {
     await a.request("updateAuth", { context: { token: "old" } });
     expect(log().auth).toEqual([{ token: "old" }]);
     expect((await get(a, { start: 23, end: 33 })).misses).toEqual([]);
+  });
+});
+
+describe("a tab that joins while auth is invalid is told (step 142, #106 C)", () => {
+  it("C1a: a tab without a context is told once", async () => {
+    const { server, a, refusals } = await invalidated({ token: "old" });
+    const c = await join(server);
+
+    expect(await kept(c)).toEqual([refusedPayload({ token: "old" })]);
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([
+      { range: { start: 23, end: 33 }, reason: "auth-pending" },
+    ]);
+    expect(log().requests).toHaveLength(1);
+    expect(log().auth).toEqual([]);
+    await barrier(a);
+    expect(refusals()).toHaveLength(1);
+  });
+
+  it("C1b: a tab with the identical primitive is told once", async () => {
+    const { server } = await invalidated("old-token");
+    const c = await join(server, "old-token");
+
+    expect(await kept(c)).toEqual([refusedPayload("old-token")]);
+    expect(log().requests).toHaveLength(1);
+    expect(log().auth).toEqual([]);
+  });
+
+  it("C1c: a tab with a clone of the refused context is told once", async () => {
+    const { server } = await invalidated({ token: "old" });
+    const c = await join(server, { token: "old" });
+
+    expect(await kept(c)).toEqual([refusedPayload({ token: "old" })]);
+    expect(log().requests).toHaveLength(1);
+    expect(log().auth).toEqual([]);
+  });
+
+  it("a tab with other material reaches the hook but does not restore auth", async () => {
+    // C1d flips the step 133 pin under #106 C, step 142.
+    const { server, a, refusals } = await invalidated({ token: "old" });
+    log().mode = "ok";
+    const c = await join(server, { token: "fresh" });
+    expect(log().auth).toEqual([{ token: "fresh" }]);
+    expect((await get(a, { start: 3, end: 13 })).misses).toEqual([
+      { range: { start: 3, end: 13 }, reason: "auth-pending" },
+    ]);
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([
+      { range: { start: 23, end: 33 }, reason: "auth-pending" },
+    ]);
+    expect(log().requests).toHaveLength(1);
+    expect(await kept(c)).toEqual([refusedPayload({ token: "old" })]);
+    await barrier(a);
+    expect(refusals()).toHaveLength(1);
+
+    await c.request("updateAuth", { context: { token: "fresh" } });
+    expect((await get(a, { start: 3, end: 13 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toEqual({ token: "fresh" });
+  });
+
+  it("an invalid join with other material switches the context the next fetch carries", async () => {
+    // Codex round 2, R2-4: no updateAuth before the fetch, so the context
+    // read is the one the join installed (N142).
+    const { server, a } = await invalidated({ token: "old" });
+    log().mode = "ok";
+    await join(server, { token: "fresh" });
+    await a.request("clearAll", {});
+
+    expect((await get(a, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().auth).toEqual([{ token: "fresh" }]);
+    expect(log().requests.at(-1)?.context).toEqual({ token: "fresh" });
+  });
+
+  it("an invalid join with other material starts a new generation: an older refusal is ignored", async () => {
+    // Codex round 2, R2-4: a fetch under the old context, still in flight
+    // when the join switches it, is refused after a clearAll.
+    resetLog("slow");
+    log().afterRelease = "auth";
+    const server = new RpcServer(new Engine(), "0.0.0");
+    const a = await join(server, { token: "old" });
+    await a.request("cache", config);
+    const seen: Evt[] = [];
+    a.on((e) => seen.push(e));
+    const refusals = () => seen.filter((e) => e.event === "authInvalid");
+    const stalled = get(a, { start: 3, end: 13 });
+    await eventually(() => expect(log().release).toBeDefined());
+    // A first refusal of "old" makes auth invalid.
+    log().mode = "auth";
+    expect((await get(a, { start: 43, end: 53 })).misses[0]?.reason).toBe(
+      "auth-pending",
+    );
+    await eventually(() => expect(refusals()).toHaveLength(1));
+    await join(server, { token: "fresh" });
+    await a.request("clearAll", {});
+
+    log().release?.();
+    await stalled;
+    expect(log().done).toBe(1);
+    log().mode = "ok";
+    expect((await get(a, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toEqual({ token: "fresh" });
+    await barrier(a);
+    expect(refusals()).toHaveLength(1);
+  });
+
+  it("C2: the joining tab is told only of the last refusal", async () => {
+    const { server, a, refusals } = await invalidated({ token: "old" });
+    await a.request("updateAuth", { context: { token: "new" } });
+    // A refusal of its own, so the replay cannot pair the first refusal's
+    // error with the second's context (Codex round 2, R2-5).
+    log().authError = "401 again";
+    expect((await get(a, { start: 23, end: 33 })).misses).toEqual([
+      { range: { start: 23, end: 33 }, reason: "auth-pending" },
+    ]);
+    expect(refusals()).toHaveLength(2);
+
+    const c = await join(server);
+    expect(await kept(c)).toEqual([
+      {
+        error: { name: "Error", message: "401 again" },
+        context: { token: "new" },
+      },
+    ]);
+  });
+
+  it("C3: a tab that joins after auth is restored hears no refusal", async () => {
+    const { server, a } = await invalidated({ token: "old" });
+    log().mode = "ok";
+    await a.request("updateAuth", { context: { token: "new" } });
+
+    const c = await join(server);
+    expect(await kept(c)).toEqual([]);
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+  });
+
+  it("C4: a refusal during the joining tab's hook is replayed once", async () => {
+    resetLog("slow");
+    const server = new RpcServer(new Engine(), "0.0.0");
+    const a = await join(server, { token: "old" });
+    await a.request("cache", config);
+    const seen: Evt[] = [];
+    a.on((e) => seen.push(e));
+    const refusals = () => seen.filter((e) => e.event === "authInvalid");
+    const releases = captureReleases();
+    const stalled = get(a, { start: 3, end: 13 });
+    await eventually(() => expect(releases).toHaveLength(1));
+    const authReleases = captureAuthReleases();
+    const joining = join(server, { token: "fresh" });
+    await eventually(() => expect(authReleases).toHaveLength(1));
+
+    log().afterRelease = "auth";
+    releases[0]?.();
+    expect((await stalled).misses).toEqual([
+      { range: { start: 3, end: 13 }, reason: "auth-pending" },
+    ]);
+    expect(refusals()).toHaveLength(1);
+    authReleases[0]?.();
+    const c = await joining;
+    log().mode = "auth";
+
+    const replay = await kept(c);
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([
+      { range: { start: 23, end: 33 }, reason: "auth-pending" },
+    ]);
+    await barrier(a);
+    expect(log().requests).toHaveLength(1);
+    expect(refusals()).toHaveLength(1);
+    expect(log().auth).toEqual([{ token: "fresh" }]);
+    expect(replay).toEqual([
+      {
+        error: { name: "Error", message: "401 late" },
+        context: { token: "old" },
+      },
+    ]);
+  });
+
+  it("C5: a tab without a context waits for a queued refresh before init-ok", async () => {
+    const { server, a } = await invalidated({ token: "old" });
+    const authReleases = captureAuthReleases();
+    const updating = a.request("updateAuth", { context: { token: "new" } });
+    await eventually(() => expect(authReleases).toHaveLength(1));
+    log().slowAuth = false;
+
+    const channel = new MessageChannel();
+    const port = channel.port1 as MessagePortLike;
+    const posted: string[] = [];
+    server.attach({
+      postMessage(message, transfer) {
+        posted.push((message as { t: string }).t);
+        port.postMessage(message, transfer);
+      },
+      addEventListener: port.addEventListener.bind(port),
+      removeEventListener: port.removeEventListener.bind(port),
+      start: () => port.start?.(),
+      close: () => port.close?.(),
+    });
+    const arrived = initOn(channel.port1);
+    const connecting = PortClient.connect(channel.port2 as MessagePortLike, {
+      fetcher: { module: fetcherModule },
+    });
+    await arrived;
+    await barrier(a);
+    const beforeRefresh = [...posted];
+    authReleases[0]?.();
+    await updating;
+    const c = await connecting;
+    open.push(c);
+    expect(await kept(c)).toEqual([]);
+    log().mode = "ok";
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toEqual({ token: "new" });
+    expect(beforeRefresh).toEqual(["hello"]);
+  });
+
+  it("C8: a tab that names no fetcher waits for a queued refresh before init-ok", async () => {
+    // Security lane 1, S1.2: without a fetcher the init loads nothing, and
+    // still waits for the auth updates queued before it (N142).
+    const { server, a } = await invalidated({ token: "old" });
+    const authReleases = captureAuthReleases();
+    const updating = a.request("updateAuth", { context: { token: "new" } });
+    await eventually(() => expect(authReleases).toHaveLength(1));
+    log().slowAuth = false;
+
+    const channel = new MessageChannel();
+    const port = channel.port1 as MessagePortLike;
+    const posted: string[] = [];
+    server.attach({
+      postMessage(message, transfer) {
+        posted.push((message as { t: string }).t);
+        port.postMessage(message, transfer);
+      },
+      addEventListener: port.addEventListener.bind(port),
+      removeEventListener: port.removeEventListener.bind(port),
+      start: () => port.start?.(),
+      close: () => port.close?.(),
+    });
+    const arrived = initOn(channel.port1);
+    const connecting = PortClient.connect(channel.port2 as MessagePortLike);
+    await arrived;
+    await barrier(a);
+    const beforeRefresh = [...posted];
+    authReleases[0]?.();
+
+    await updating;
+    const c = await connecting;
+    open.push(c);
+    expect(await kept(c)).toEqual([]);
+    log().mode = "ok";
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toEqual({ token: "new" });
+    expect(beforeRefresh).toEqual(["hello"]);
+  });
+
+  it("C5b: a tab with the identical primitive waits for a queued refresh and hears no refusal", async () => {
+    // Codex round 3, R3-5: the identical value takes the same wait as no
+    // context, so a refusal the refresh is about to cure is not replayed.
+    const { server, a } = await invalidated("old-token");
+    const authReleases = captureAuthReleases();
+    const updating = a.request("updateAuth", { context: "new-token" });
+    await eventually(() => expect(authReleases).toHaveLength(1));
+    log().slowAuth = false;
+
+    const { posted, arrived, connecting } = spiedJoin(server, {
+      fetcher: { module: fetcherModule, context: "old-token" },
+    });
+    await arrived;
+    await barrier(a);
+    const beforeRefresh = [...posted];
+    authReleases[0]?.();
+    await updating;
+    const c = await connecting;
+    open.push(c);
+    expect(await kept(c)).toEqual([]);
+    log().mode = "ok";
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toBe("new-token");
+    expect(log().auth).toEqual(["new-token"]);
+    expect(beforeRefresh).toEqual(["hello"]);
+  });
+
+  it.each([
+    ["C5c: a tab without a context", { fetcher: { module: fetcherModule } }],
+    ["C8b: a tab that names no fetcher", undefined],
+  ])(
+    "%s completes init after a queued refresh rejects, and hears the refusal once",
+    async (_, init) => {
+      // Codex round 3, R3-5: the queue the join waits for never rejects, so
+      // a rejected hook neither fails the join nor withholds init-ok.
+      const { server, a } = await invalidated({ token: "old" });
+      const authReleases = captureAuthReleases();
+      const updating = a.request("updateAuth", { context: { token: "new" } });
+      await eventually(() => expect(authReleases).toHaveLength(1));
+      log().slowAuth = false;
+      log().rejectAuth = true;
+
+      const { posted, arrived, connecting } = spiedJoin(server, init);
+      await arrived;
+      await barrier(a);
+      const beforeRefresh = [...posted];
+      authReleases[0]?.();
+      await expect(updating).rejects.toThrow("hook failed");
+      const c = await connecting;
+      open.push(c);
+      expect(beforeRefresh).toEqual(["hello"]);
+      expect(await kept(c)).toEqual([refusedPayload({ token: "old" })]);
+      expect((await get(c, { start: 23, end: 33 })).misses).toEqual([
+        { range: { start: 23, end: 33 }, reason: "auth-pending" },
+      ]);
+      expect(log().requests).toHaveLength(1);
+      expect(log().auth).toEqual([]);
+    },
+  );
+
+  it("C9: a join during the first import waits only for the updates queued before it", async () => {
+    // Codex round 8, R8-2: an updateAuth queued after the join's init, while
+    // the first import is still running, does not hold up its init-ok (N142:
+    // the updates "queued before it").
+    resetLog();
+    // A source of its own: a data: URL imported before is not imported again.
+    const slowModule = gatedModule(
+      `export { default } from ${JSON.stringify(fetcherModule)}; // C9`,
+    );
+    const server = new RpcServer(new Engine(), "0.0.0");
+    const channel = new MessageChannel();
+    server.attach(channel.port1 as MessagePortLike);
+    const pull = await PortClient.connect(channel.port2 as MessagePortLike);
+    open.push(pull);
+    const openImport = gateImport();
+    const first = spiedJoin(server, { fetcher: { module: slowModule } });
+    await eventually(() => expect(log().importing).toBe(true));
+    const joining = spiedJoin(server, { fetcher: { module: slowModule } });
+    await joining.arrived;
+
+    const authReleases = captureAuthReleases();
+    const updating = pull.request("updateAuth", { context: { token: "new" } });
+    // The server has taken the update before the import completes.
+    await pull.request("cache", config);
+    openImport();
+    await eventually(() => expect(authReleases).toHaveLength(1));
+    await eventually(() => expect(joining.posted).toContain("init-ok"));
+    expect(log().auth).toEqual([]);
+
+    authReleases[0]?.();
+    await updating;
+    open.push(await first.connecting, await joining.connecting);
+    expect(log().auth).toEqual([{ token: "new" }]);
+  });
+
+  it("C9b: a join with other material during the first import comes before a later updateAuth", async () => {
+    // Post-round-8 settle, SR8-F1: the join's update is queued when its init
+    // arrives, so an updateAuth taken later, while the import still runs,
+    // comes after it: the hook hears the join first, the later material is
+    // the one left in place, and the join's init-ok does not wait for it.
+    resetLog();
+    const slowModule = gatedModule(
+      `export { default } from ${JSON.stringify(fetcherModule)}; // C9b`,
+    );
+    const server = new RpcServer(new Engine(), "0.0.0");
+    const channel = new MessageChannel();
+    server.attach(channel.port1 as MessagePortLike);
+    const pull = await PortClient.connect(channel.port2 as MessagePortLike);
+    open.push(pull);
+    const openImport = gateImport();
+    const first = spiedJoin(server, { fetcher: { module: slowModule } });
+    await eventually(() => expect(log().importing).toBe(true));
+    const authReleases = captureAuthReleases();
+    const joining = spiedJoin(server, {
+      fetcher: { module: slowModule, context: { token: "join" } },
+    });
+    await joining.arrived;
+
+    const updating = pull.request("updateAuth", {
+      context: { token: "later" },
+    });
+    // The server has taken the update before the import completes.
+    await pull.request("cache", config);
+    openImport();
+    await eventually(() => expect(authReleases).toHaveLength(1));
+    authReleases[0]?.();
+    await eventually(() => expect(authReleases).toHaveLength(2));
+    await eventually(() => expect(joining.posted).toContain("init-ok"));
+    expect(log().auth).toEqual([{ token: "join" }]);
+
+    authReleases[1]?.();
+    await updating;
+    open.push(await first.connecting, await joining.connecting);
+    expect(log().auth).toEqual([{ token: "join" }, { token: "later" }]);
+    expect((await get(pull, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toEqual({ token: "later" });
+  });
+
+  it("C9c: a join's context from a first import that fails is not kept", async () => {
+    // Post-round-8 settle, SR8-F1, a pin: the join's update, queued while
+    // the import runs, changes nothing once the import fails, and the next
+    // first load starts with its own context (none here).
+    resetLog();
+    const failing = gatedModule('throw new Error("boom"); // C9c');
+    const server = new RpcServer(new Engine(), "0.0.0");
+    const openImport = gateImport();
+    const first = spiedJoin(server, { fetcher: { module: failing } });
+    await eventually(() => expect(log().importing).toBe(true));
+    const joining = spiedJoin(server, {
+      fetcher: { module: failing, context: { token: "join" } },
+    });
+    await joining.arrived;
+    openImport();
+    await Promise.all([
+      expect(first.connecting).rejects.toBeInstanceOf(TscacheError),
+      expect(joining.connecting).rejects.toBeInstanceOf(TscacheError),
+    ]);
+
+    const channel = new MessageChannel();
+    server.attach(channel.port1 as MessagePortLike);
+    const c = await PortClient.connect(channel.port2 as MessagePortLike, {
+      fetcher: { module: fetcherModule },
+    });
+    open.push(c);
+    await c.request("cache", config);
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests).toHaveLength(1);
+    expect(log().requests[0]?.context).toBeUndefined();
+    expect(log().auth).toEqual([]);
+  });
+});
+
+/**
+ * Connects one more tab to `server` through a port that records the type
+ * of every message the server posts, without waiting for its init-ok.
+ */
+function spiedJoin(
+  server: RpcServer,
+  init?: Parameters<typeof PortClient.connect>[1],
+) {
+  const channel = new MessageChannel();
+  const port = channel.port1 as MessagePortLike;
+  const posted: string[] = [];
+  server.attach({
+    postMessage(message, transfer) {
+      posted.push((message as { t: string }).t);
+      port.postMessage(message, transfer);
+    },
+    addEventListener: port.addEventListener.bind(port),
+    removeEventListener: port.removeEventListener.bind(port),
+    start: () => port.start?.(),
+    close: () => port.close?.(),
+  });
+  const arrived = initOn(channel.port1);
+  const connecting = PortClient.connect(channel.port2 as MessagePortLike, init);
+  return { posted, arrived, connecting };
+}
+
+describe("clearAll ends the auth episode (step 142, S1.1)", () => {
+  it("A: the next session fetches with its own context and hears no old refusal", async () => {
+    const { server, a } = await invalidated({ token: "session-a" });
+    await a.request("clearAll", {});
+    log().mode = "ok";
+
+    const context = { token: "session-b" };
+    const b = await join(server, context);
+    const { misses } = await get(b, { start: 23, end: 33 });
+    expect({
+      refusals: await kept(b),
+      misses,
+      fetchedWith: log()
+        .requests.slice(1)
+        .map((req) => req.context),
+    }).toEqual({ refusals: [], misses: [], fetchedWith: [context] });
+  });
+
+  it("A2: a join can supply material refused before clearAll", async () => {
+    const context = { token: "session-a" };
+    const { server, a } = await invalidated(context);
+    await a.request("clearAll", {});
+    log().mode = "ok";
+    await join(server, { token: "session-b" });
+
+    // Keeping the refusal hidden while valid would still reject this material.
+    const c = await join(server, context);
+    expect(log().auth).toEqual([{ token: "session-b" }, context]);
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toEqual(context);
+  });
+
+  it("B: a tab that brings no context hears no refusal after clearAll", async () => {
+    const { server, a } = await invalidated({ token: "session-a" });
+    await a.request("clearAll", {});
+
+    const b = await join(server);
+    expect(await kept(b)).toEqual([]);
+  });
+
+  it("B2: a clearAll whose cacheCleared listener throws still ends the episode", async () => {
+    // Codex round 5, R5-1: the episode ends before the memory clear, so a
+    // listener error the clear rethrows (N22) cannot leave the refusal to
+    // be replayed to the next tab.
+    const engine = new Engine();
+    const { server, a } = await invalidated({ token: "session-a" }, engine);
+    engine.on("cacheCleared", () => {
+      throw new Error("listener");
+    });
+    await expect(a.request("clearAll", {})).rejects.toThrow("listener");
+
+    const c = await join(server);
+    expect(await kept(c)).toEqual([]);
+    // Codex round 8, R8-3: auth is valid again too, so the next get fetches.
+    log().mode = "ok";
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests).toHaveLength(2);
+  });
+
+  it("C: the next fetch can start a new auth episode for the tabs already present", async () => {
+    resetLog("auth");
+    const context = { token: "session-a" };
+    const { a, b } = await pair(context);
+    const range = { start: 3, end: 13 };
+    const pending = [{ range, reason: "auth-pending" }];
+    expect((await get(a, range)).misses).toEqual(pending);
+    await a.request("clearAll", {});
+
+    log().authError = "401 after clearAll";
+    expect((await get(a, range)).misses).toEqual(pending);
+    expect((await get(b, range)).misses).toEqual(pending);
+    const expected = [
+      refusedPayload(context),
+      { error: { name: "Error", message: "401 after clearAll" }, context },
+    ];
+    expect([await kept(a), await kept(b)]).toEqual([expected, expected]);
+    expect(log().requests.map((req) => req.context)).toEqual([
+      context,
+      context,
+    ]);
+  });
+
+  it("E: a fetch in flight at clearAll and refused after it starts a new episode", async () => {
+    // Codex round 3, R3-6: the context is unchanged, so the refusal is
+    // about the credential in place, and the cache generation the clear
+    // advanced does not drop it (architecture §4.9, Auth).
+    resetLog("slow");
+    const context = { token: "session-a" };
+    const { a, b, server } = await pair(context);
+    const releases = captureReleases();
+    const held = get(a, { start: 3, end: 13 });
+    await eventually(() => expect(releases).toHaveLength(1));
+    log().mode = "auth";
+    expect((await get(b, { start: 23, end: 33 })).misses).toEqual([
+      { range: { start: 23, end: 33 }, reason: "auth-pending" },
+    ]);
+    await a.request("clearAll", {});
+
+    log().afterRelease = "auth";
+    releases[0]?.();
+    expect((await held).misses).toEqual([
+      { range: { start: 3, end: 13 }, reason: "auth-pending" },
+    ]);
+    expect(log().done).toBe(1);
+    const late = {
+      error: { name: "Error", message: "401 late" },
+      context,
+    };
+    const expected = [refusedPayload(context), late];
+    expect([await kept(a), await kept(b)]).toEqual([expected, expected]);
+    const c = await join(server);
+    expect(await kept(c)).toEqual([late]);
+  });
+
+  it("D: clearAll while auth is valid preserves the current material", async () => {
+    resetLog();
+    const context = { token: "session-a" };
+    const a = await join(new RpcServer(new Engine(), "0.0.0"), context);
+    await a.request("cache", config);
+    const range = { start: 3, end: 13 };
+    expect((await get(a, range)).misses).toEqual([]);
+
+    await a.request("clearAll", {});
+    expect((await get(a, range)).misses).toEqual([]);
+    expect(await kept(a)).toEqual([]);
+    expect(log().requests.map((req) => req.context)).toEqual([
+      context,
+      context,
+    ]);
+    expect(log().auth).toEqual([]);
+  });
+
+  it("D2: clearAll while auth is valid keeps the refusal, so a join cannot bring it back", async () => {
+    // Codex round 1, R1-3: an episode that an updateAuth already ended is
+    // not ended again, so the step 133 refused-material rule still holds.
+    const { server, a } = await invalidated({ token: "old" });
+    log().mode = "ok";
+    await a.request("updateAuth", { context: { token: "new" } });
+    await a.request("clearAll", {});
+
+    const c = await join(server, { token: "old" });
+    expect(log().auth).toEqual([{ token: "new" }]);
+    expect((await get(c, { start: 23, end: 33 })).misses).toEqual([]);
+    expect(log().requests.at(-1)?.context).toEqual({ token: "new" });
   });
 });
 

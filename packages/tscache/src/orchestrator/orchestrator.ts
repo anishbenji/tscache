@@ -20,7 +20,7 @@ import type {
   Miss,
   Range,
 } from "../types";
-import { AuthState } from "./auth";
+import { type AuthRefusal, AuthState } from "./auth";
 
 /** How a fetch ended, as every get awaiting it sees it (§4.9). */
 type Outcome =
@@ -360,19 +360,29 @@ export class Orchestrator {
       });
       return await this.#loading;
     }
-    const url = await this.#loading;
-    // A joining tab with other material takes the updateAuth path once the
-    // module is there, so its hook hears it and the generation advances.
-    // Every value that is not the identical one counts as other material on
-    // purpose: the generation must advance for any credential that may be
-    // new, so a late 401 under the old one is ignored (step 11, R4-2). The
-    // join's update then skips material already refused (#update, step 133).
-    if (
-      config.context !== undefined &&
-      !Object.is(config.context, this.#context)
-    ) {
-      await this.#update(config.context, true);
-    }
+    // A joining tab with other material takes the updateAuth path, so its
+    // hook hears it and the generation advances. Every value that is not the
+    // identical one counts as other material on purpose: the generation must
+    // advance for any credential that may be new, so a late 401 under the
+    // old one is ignored (step 11, R4-2). The join's update then skips
+    // material already refused (#update, step 133). A join never restores
+    // auth (#106 C, step 142); a join that takes no update waits for the
+    // updates queued before it, so the server decides what the tab is told
+    // after them. Both are decided and queued when the join arrives, before
+    // the import is awaited: an update taken while the first import runs
+    // comes after the join's, and the join waits only for its own turn and
+    // those before it (post-round-8 settle, SR8-F1). The update itself runs
+    // once the module is there, and not at all if the import fails.
+    const loading = this.#loading;
+    const wait =
+      config.context !== undefined && !Object.is(config.context, this.#context)
+        ? this.#update(config.context, true)
+        : this.#authUpdate;
+    // Observed at once: `wait` is not awaited while the import runs, nor at
+    // all once it fails.
+    wait.catch(() => {});
+    const url = await loading;
+    await wait;
     return url;
   }
 
@@ -427,16 +437,25 @@ export class Orchestrator {
    * that landed first stays in place (step 133). The rule is checked when
    * the update's turn comes, so the hook never hears material refused by
    * then, and again after the hook, since a refusal may land while it runs.
-   * A client's updateAuth is always applied.
+   * A client's updateAuth is always applied. Only a client's update
+   * restores auth; a join's switches the context and the generation and
+   * leaves the state as it was.
    */
   #update(context: unknown, joining: boolean): Promise<void> {
     // Pure pull-model worker: nothing to deliver to, nothing to remember
     // (§4.9: a no-op without a fetcher), so a later first load starts clean.
-    if (this.#loading === undefined) return Promise.resolve();
+    const loading = this.#loading;
+    if (loading === undefined) return Promise.resolve();
     const refused = () => joining && this.#auth.wasRefused(context);
     const apply = async () => {
       // The first import may still be in flight: the hook must hear this.
-      await this.#loading?.catch(() => {});
+      // An update taken while it runs changes nothing if it fails; the next
+      // first load starts clean.
+      try {
+        await loading;
+      } catch {
+        return;
+      }
       if (refused()) return;
       this.#transitioning = true;
       try {
@@ -451,7 +470,7 @@ export class Orchestrator {
       if (refused()) return;
       this.#context = context;
       this.#authGeneration++;
-      this.#auth.restore();
+      if (!joining) this.#auth.restore();
     };
     const next = this.#authUpdate.then(apply, apply);
     this.#authUpdate = next.catch(() => {});
@@ -563,6 +582,31 @@ export class Orchestrator {
   /** Gets currently subscribed to auth invalidation (diagnostics and tests). */
   get authWaiters(): number {
     return this.#auth.waiterCount;
+  }
+
+  /**
+   * Resolves when the auth updates queued so far have been applied or
+   * skipped; never rejects. A connection that names no fetcher waits for
+   * it before it is ready, as a join through load does (step 142, N142).
+   */
+  settled(): Promise<void> {
+    return this.#authUpdate;
+  }
+
+  /**
+   * A clearAll ran (step 142, S1.1): ends the auth episode, if one is open
+   * (AuthState.endEpisode).
+   */
+  endAuthEpisode(): void {
+    this.#auth.endEpisode();
+  }
+
+  /**
+   * The authInvalid payload while auth is invalid, undefined while it is
+   * valid: what the server sends a connection that becomes ready (step 142).
+   */
+  get authRefusal(): AuthRefusal | undefined {
+    return this.#auth.refusal;
   }
 
   /**

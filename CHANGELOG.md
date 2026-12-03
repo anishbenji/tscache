@@ -26,6 +26,12 @@ does.
   missing or hidden (an older engine, webpack without module output, Rspack, or
   a wrapped non-module worker), the string is still resolved against the worker
   script's URL as before; see the known limits in `docs/releases/0.3.0.md`.
+- A tab that connects to a SharedWorker while credentials are already invalid
+  now receives `authInvalid` on connect instead of staying silently
+  `auth-pending`, and opening a new tab no longer resumes fetching without
+  `updateAuth`. `clearAll()` ends the invalid-credentials state in the worker
+  it clears, so a tab that connects to that worker after a logout does not hear
+  the previous session's refusal.
 
 ## [0.2.0] - 2026-11-17
 

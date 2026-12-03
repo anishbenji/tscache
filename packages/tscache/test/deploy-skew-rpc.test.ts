@@ -18,6 +18,7 @@ import {
   type MessagePortLike,
   PROTOCOL_VERSION,
   type WireError,
+  WORKER_FEATURES,
 } from "../src/rpc/protocol";
 import { RpcServer } from "../src/rpc/server";
 import type { CacheConfig, MemoryStats } from "../src/types";
@@ -68,6 +69,15 @@ const fetcherModule = (tag: string) =>
   `)}`;
 const moduleA = fetcherModule("a");
 const moduleB = fetcherModule("b");
+const refusingModule = `data:text/javascript,${encodeURIComponent(`
+  export default {
+    async fetch() {
+      const error = new Error("401");
+      error.code = "tscache:auth-invalid";
+      throw error;
+    },
+  };
+`)}`;
 
 const plain: CacheConfig = config({ id: "plain", persist: false });
 
@@ -89,13 +99,15 @@ function shared(
 }
 
 /** A connected port of `server`, with the events it receives. */
-async function connect(server: RpcServer, module?: string) {
+async function connect(server: RpcServer, module?: string, context?: unknown) {
   const channel = new MessageChannel();
   const port = channel.port1 as MessagePortLike;
   server.attach(port);
   const client = await PortClient.connect(
     channel.port2 as MessagePortLike,
-    module === undefined ? {} : { fetcher: { module } },
+    module === undefined
+      ? {}
+      : { fetcher: { module, ...(context === undefined ? {} : { context }) } },
   );
   const events: Evt[] = [];
   client.on((evt) => events.push(evt));
@@ -383,6 +395,53 @@ describe("15: the superseded event (N129, N132)", () => {
     expect(a1.events).toEqual(expected);
   });
 
+  it("C6: a late join hears superseded before its authInvalid replay (step 142)", async () => {
+    const server = new RpcServer(
+      new Engine(),
+      LIB_VERSION,
+      undefined,
+      undefined,
+      {
+        features: WORKER_FEATURES,
+      },
+    );
+    const join = async (context: string) => {
+      const channel = new MessageChannel();
+      server.attach(channel.port1 as MessagePortLike);
+      const client = await PortClient.connect(
+        channel.port2 as MessagePortLike,
+        {
+          fetcher: { module: refusingModule, context },
+        },
+      );
+      open.push(client);
+      return client;
+    };
+    const a = await join("old");
+    await a.request("cache", plain);
+    expect(
+      await a.request("get", {
+        cacheId: plain.id,
+        range: { start: 0, end: 0 },
+      }),
+    ).toMatchObject({
+      misses: [{ range: { start: 0, end: 0 }, reason: "auth-pending" }],
+    });
+    server.supersede({ lib: "9.9.9" });
+
+    const c = await join("old");
+    await barrier(c);
+    expect(c.takeKept(() => {})).toEqual([
+      supersededEvt("9.9.9"),
+      {
+        t: "evt",
+        scope: "client",
+        event: "authInvalid",
+        payload: { error: { name: "Error", message: "401" }, context: "old" },
+      },
+    ]);
+  });
+
   it("sets client.superseded before its listeners run, once, and prints one note in development", async () => {
     vi.stubEnv("NODE_ENV", "development");
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
@@ -625,6 +684,137 @@ describe("15: the superseded event (N129, N132)", () => {
 });
 
 describe("16: clearAll across workers (N135)", () => {
+  it("E: clearAll from another worker ends the receiving worker's auth episode (step 142)", async () => {
+    const bus = fakeChannels();
+    const store = new MemoryStore();
+    const sender = shared(bus, {}, store);
+    const receiver = shared(bus, {}, store);
+    const a = await connect(sender.server);
+    const b = await connect(receiver.server, refusingModule, "session-a");
+    await b.client.request("cache", plain);
+    const range = { start: 0, end: 0 };
+    expect(
+      await b.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    const refusal = {
+      t: "evt",
+      scope: "client",
+      event: "authInvalid",
+      payload: {
+        error: { name: "Error", message: "401" },
+        context: "session-a",
+      },
+    };
+    expect(b.events.filter(({ event }) => event === "authInvalid")).toEqual([
+      refusal,
+    ]);
+
+    await a.client.request("clearAll", {});
+    await barrier(b.client);
+    expect(b.events.map(({ event }) => event)).toContain("cacheCleared");
+
+    const c = await connect(receiver.server);
+    await barrier(c.client);
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([]);
+
+    expect(
+      await c.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([
+      refusal,
+    ]);
+  });
+
+  it("E2: the relayed clearAll ends the receiving worker's auth episode before its disk clear settles (step 142, R4-1)", async () => {
+    const bus = fakeChannels();
+    // The receiver's own store, so its gate holds only the receiver's disk clear.
+    const receiverStore = new MemoryStore();
+    const sender = shared(bus, {}, new MemoryStore());
+    const receiver = shared(bus, {}, receiverStore);
+    const a = await connect(sender.server);
+    const b = await connect(receiver.server, refusingModule, "session-a");
+    await b.client.request("cache", plain);
+    const range = { start: 0, end: 0 };
+    expect(
+      await b.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    expect(b.events.map(({ event }) => event)).toContain("authInvalid");
+
+    const gate = receiverStore.gate("clearAll");
+    await a.client.request("clearAll", {});
+    await gate.entered;
+    // The receiver's disk clear is held open.
+    await barrier(b.client);
+    expect(b.events.map(({ event }) => event)).toContain("cacheCleared");
+
+    const c = await connect(receiver.server);
+    await barrier(c.client);
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([]);
+
+    gate.release();
+    // The receiver relays once its disk clear settled: two posts of the
+    // sender's, one of the receiver's.
+    await vi.waitFor(
+      () =>
+        expect(bus.posts.filter(({ t }) => t === "clearAll")).toHaveLength(3),
+      { timeout: 4000, interval: 1 },
+    );
+    await barrier(c.client);
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([]);
+  });
+
+  it("E3: auth is valid again at the relayed clearAll's memory clear, before its disk clear settles (step 142, R8-3)", async () => {
+    // Codex round 8, R8-3: E2 checks that the refusal is forgotten; this
+    // checks that fetching resumes too, while the disk clear is still held.
+    const bus = fakeChannels();
+    const receiverStore = new MemoryStore();
+    const sender = shared(bus, {}, new MemoryStore());
+    const receiver = shared(bus, {}, receiverStore);
+    const a = await connect(sender.server);
+    const b = await connect(receiver.server, refusingModule, "session-a");
+    await b.client.request("cache", plain);
+    const range = { start: 0, end: 0 };
+    expect(
+      await b.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    expect(b.events.map(({ event }) => event)).toContain("authInvalid");
+
+    const gate = receiverStore.gate("clearAll");
+    try {
+      await a.client.request("clearAll", {});
+      await gate.entered;
+      // The receiver's disk clear is held open.
+      await barrier(b.client);
+      expect(b.events.map(({ event }) => event)).toContain("cacheCleared");
+
+      const c = await connect(receiver.server);
+      // No refusal is replayed to the new tab, so the one it hears below
+      // comes from its own get.
+      await barrier(c.client);
+      expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual(
+        [],
+      );
+      // The refusing fetcher answers only a fetch that was issued: the fresh
+      // refusal proves auth was valid again while the disk clear is held.
+      expect(
+        await c.client.request("get", { cacheId: plain.id, range }),
+      ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+      expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([
+        {
+          t: "evt",
+          scope: "client",
+          event: "authInvalid",
+          payload: {
+            error: { name: "Error", message: "401" },
+            context: "session-a",
+          },
+        },
+      ]);
+    } finally {
+      gate.release();
+    }
+  });
+
   it("a worker hearing another's clearAll clears memory and disk for each message, and relays once", async () => {
     const bus = fakeChannels();
     const store = new MemoryStore();

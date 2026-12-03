@@ -19,6 +19,7 @@ import {
 } from "../engine/engine";
 import { ProtocolMismatchError, show, TscacheError } from "../errors";
 import { toMs } from "../grid";
+import { authInvalidEvt } from "../orchestrator/auth";
 import { Orchestrator } from "../orchestrator/orchestrator";
 import type {
   CacheConfig,
@@ -308,8 +309,7 @@ export class RpcServer {
    * memory clear rethrows (N22) has no caller to reach.
    */
   channelClear(clearId: string): void {
-    const clearMemory = () =>
-      this.#caused(undefined, () => this.#engine.clearAll());
+    const clearMemory = () => this.#clearMemory(undefined);
     const persistence = this.#persistence;
     try {
       if (persistence === undefined) clearMemory();
@@ -437,6 +437,10 @@ export class RpcServer {
       }
       // Installed, whether or not this connection is still there.
       this.#installed(url);
+    } else {
+      // No fetcher named: the auth updates queued before this init still
+      // decide what it is told after init-ok (N142, security lane 1).
+      await this.#orchestrator.settled();
     }
     if (!this.#connections.has(connection)) return;
     connection.ready = true;
@@ -463,15 +467,20 @@ export class RpcServer {
 
   /**
    * What follows an init-ok (step 135): a connection that joins a
-   * superseded worker is told right away, and the server's first init is
-   * reported to its entry, with the fetcher module installed by then and
-   * the first constructor URL, if any. A module installed later is reported
-   * by `#installed`.
+   * superseded worker is told right away, and one that joins while auth is
+   * invalid is sent the last refusal's authInvalid after it (step 142). Both
+   * run in the step that makes the connection ready, so it hears each flip
+   * once: from the broadcast or from this replay. The server's first init is
+   * reported to its entry, with the fetcher module installed by then and the
+   * first constructor URL, if any. A module installed later is reported by
+   * `#installed`.
    */
   #afterInit(connection: Connection): void {
     if (this.#superseded !== undefined) {
       this.#send(connection, this.#supersededEvt(this.#superseded));
     }
+    const refusal = this.#orchestrator.authRefusal;
+    if (refusal !== undefined) this.#send(connection, authInvalidEvt(refusal));
     const onFirstInit = this.#onFirstInit;
     if (onFirstInit === undefined) return;
     this.#onFirstInit = undefined;
@@ -607,12 +616,22 @@ export class RpcServer {
    * clear runs under the request's id, also when the persistence defers it.
    */
   #clearAll(requestId: string): unknown {
-    const clearMemory = () =>
-      this.#caused(requestId, () => this.#engine.clearAll());
+    const clearMemory = () => this.#clearMemory(requestId);
     const persistence = this.#persistence;
     return persistence === undefined
       ? clearMemory()
       : persistence.clearAll(clearMemory);
+  }
+
+  /**
+   * A clearAll's memory clear, of this worker or relayed (N135): it ends
+   * the auth episode first (step 142, S1.1), so a listener error the clear
+   * rethrows (N22) cannot skip that, then empties every cache under
+   * `requestId`.
+   */
+  #clearMemory(requestId: string | undefined): void {
+    this.#orchestrator.endAuthEpisode();
+    this.#caused(requestId, () => this.#engine.clearAll());
   }
 
   /** Runs an engine call with `requestId` as the cause of its changes. */

@@ -452,7 +452,9 @@ export type WorkerFeature =
 /** Three scopes, one channel (N5, §2.7). */
 export interface ClientEvents {
   /**
-   * Fetcher signalled auth failure; broadcast to all tabs (step ⑪).
+   * Fetcher signalled auth failure; broadcast to every tab connected to the
+   * worker whose fetch was refused (step ⑪), and sent once to a tab that
+   * connects to that worker while auth is invalid (step 142).
    * `context` is the fetcher context the refused fetch was issued with
    * (N33), so a tab refreshes only when its credential is the refused one.
    */

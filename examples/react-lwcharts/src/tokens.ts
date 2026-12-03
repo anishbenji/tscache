@@ -36,10 +36,15 @@ export function saveTokens(tokens: StoredTokens): void {
   localStorage.setItem(KEY, JSON.stringify(tokens));
 }
 
-async function post(path: string, body?: unknown): Promise<Response> {
+async function post(
+  path: string,
+  body?: unknown,
+  signal: AbortSignal | null = null,
+): Promise<Response> {
   const response = await fetch(path, {
     method: "POST",
     body: JSON.stringify(body ?? {}),
+    signal,
   });
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);
   return response;
@@ -58,11 +63,21 @@ export async function currentTokens(): Promise<StoredTokens> {
   return parse(localStorage.getItem(KEY)) ?? signIn();
 }
 
+/**
+ * How long a refresh may take before it fails. A logout waits for a refresh
+ * in progress, so the refresh must be bounded. The mock backend answers
+ * within its latency, at most 60 s, so the demo never reaches this bound;
+ * pick one that fits your backend.
+ */
+const REFRESH_TIMEOUT_MS = 90_000;
+
 /** Exchanges a refresh token for new tokens; each works once. */
 export async function refreshTokens(
   refresh: string,
 ): Promise<{ access: string; refresh: string }> {
-  return (await post("/api/auth/refresh", { refresh })).json();
+  // The signal bounds the response body too, not only its headers.
+  const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
+  return (await post("/api/auth/refresh", { refresh }, signal)).json();
 }
 
 export function toContext(access: string): ExampleContext {

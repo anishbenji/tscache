@@ -58,13 +58,17 @@ current.on("workerLost", recover);
 // #endregion lost
 
 // #region auth
-const stop = client.on("authInvalid", ({ context }) => {
-  console.log("refused context", context);
-  // Refresh the credential, then hand it to the fetcher in every worker.
+const stop = client.on("authInvalid", () => {
+  // Never log the refused context: it holds the credential.
+  console.log("credentials refused");
+  // Refresh the credential, then hand it to this client's worker; the
+  // listener of each tab does the same for its own worker.
   void client.updateAuth({ token: "fresh-token" });
 });
-stop(); // on() returns the unsubscribe; off(event, fn) works too
+// on() returns the unsubscribe: call stop() at teardown; off(event, fn)
+// works too.
 // #endregion auth
+stop();
 
 // #region clear-all
 // Empties every cache of the worker: with a SharedWorker, for every tab.

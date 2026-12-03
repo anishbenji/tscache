@@ -102,7 +102,10 @@ export interface TscacheClient {
    * clear, the caller's and each one the relay reached, loads no stored
    * records for the rest of its life, so a persisted cache it first opens
    * afterwards starts empty. The logout's limits are in the persistence guide,
-   * "Sensitive data and logout" (site/guides/persistence.md).
+   * "Sensitive data and logout" (site/guides/persistence.md). While
+   * credentials are invalid it also ends that auth episode, and the context
+   * in place stays, so a logout replaces the context with `updateAuth` first
+   * (the same section).
    */
   clearAll(): Promise<void>;
   /** Delivers new auth material to the fetcher (step ⑪). */

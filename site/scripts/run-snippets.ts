@@ -8,9 +8,9 @@
 //
 // Bun is not a browser, so the page's environment is stood in for by
 // shims (installShims): the bundler's `?worker&url` and `?fetcher`
-// imports, a page origin for relative URLs, an EventSource, and no
-// workers, so every client falls back to in-process, as the chain does
-// where workers are missing.
+// imports, a page origin for relative URLs, an EventSource, Web Locks,
+// and no workers, so every client falls back to in-process, as the chain
+// does where workers are missing.
 
 import { readdirSync } from "node:fs";
 import {
@@ -18,6 +18,7 @@ import {
   decodeSnapshot,
   type EncodedSnapshot,
   type GetResult,
+  type TscacheClient,
 } from "@anishbenji/tscache";
 import type { FetchRequest } from "@anishbenji/tscache/fetcher";
 import { createBackend } from "@examples/mock-backend/backend";
@@ -27,6 +28,7 @@ import {
   decodeColumns,
   encodeColumns,
 } from "@examples/mock-backend/columns";
+import { listenerOutput } from "./listener-output";
 
 const SNIPPETS = new URL("../snippets/", import.meta.url);
 const FETCHER = new URL("fetcher.ts", SNIPPETS).href;
@@ -180,6 +182,72 @@ class TestEventSource extends EventTarget {
   }
 }
 
+/** A lock as a granted request's callback receives it. */
+interface TestLock {
+  name: string;
+}
+
+/**
+ * A stand-in for `navigator.locks`: exclusive locks only, granted in request
+ * order, and the `ifAvailable` option, whose callback receives null while
+ * the name is held or awaited.
+ */
+class TestLocks {
+  /** The requests that wait for their lock, by name; probes are not listed. */
+  readonly requested: string[] = [];
+  readonly #tails = new Map<string, Promise<unknown>>();
+  /** Requests per name that hold the lock or wait for it. */
+  readonly #live = new Map<string, number>();
+
+  request<T>(name: string, callback: () => T | Promise<T>): Promise<T>;
+  request<T>(
+    name: string,
+    options: { ifAvailable: true },
+    callback: (lock: TestLock | null) => T | Promise<T>,
+  ): Promise<T>;
+  request<T>(
+    name: string,
+    ...args:
+      | [() => T | Promise<T>]
+      | [{ ifAvailable: true }, (lock: TestLock | null) => T | Promise<T>]
+  ): Promise<T> {
+    if (args.length === 1) {
+      this.requested.push(name);
+      return this.#exclusive(name, args[0]);
+    }
+    const callback = args[1];
+    if ((this.#live.get(name) ?? 0) > 0) {
+      return Promise.resolve().then(() => callback(null));
+    }
+    return this.#exclusive(name, () => callback({ name }));
+  }
+
+  #exclusive<T>(name: string, callback: () => T | Promise<T>): Promise<T> {
+    this.#live.set(name, (this.#live.get(name) ?? 0) + 1);
+    // The lock is released as the callback settles, before its caller
+    // resumes.
+    const hold = async () => {
+      try {
+        return await callback();
+      } finally {
+        this.#live.set(name, (this.#live.get(name) ?? 1) - 1);
+      }
+    };
+    const result = (this.#tails.get(name) ?? Promise.resolve()).then(
+      hold,
+      hold,
+    );
+    this.#tails.set(
+      name,
+      result.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return result;
+  }
+}
+
 function installShims(): void {
   // What a bundler gives these imports: a worker URL nothing will load
   // (there are no workers below), and the fetcher module's file URL.
@@ -209,6 +277,12 @@ function installShims(): void {
     );
   globalThis.fetch = Object.assign(pageFetch, realFetch);
   page.EventSource = TestEventSource;
+  // Web Locks, one holder at a time per name, in request order: the logout
+  // snippet takes the lock the refresh snippet takes.
+  Object.defineProperty(navigator, "locks", {
+    value: new TestLocks(),
+    configurable: true,
+  });
 }
 
 /** The last six hours, ending on the bar forming now. */
@@ -541,7 +615,26 @@ const RUNS: Record<string, Run> = {
     checkColumns(result, CANDLE_FIELDS);
   },
   async "client.ts"(logs) {
-    await load("client.ts");
+    // Its authInvalid listener is stopped before any read, so it never
+    // hears a refusal here: keep it as on() registers it, to call it below.
+    const { createClient } = await import("@anishbenji/tscache");
+    const probe = await createClient({ mode: "in-process" });
+    await probe.dispose();
+    const client = Object.getPrototypeOf(probe) as TscacheClient;
+    type Listener = (payload: unknown) => unknown;
+    type On = (this: TscacheClient, event: string, fn: Listener) => () => void;
+    const on = client.on;
+    const listeners: Listener[] = [];
+    const recording: On = function (event, fn) {
+      if (event === "authInvalid") listeners.push(fn);
+      return (on as unknown as On).call(this, event, fn);
+    };
+    client.on = recording as unknown as TscacheClient["on"];
+    try {
+      await load("client.ts");
+    } finally {
+      client.on = on;
+    }
     // Its modeFallback listener reports each step down to in-process; the
     // client delivers those steps on a timer after createClient resolves.
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -549,6 +642,23 @@ const RUNS: Record<string, Run> = {
     check(
       steps.length === 2 && String(steps[1]?.[0]).endsWith("using in-process"),
       `logged ${JSON.stringify(logs)}`,
+    );
+    // The listener logs a refusal without its context, which holds the
+    // credential (step 142, R7-3 and R8-4).
+    const secret = "sentinel-secret-token-r8";
+    const [listener] = listeners;
+    check(
+      listener !== undefined && listeners.length === 1,
+      `${listeners.length} authInvalid listeners`,
+    );
+    const said = await listenerOutput(
+      listener,
+      { error: { name: "Error", message: "401" }, context: { token: secret } },
+      logs,
+    );
+    check(
+      said.includes("credentials refused") && !said.includes(secret),
+      `the authInvalid listener logged ${said}`,
     );
   },
   async "cache.ts"() {
@@ -710,7 +820,250 @@ const RUNS: Record<string, Run> = {
     check(!persisted, "an in-process client claims to persist");
     await cache.put({ timestamps: [0], fields: { close: [1], volume: [2] } });
     check(typeof (await keepStorage()) === "boolean", "no answer to persist()");
-    await logout(client);
+    const locks = navigator.locks as unknown as TestLocks;
+    // The client as the logout sees it, recording its steps in order and,
+    // at each, whether a request for the lock the logout should hold would
+    // be granted (an ifAvailable probe).
+    let steps: string[] = [];
+    let lockName = "tscache-auth-refresh";
+    let free: boolean[] = [];
+    // The context each switch was given: a logout signs out, so it must pass
+    // undefined, never the previous session's context.
+    let contexts: unknown[] = [];
+    const signedOut = () => {
+      const given = contexts.map((context) =>
+        context === undefined ? "undefined" : JSON.stringify(context),
+      );
+      check(
+        contexts.length === 1 && contexts[0] === undefined,
+        `the logout switched to ${given.join() || "nothing"}`,
+      );
+    };
+    const step = async (name: string) => {
+      steps.push(name);
+      free.push(
+        await locks.request(lockName, { ifAvailable: true }, (lock) => !!lock),
+      );
+    };
+    // A step the runner holds open settles only when the runner releases it.
+    const holds: { updateAuth?: Promise<void>; clearAll?: Promise<void> } = {};
+    const recorded = {
+      updateAuth: async (context: unknown) => {
+        contexts.push(context);
+        await step("updateAuth");
+        await holds.updateAuth;
+        return client.updateAuth(context);
+      },
+      clearAll: async () => {
+        await step("clearAll");
+        await holds.clearAll;
+        return client.clearAll();
+      },
+    } as unknown as TscacheClient;
+    const remove = () => step("remove");
+    const allSteps = "remove,updateAuth,clearAll";
+    // A refresh holds the lock: the logout waits for it, then holds the
+    // lock itself through every step, so no refresh runs in between.
+    let release = () => {};
+    const refreshing = locks.request(
+      lockName,
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const loggingOut = logout(recorded, remove);
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+    check(
+      steps.length === 0,
+      `the logout ran ${steps.join()} during a refresh`,
+    );
+    release();
+    await refreshing;
+    await loggingOut;
+    check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+    signedOut();
+    check(
+      free.every((granted) => !granted),
+      `the logout released its lock before a step: ${JSON.stringify(free)}`,
+    );
+    check(
+      locks.requested.join() === "tscache-auth-refresh,tscache-auth-refresh",
+      `the logout took the locks ${JSON.stringify(locks.requested)}`,
+    );
+    // The refresh's own lock name, when the app passes one.
+    steps = [];
+    contexts = [];
+    free = [];
+    lockName = "app-refresh";
+    await logout(recorded, remove, { lockName });
+    check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+    signedOut();
+    check(
+      free.every((granted) => !granted),
+      `the logout released its lock before a step: ${JSON.stringify(free)}`,
+    );
+    check(
+      locks.requested.at(-1) === "app-refresh",
+      `the logout took the locks ${JSON.stringify(locks.requested)}`,
+    );
+    // The logout holds the lock until each step has settled, not only while
+    // it enters them: with the switch, then the clear, held open, the logout
+    // stays pending and a second request for the lock stays queued. Every
+    // stand-in settles on microtasks, so a macrotask turn lets anything that
+    // is not held run to its end.
+    const drained = () => new Promise<void>((resolve) => setImmediate(resolve));
+    steps = [];
+    contexts = [];
+    free = [];
+    lockName = "tscache-auth-refresh";
+    let releaseSwitch = () => {};
+    holds.updateAuth = new Promise<void>((resolve) => {
+      releaseSwitch = resolve;
+    });
+    let releaseClear = () => {};
+    holds.clearAll = new Promise<void>((resolve) => {
+      releaseClear = resolve;
+    });
+    // How the logout settled, read through a function: a check() narrows a
+    // variable it compares, which the callbacks below change later.
+    let settledAs = "pending";
+    const loggedOut = () => settledAs;
+    const heldLogout = logout(recorded, remove).then(
+      () => {
+        settledAs = "resolved";
+      },
+      (error: unknown) => {
+        settledAs = `rejected: ${String(error)}`;
+      },
+    );
+    await drained();
+    let competed = false;
+    const competing = locks.request(lockName, () => {
+      competed = true;
+    });
+    await drained();
+    check(
+      steps.join() === "remove,updateAuth",
+      `with the switch held, the logout ran ${steps.join()}`,
+    );
+    check(
+      loggedOut() === "pending",
+      `with the switch held, the logout ${loggedOut()}`,
+    );
+    check(!competed, "a second lock request ran while the switch was held");
+    releaseSwitch();
+    await drained();
+    check(
+      steps.join() === allSteps,
+      `with the clear held, the logout ran ${steps.join()}`,
+    );
+    check(
+      loggedOut() === "pending",
+      `with the clear held, the logout ${loggedOut()}`,
+    );
+    check(!competed, "a second lock request ran while the clear was held");
+    releaseClear();
+    await heldLogout;
+    await competing;
+    check(loggedOut() === "resolved", `the released logout ${loggedOut()}`);
+    signedOut();
+    check(competed, "the second lock request never ran");
+    check(
+      free.every((granted) => !granted),
+      `the logout released its lock before a step: ${JSON.stringify(free)}`,
+    );
+    delete holds.updateAuth;
+    delete holds.clearAll;
+    // A removal that rejects skips the switch, still clears under the lock,
+    // and rejects.
+    steps = [];
+    free = [];
+    const failure = new Error("the store refused");
+    const outcome = await logout(recorded, async () => {
+      await step("remove");
+      throw failure;
+    }).then(
+      () => "resolved",
+      (error: unknown) => error,
+    );
+    check(outcome === failure, `the failed logout settled with ${outcome}`);
+    check(steps.join() === "remove,clearAll", `the logout ran ${steps.join()}`);
+    check(
+      free.every((granted) => !granted),
+      `the logout released its lock before a step: ${JSON.stringify(free)}`,
+    );
+    // A switch that rejects still clears under the lock, and the logout
+    // rejects with it: the earlier context may still be in place.
+    steps = [];
+    contexts = [];
+    free = [];
+    const switchFailure = new Error("the switch failed");
+    const refusingSwitch = {
+      updateAuth: async (context: unknown) => {
+        contexts.push(context);
+        await step("updateAuth");
+        throw switchFailure;
+      },
+      clearAll: recorded.clearAll,
+    } as unknown as TscacheClient;
+    const switched = await logout(refusingSwitch, remove).then(
+      () => "resolved",
+      (error: unknown) => error,
+    );
+    check(
+      switched === switchFailure,
+      `the logout whose switch failed settled with ${switched}`,
+    );
+    check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+    signedOut();
+    check(
+      free.every((granted) => !granted),
+      `the logout released its lock before a step: ${JSON.stringify(free)}`,
+    );
+    // Without Web Locks (an insecure context) the same steps run unlocked.
+    const taken = locks.requested.length;
+    Reflect.deleteProperty(navigator, "locks");
+    try {
+      check(!("locks" in navigator), "navigator.locks is still there");
+      steps = [];
+      contexts = [];
+      await logout(recorded, remove);
+      check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+      signedOut();
+    } finally {
+      Object.defineProperty(navigator, "locks", {
+        value: locks,
+        configurable: true,
+      });
+    }
+    check(locks.requested.length === taken, "the unlocked logout took a lock");
+    // A lock request refused before the steps began (an opaque origin, a
+    // document no longer fully active) runs the same steps unlocked.
+    const refused = new DOMException("no lock here", "SecurityError");
+    Object.defineProperty(navigator, "locks", {
+      value: { request: () => Promise.reject(refused) },
+      configurable: true,
+    });
+    try {
+      steps = [];
+      contexts = [];
+      const settled = await logout(recorded, remove).then(
+        () => "resolved",
+        (error: unknown) => error,
+      );
+      check(
+        settled === "resolved",
+        `the refused logout settled with ${settled}`,
+      );
+      check(steps.join() === allSteps, `the logout ran ${steps.join()}`);
+      signedOut();
+    } finally {
+      Object.defineProperty(navigator, "locks", {
+        value: locks,
+        configurable: true,
+      });
+    }
     unsubscribe();
     check(logs.length === 0, `unexpected output: ${JSON.stringify(logs)}`);
   },
@@ -963,26 +1316,35 @@ for (const file of unlisted) {
     `✗ ${file}: neither run nor skipped; add it to RUNS or SKIPPED`,
   );
 }
-// The snippets log what they show (log and warn): collect it for the runs to check, and
-// keep the output to the verdicts.
+// The snippets log what they show, through any console method (log, info,
+// debug, warn, error, dir, table, trace and the rest): collect it for the
+// runs to check, and keep the output to the verdicts. `Console` is the
+// constructor, not an output method.
+const sink = console as unknown as Record<string, unknown>;
+const methods = Object.entries(sink).filter(
+  ([key, value]) => key !== "Console" && typeof value === "function",
+);
 const log = console.log;
-const warn = console.warn;
+const error = console.error;
 for (const [name, run] of Object.entries(RUNS)) {
   const logs: unknown[][] = [];
-  console.log = console.warn = (...line: unknown[]) => logs.push(line);
+  for (const [key] of methods) {
+    sink[key] = (...line: unknown[]) => logs.push(line);
+  }
+  let print = log;
+  let verdict = `ok   ${name}`;
   try {
     await run(logs);
-    console.log = log;
-    console.warn = warn;
-    log(`ok   ${name}`);
-  } catch (error) {
-    console.log = log;
-    console.warn = warn;
+  } catch (failure) {
     failed = true;
-    console.error(
-      `✗ ${name}: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    print = error;
+    verdict = `✗ ${name}: ${failure instanceof Error ? failure.message : String(failure)}`;
+  } finally {
+    for (const [key, value] of methods) {
+      sink[key] = value;
+    }
   }
+  print(verdict);
 }
 for (const [name, reason] of Object.entries(SKIPPED)) {
   log(`skip ${name}: ${reason}`);
