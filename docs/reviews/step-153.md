@@ -1,6 +1,6 @@
 # Step 153 — a deferred cleanup for a stop with no store open, and deletion at a late opening (decisions #157 B and #164 A)
 
-Branch: `fix/153-deferred-opening-cleanup` · Planner and implementer: Claude Opus 5.5 · Rounds: 2 · Status: round 2 triaged and fixed, awaiting round 3
+Branch: `fix/153-deferred-opening-cleanup` · Planner and implementer: Claude Opus 5.5 · Rounds: 3 · Status: round 3 triaged and fixed, awaiting round 4
 
 ## Scope
 
@@ -152,6 +152,7 @@ Unchanged, and neither decision reaches it. The flush's deadline stops the cache
 
 - **The clear-only call** (`clear-disk.ts`, N66; dedicated-worker and in-process hostings) closes a connection that opens after its deadline without clearing (`persist-clear-disk.test.ts:156`). After this step the persister and the SharedWorker fallback both clear late and the clear-only call does not. Its rule ("No disk operation starts at or after the deadline") is N66's own; aligning it would be a separate decision.
 - **A cleanup that expires queued behind a hung write with the store open** never issues its delete: there is no late opening to trigger it. Records can remain, which §4.10.1 already allows; #164 A does not cover it.
+- **A first `clearAll` that expires queued behind a hung write with the store open** issues no `store.clearAll()`, as on `main`: there is no late opening, so nothing is owed. It is the same residual as the queued cleanup above, not #164 A (round 3: the fix covers an opening that resolves after the deadline, whichever of the writer's timer and the opening's continuation runs first).
 
 ### 7. `persist-orders.ts` (bounds 3 and 5)
 
@@ -497,3 +498,45 @@ The unconditional reset saved 1 B on one entry and was not kept. `worker:lazy` i
 ### Security run 3 docs
 
 `docs/architecture.md` (§4.10.6 `clearAll` Failure: the later clear, should it reach its deadline before calling `store.clearAll()`, issues the owed clear then; property (n), the same in one clause); `docs/INDEX.md`: `docs/architecture.md` 432.9 → 433.0 KB (`wc -c`). §4.10.6 Stopping already says the cleanup's write is not issued when "a later `clearAll` job then clears in its place", which still holds. `bun run docs:check` passed.
+
+## Round 3
+
+Codex round 3 (`gpt-6.2-sol`, high, `--reuse-ci`, on `ba001ec4`) raised one P0, R3-1; verdict "block". The Fable 5.2 finding check `153-check-3` found it valid and raised a P1 sibling, R3-2, with the same cause. One change, the unified invariant below, closes both.
+
+| #    | Sev | Finding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Check-3 | Decision | Resolution                                                                                                                                                                                                                                                                                                                                                                         |
+| ---- | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R3-1 | P0  | A first `clearAll()`, queued behind a cleanup waiting for the store's opening, or alone, can be lost when the opening resolves after its deadline but before the writer's timer runs: `#late` finds nothing owed because the writer has not yet expired the clear; `#startOpening` then clears `#opening`, and the timer's step expires the clear with nothing owed. The call answers and no `store.clearAll()` is ever issued, so the logout records stay. With a cleanup ahead of it, that cleanup's continuation still finds itself current and writes, so the log holds one stray `write` | valid   | accepted | The unified invariant (below). Fail-first tests "a clearAll past its deadline when the opening resolves clears then" (before the fix: `expected [] to deeply equal [ 'clearAll' ]`) and "a clearAll past its deadline behind an expired cleanup clears alone when the opening resolves" (before the fix: `expected [ 'write' ] to deeply equal [ 'clearAll' ]`). Commit `36caf5e3` |
+| R3-2 | P1  | The same order for cleanups (Fable `153-check-3`): with two caches whose flushes expired waiting for the opening, `persist`'s cleanup is running and `B`'s queued, both past their deadlines when the opening resolves before the timer. `persist`'s continuation still writes; `B`'s cleanup is expired later with nothing owed, so `B`'s records stay. When the timer runs first, both are owed and both write (L2)                                                                                                                                                                         | raised  | accepted | The same change. Fail-first test "a queued cleanup past its deadline when the opening resolves deletes then" (before the fix: `expected [ 'persist' ] to deeply equal [ 'persist', 'B' ]`). Commit `36caf5e3`                                                                                                                                                                      |
+
+**The unified invariant** (Codex round 3 and Fable `153-check-3`). When an opening resolves with a store, the writer first expires every job the clock has already failed, with the store not yet kept and the opening still under way; only then is the store kept and `#owed` drained by `#late`. An opening that resolves before the writer's timer then behaves as one that resolves after it, for every running or queued deletion, a cleanup or a clear. `persister.ts`:
+
+- `#expireDue(now)`: the first three statements of `#step` (an overdue `#current`, `#overdue`, `#sweep`), moved into a helper; `#step` calls it, unchanged in behaviour.
+- `#startOpening`, when the store is kept: `this.#atomically(() => this.#expireDue(this.#now()))` before `this.#store = store` and `#late(store)`. `#expire` sees `#opening` set, so each expired deletion is owed; `#late` then sees the owed clear, or the owed cleanups, as when the timer ran first.
+- `#lateClear` and `#late`'s deadline clause are kept: they cover a deadline that passes after the resolution (S3.1). No `#pump()` call is added, so a due job is not started from here.
+
+The spec needs no change: §4.10.6 Stopping (A late opening) already says "a cleanup whose deadline passes while the store's opening is under way, running or still queued ... when that opening resolves with a store, the cleanup's `write` is issued then", and `clearAll` Failure the same for a clear. Before the fix the code met that text only when the writer's timer ran before the opening's continuation.
+
+**Deviations from the brief, and what was checked.**
+
+- **The `#closed` re-check.** The brief asked for the expiry under `if (!this.#closed)`, then `if (this.#closed) store.close()` again after it, in case an `onStopped` callback fired inside `#atomically` called `close()`. `close()` sets `#closed` only after it awaits its drain (`persister.ts`, `close`, `this.#closed = true` after `await`), so no synchronous callback can set it, and the existing `if (this.#closed) store.close(); else { ... }` branch already reads it after the expiry would. The expiry runs inside that `else`, ahead of `this.#store = store`; a comment at the site says why no second check is needed. This also kept `index:lazy:nested` inside its budget (sizes below). `supersede()` from such a callback is covered: `#late` reads `#superseded` when it runs, after the expiry, so it issues no per-cache write and still issues an owed clear.
+- **`#atomically`'s own pump.** The expiry adds no `#pump()`, but `#atomically` runs one at its end when a nested call asked for it: `#clearFailed` and `#stop` call `#pump`, which only sets `#again` inside the step. That is the step the timer would have run (the timer's `#step` also starts due jobs after expiring). A job it starts finds `#store` still undefined and joins the opening in progress through `#storeFor`, so its continuation runs after `#late`: the owed deletions are still the first calls on the store (D7-A). The S3.1 tests pass unchanged.
+- **`#arm()`.** Not called. `#expire` does not disarm the timer, and the timer is armed at the earliest deadline or due time of the jobs before the expiry; removing jobs can only make the next one later, so the armed timer fires no later than needed, and its `#pump` re-arms. When the expiry's own `#pump` runs, it re-arms too.
+
+### Round 3 one-mutant check
+
+In `packages/tscache`, undone with the editor; `git diff packages/tscache/src` showed only the fix after the restore.
+
+- R3-1/R3-2, mutant: the `this.#atomically(() => this.#expireDue(this.#now()))` call removed from `#startOpening` -> `bunx vitest run test/persister- test/persist-`: the three new tests failed (3 of 525; `expected [] to deeply equal [ 'clearAll' ]`, `expected [ 'write' ] to deeply equal [ 'clearAll' ]`, `expected [ 'persist' ] to deeply equal [ 'persist', 'B' ]`); restored & green.
+
+Before the fix, on `ba001ec4`'s code, the same three tests failed with the same messages and the other 522 passed. After the restore: 27 files, 525 tests passed, L1–L14, the S3.1 tests and the event-order files at bound 3 among them; no existing test was changed.
+
+### Round 3 sizes
+
+`bun run build`, then `measureEntry` (`scripts/size-measure.ts`, `browser`), brotli bytes:
+
+| Code                         | `worker:lazy` (budget 7,584) | `index:lazy:nested` (budget 7,152) |
+| ---------------------------- | ---------------------------- | ---------------------------------- |
+| Security run 3 final (above) | 7,065                        | 7,142                              |
+| R3-1 and R3-2 (final)        | 7,079 (505 B left)           | 7,151 (1 B left)                   |
+
+`bun run size`: every entry `ok`. No budget change. `index:lazy:nested` has 1 B left, so the next change to the persister will likely need `budgetFor` there.
