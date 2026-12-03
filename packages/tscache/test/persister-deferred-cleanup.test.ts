@@ -703,6 +703,18 @@ describe("a stop with no store open defers its cleanup (user decision 157 B)", (
     expect(durable.done).toBe(true);
   });
 
+  it("a late opening after the stop deletes nothing until a removal", async () => {
+    const { h, opening } = await additionStop();
+    opening.resolve(h.store);
+    await tick();
+    expect(writes(h.store)).toEqual([]);
+    expect(h.store.records("persist")).toEqual(seeded);
+    await finish(invalidate(h).promise);
+    expect(writes(h.store)).toMatchObject([{ plan: cleanupPlan }]);
+    expect(h.store.records("persist")).toEqual(empty);
+    expect(h.openStore).toHaveBeenCalledTimes(1);
+  });
+
   it("a clearAll in the same step absorbs the cleanup", async () => {
     const { h, opening } = await additionStop();
     const clearing = tracked(clearAll(h));
