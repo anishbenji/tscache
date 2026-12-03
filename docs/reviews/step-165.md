@@ -1,6 +1,6 @@
 # Step 165 — the changelog on the site, the Unreleased workflow, and the backfill since 0.2.0
 
-Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Status: Codex round 8 fixed; awaiting round 9
+Branch: `docs/165-changelog-site` · Reviewer: the director's review ladder · Status: settled [p2-settled] after Codex round 9 (0 P0, 0 valid P1)
 
 ## Scope
 
@@ -1192,3 +1192,13 @@ and the fixed file copied back from a saved copy (`cmp` equal); the file then ra
 
 `bun run ci` runs under the heavy-job lock on the commit that records this section; its result goes
 to the director's report, since recording it here would change the head it ran on.
+
+## Round 9 (Codex gpt-6.2-sol, head 770135cf) — P2-only settlement
+
+Finding check `check-9.md` (claude-fable-5-2): 4 valid, 2 partly, 0 invalid, 0 decision; 0 P0, 0 valid
+P1, no engine invariant or security finding, all six nits. Fixed: R9-1 (the missing-launcher test builds
+its path with `join` and asserts the exact `Error`), R9-3 to R9-5 (`site/guides/persistence.md`,
+`docs/releases/0.3.0.md` and `CHANGELOG.md` drop the "stay within" claim; a record left by a stopped
+worker "can" be loaded; an evicted range reads as never fetched), R9-6 (the redirect clause says "where
+the page can send it" and links the workers guide). Declined (nit): R9-2 needs a UTF-8 BOM whole-file
+`.md` include plus a ranged include omitting an identical anchor; exit code and anchor stay exact, and no repo doc has a BOM.

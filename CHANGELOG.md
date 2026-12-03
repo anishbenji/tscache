@@ -23,9 +23,7 @@ may break the API, a patch release never does.
   evicted page is also deleted from storage at its cache's next successful
   flush, while the cache still persists
   ([Loading](https://anishbenji.github.io/tscache/guides/persistence#loading)),
-  so while one worker writes storage, the bytes of points it stores for each
-  cache stay within what its memory held for that cache at its last
-  successful flush. Where two workers both write storage (below), it can hold
+  but where two workers both write storage (below), it can hold
   the pages of both until a full rewrite by one deletes the other's. Covered
   ranges with no point keep their small records. Without a budget nothing
   changes.
@@ -50,7 +48,8 @@ may break the API, a patch release never does.
   changes either, or the worker URL the page passes, starts a new worker,
   where 0.2.0 refused new tabs with `ConfigError` after a fetcher-only deploy,
   or ran them against the old worker's code. Tabs that agree on all three
-  still share one worker. A worker URL that redirects counts as the URL the
+  still share one worker. A worker URL that redirects, where the page can send
+  it ([details](https://anishbenji.github.io/tscache/guides/workers#one-sharedworker-per-generation)), counts as the URL the
   page passed.
 - **The `superseded` event and `client.superseded`.** When SharedWorkers of
   two deploys run on one origin, the lower-ranked one (the lower tscache

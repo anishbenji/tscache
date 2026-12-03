@@ -56,14 +56,12 @@ and is fetched; it never reads as a confirmed gap.
 With a memory budget ([Memory](/guides/patterns#memory)), a page the worker evicts leaves the disk too:
 its record is deleted by its cache's next successful write-behind flush while the cache still persists.
 If persistence stops first ([Failures](#failures), `'superseded'` included) or the worker ends first, the
-record stays on disk and a later session loads that page. So while one worker writes the database, the
-bytes of points it stores for a cache, and that cache's share of the next session's load, stay within
-what its memory held for the cache at its last successful flush. Two workers of one generation (pages
+record can stay in the database, and a later session can load that page. Two workers of one generation (pages
 passing two fetcher strings,
 [One SharedWorker per generation](/guides/workers#one-sharedworker-per-generation)) both write it, so it
 can hold the pages of both until a full rewrite by one deletes the other's. Flushes are per cache, so
-another cache's flush can succeed first. Once that flush has succeeded, an evicted range is therefore
-fetched again from the backend, in this session and the next. A load larger than the budget keeps only
+another cache's flush can succeed first. Once that flush has succeeded, an evicted range reads as never
+fetched, in this session and the next. A load larger than the budget keeps only
 its newest pages. Ranges that are covered but hold no bar (confirmed gaps) cost no memory, are never
 evicted and keep their small records. Records written under another structure or another `version` are
 not loaded, and the cache writes its own over them.

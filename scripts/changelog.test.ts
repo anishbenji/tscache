@@ -899,8 +899,9 @@ describe("cliffCommand", () => {
   });
 
   it("says how to install git-cliff when the workspace lacks it", () => {
+    const message = `git-cliff is not installed in this workspace (no ${join("/nonexistent-tscache-root/", "node_modules/git-cliff/lib/cli/cli.js")}): run bun install --frozen-lockfile`;
     expect(() => cliffCommand("/nonexistent-tscache-root/")).toThrow(
-      /^git-cliff is not installed in this workspace \(no \/nonexistent-tscache-root\/.*cli\.js\): run bun install --frozen-lockfile$/,
+      new Error(message),
     );
   });
 
