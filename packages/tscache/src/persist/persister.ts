@@ -228,6 +228,12 @@ export class Persister {
    * it, and undefined for a clearAll job that did.
    */
   #owed: (Tracked | undefined)[] = [];
+  /**
+   * The later clearAll job a failed clear's late `store.clearAll()` waits
+   * on, until that job issues its own: one that expires first issues the
+   * late clear then (153-sec-3 S3.1).
+   */
+  #lateClear: Job | undefined;
   /** close() callers waiting for the writer to drain. */
   readonly #drainWaiters: (() => void)[] = [];
   #closing: Promise<void> | undefined;
@@ -917,7 +923,9 @@ export class Persister {
    * owed, also after `supersede()`, unless a later clear is the writer's
    * running job, or its next job still inside its deadline, and runs in its
    * place; one behind another job could stall with it (round 1, R1-DC1),
-   * and an overdue one expires without a clear (round 2, R2-1).
+   * and an overdue one expires without a clear (round 2, R2-1). If that
+   * later clear expires before it calls `store.clearAll()`, its expiry
+   * issues the late clear (`#lateClear`, 153-sec-3 S3.1).
    */
   #late(store: PersistStore): void {
     const owed = this.#owed;
@@ -929,11 +937,16 @@ export class Persister {
         next !== this.#barrier ||
         (next !== this.#current && this.#deadlineOf(next) <= now)
       ) {
-        void new Promise((run) => run(store.clearAll())).catch(() => undefined);
-      }
+        this.#clearLate(store);
+      } else this.#lateClear = next;
     } else if (!this.#superseded) {
       for (const cache of owed) void this.#delete(store, cache as Tracked);
     }
+  }
+
+  /** A failed clear's late clear; a throw or rejection is ignored unread (L14). */
+  #clearLate(store: PersistStore): void {
+    void new Promise((run) => run(store.clearAll())).catch(() => undefined);
   }
 
   /** A stopped cache's cleanup write; its failure is ignored (§4.10.1). */
@@ -1350,6 +1363,12 @@ export class Persister {
     ) {
       this.#owed.push(job.cache);
     }
+    // #late set it after keeping the store, which is never dropped, and
+    // close() settles only once this job has ended: no closed check needed.
+    if (this.#lateClear === job) {
+      this.#lateClear = undefined;
+      this.#clearLate(this.#store as PersistStore);
+    }
     const reason = job.error === undefined ? "unavailable" : "error";
     const cache = job.cache;
     if (cache === undefined) {
@@ -1594,6 +1613,8 @@ export class Persister {
     }
     if (this.#current !== job) return;
     if (store !== undefined) {
+      // Its own clear replaces the late clear it was waiting to stand for.
+      if (this.#lateClear === job) this.#lateClear = undefined;
       try {
         await store.clearAll();
       } catch (error) {

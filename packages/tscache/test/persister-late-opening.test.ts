@@ -235,6 +235,38 @@ describe("deletions at a late store opening (user decision 164 A)", () => {
     expect(h.store.records("persist")).toEqual(empty);
   });
 
+  it("a later clearAll still inside its deadline at the opening but expired before it starts clears in the failed one's place", async () => {
+    const { h, opening } = await expiredClear();
+    const later = tracked(clearAll(h));
+    // The opening's continuation runs half a millisecond inside the later
+    // clear's deadline, so the owed clear waits on it; a stalled event loop
+    // then runs the writer's step past that deadline, before the job starts.
+    const now = performance.now.bind(performance);
+    let skew = 4999.5;
+    vi.spyOn(performance, "now").mockImplementation(() => now() + skew);
+    opening.resolve(h.store);
+    // The opener's thenable takes a few microtasks to reach #late; no timer
+    // runs while they drain.
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    skew = 5001;
+    await tick();
+    expect(later.done).toBe(true);
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
+  it("a later clearAll that took the failed clear's place and expires in its own clear issues no second clear", async () => {
+    const { h, opening } = await expiredClear();
+    const later = tracked(clearAll(h));
+    h.store.gate("clearAll");
+    opening.resolve(h.store);
+    await tick();
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    await tick(5000);
+    expect(later.done).toBe(true);
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+  });
+
   it("a later clearAll running at the opening clears alone, also past its deadline", async () => {
     const { h, opening } = await expiredClear();
     const later = tracked(clearAll(h));
