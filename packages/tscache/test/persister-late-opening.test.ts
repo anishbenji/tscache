@@ -161,6 +161,17 @@ describe("deletions at a late store opening (user decision 164 A)", () => {
     });
   });
 
+  it("no late clear after close() settled, and the late store is closed", async () => {
+    const { h, opening } = await expiredClear();
+    await finish(h.persister.close());
+    opening.resolve(h.store);
+    await tick();
+    expect(h.store.log).toEqual([]);
+    await expect(h.store.read("persist")).rejects.toMatchObject({
+      name: "InvalidStateError",
+    });
+  });
+
   it("a clearAll pending at the opening: the owed write first, then the clear", async () => {
     const { h, opening } = await expiredCleanup();
     const clearing = tracked(clearAll(h));
@@ -288,6 +299,23 @@ describe("deletions at a late store opening (user decision 164 A)", () => {
     expect(later.done).toBe(true);
     expect(h.store.log).toEqual([]);
     expect(h.openStore).toHaveBeenCalledTimes(1);
+  });
+
+  it("an opening that rejects late leaves nothing owed to the next opening", async () => {
+    const { h, opening } = await hung(["persist", "B"]);
+    const removal = invalidate(h);
+    await tick(10_000);
+    expect(removal.done).toBe(true);
+    opening.reject(new DOMException("open failed", "UnknownError"));
+    await tick();
+
+    // B's load stopped with its cleanup deferred: its first removal opens
+    // an existing store, the next opening.
+    const later = invalidate(h, "B");
+    await finish(later.promise);
+    expect(h.openStore).toHaveBeenCalledTimes(2);
+    expect(writes(h.store).map(({ cacheId }) => cacheId)).toEqual(["B"]);
+    expect(h.store.records("persist")).toEqual(seeded);
   });
 
   it("an ifExists opening that finds no database drops what it owed", async () => {
