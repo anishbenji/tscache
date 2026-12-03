@@ -1,10 +1,29 @@
 /**
  * Auth state (docs/architecture.md §2.5, §4.9; designs b and y): a fetch
  * that throws AuthInvalidError flips the state to invalid and every tab
- * hears it once; nothing is fetched until updateAuth flips it back.
+ * hears it once: the tabs connected then from the broadcast, a tab that
+ * joins while it is invalid right after its init-ok (step 142); nothing is
+ * fetched until a client's updateAuth flips it back, which a join never
+ * does, or a clearAll ends the episode (step 142, S1.1).
  */
 
 import type { Evt } from "../rpc/protocol";
+
+/** The authInvalid payload: the refused fetch's error and context (N33). */
+export interface AuthRefusal {
+  readonly error: { name: string; message: string };
+  readonly context: unknown;
+}
+
+/** The authInvalid event for a refusal, broadcast or replayed (step 142). */
+export function authInvalidEvt(refusal: AuthRefusal): Evt {
+  return {
+    t: "evt",
+    scope: "client",
+    event: "authInvalid",
+    payload: { error: refusal.error, context: refusal.context },
+  };
+}
 
 export class AuthState {
   readonly #broadcast: (evt: Evt) => void;
@@ -12,11 +31,12 @@ export class AuthState {
   /** Gets waiting on fetches; told once when auth flips to invalid. */
   readonly #waiters = new Set<() => void>();
   /**
-   * The context of the last flip's refused fetch (step 133): kept until the
-   * next flip replaces it, whatever the state, so a joining tab cannot
-   * switch material already refused back in (see wasRefused).
+   * The error and context of the last flip's refused fetch (step 133): kept
+   * until the next flip replaces it, whatever the state, so a joining tab
+   * cannot switch material already refused back in (see wasRefused). A
+   * clearAll while invalid forgets it (endEpisode).
    */
-  #refused: { context: unknown } | undefined;
+  #refused: AuthRefusal | undefined;
 
   constructor(broadcast: (evt: Evt) => void) {
     this.#broadcast = broadcast;
@@ -47,27 +67,45 @@ export class AuthState {
   }
 
   /**
+   * The authInvalid payload while auth is invalid (step 142): what a
+   * connection that becomes ready then is sent. Undefined while auth is
+   * valid.
+   */
+  get refusal(): AuthRefusal | undefined {
+    return this.#valid ? undefined : this.#refused;
+  }
+
+  /**
    * Flips to invalid; broadcasts authInvalid only on the first flip, with
    * the context the refused fetch was issued with (N33).
    */
   invalidate(error: { name: string; message: string }, context: unknown): void {
     if (!this.#valid) return;
     this.#valid = false;
-    this.#refused = { context };
+    this.#refused = { error, context };
     // Release gets that are waiting on fetches: they report auth-pending.
     for (const fn of [...this.#waiters]) fn();
     this.#waiters.clear();
-    this.#broadcast({
-      t: "evt",
-      scope: "client",
-      event: "authInvalid",
-      payload: { error, context },
-    });
+    this.#broadcast(authInvalidEvt(this.#refused));
   }
 
   /** New material arrived: fetches may resume. */
   restore(): void {
     this.#valid = true;
+  }
+
+  /**
+   * A clearAll (logout) ends the auth episode (step 142, S1.1): while
+   * invalid, auth becomes valid again and the refusal is forgotten, so a
+   * tab that joins afterwards is sent neither it nor its context, and may
+   * bring the refused material again. The context in place is kept: the
+   * next fetch carries it, and a refusal of it starts a new episode. While
+   * valid, nothing changes.
+   */
+  endEpisode(): void {
+    if (this.#valid) return;
+    this.#valid = true;
+    this.#refused = undefined;
   }
 
   /**

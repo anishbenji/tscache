@@ -14,8 +14,28 @@
 //     where a click goes, so no HTML around it can redirect it, and the check
 //     reads no HTML. A token shaped like an anchor whose symbol is not a name
 //     or `Top.member` is reported. Container titles (`::: tip <title>`) are read as the
-//     inline Markdown VitePress renders them as. Fenced code, includes and
-//     HTML blocks hold no inline code token, so they hold no anchor.
+//     inline Markdown VitePress renders them as. Fenced code and HTML
+//     blocks hold no inline code token, so they hold no anchor. Each page
+//     is read with its includes (`<!--@include: …-->`) expanded by
+//     VitePress, as the site shows it: a Markdown file a page includes,
+//     such as the repository's CHANGELOG.md on the changelog page, is
+//     checked as part of that page, so a reference it uses resolves by the
+//     page's definition, and a line an include's range or region leaves out
+//     is not checked (a range can also take a line out of a fence, so it
+//     renders as prose). A problem with an anchor that came in with an
+//     own-line Markdown include (between the `<!-- @include-start: … -->`
+//     and `<!-- @include-end -->` lines VitePress writes around one) names
+//     the included file's own line when exactly one raw line of the page
+//     and the files it includes reads the same, and that line, its file
+//     read on its own, holds the anchor, and neither the page nor a file it
+//     includes holds an inline include (an include directive with any other
+//     character before its start or after its end on those lines, a space
+//     or a tab included, matched over the whole file as VitePress matches
+//     it, so also across a line break), which can assemble a line that
+//     reads the same as one a range leaves out: VitePress keeps the text
+//     beside a directive, its indentation too, on the line the included
+//     text starts or ends. Otherwise it names its line on the expanded
+//     page.
 //   - Sources are parsed by TypeScript 6's compiler API (the site's TypeDoc
 //     pins it; TypeScript 7 has no JS API). A symbol resolves when the file
 //     declares it at top level (a function, class, variable, type,
@@ -23,14 +43,21 @@
 //     A member is named `Top.member` and resolves against `Top`'s own body
 //     only; a bare name never resolves to a member.
 //
-//   bun site/scripts/check-doc-anchors.ts           checks every page under site/
+//   bun site/scripts/check-doc-anchors.ts           checks every page under site/ (not the
+//                                                   files config.ts's srcExclude leaves out),
+//                                                   with the Markdown files they include
 //   bun site/scripts/check-doc-anchors.ts <files>   checks those pages
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, matchesGlob, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { createMarkdownRenderer, type MarkdownRenderer } from "vitepress";
+import {
+  createMarkdownRenderer,
+  disposeMdItInstance,
+  type MarkdownRenderer,
+} from "vitepress";
+import { SRC_EXCLUDE } from "../.vitepress/src-exclude";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -52,7 +79,13 @@ const ANCHOR_LIKE =
 
 export interface Anchor {
   file: string;
+  /**
+   * The 1-based line the anchor is on: a line of `file`, or, when `expanded`, a line of the page
+   * with its includes expanded.
+   */
   line: number;
+  /** Set when the anchor came in with an include and is shown only on the expanded page. */
+  expanded?: true;
   path: string;
   symbol: string;
   /**
@@ -69,6 +102,7 @@ export interface Anchor {
 export interface Problem {
   file: string;
   line: number;
+  expanded?: true;
   anchor: string;
   message: string;
 }
@@ -81,12 +115,27 @@ type Token = ReturnType<MarkdownRenderer["parse"]>[number];
 const newlines = (text: string) => text.split("\n").length - 1;
 
 /**
- * A reader of pages built on VitePress's Markdown renderer, with its default options: the site's
+ * VitePress's Markdown renderer for the site under `root`, with its default options: the site's
  * config adds a rule that fails the build on a link to a missing repository file and Mermaid's
- * fences, neither of which changes how a page parses.
+ * fences, neither of which changes how a page parses. VitePress keeps one renderer per process and
+ * resolves an `@` include against the site it was created for, so the one it holds is disposed
+ * first. Code is not highlighted (`highlight` returns nothing), so VitePress creates no Shiki
+ * highlighter: disposing the renderer would dispose that highlighter too and break a reader made
+ * earlier, which still renders with its own renderer.
  */
-export async function anchorReader(): Promise<FindAnchors> {
-  const md = await createMarkdownRenderer(join(ROOT, "site"));
+async function renderer(root: string): Promise<MarkdownRenderer> {
+  disposeMdItInstance();
+  return createMarkdownRenderer(join(root, "site"), { highlight: () => "" });
+}
+
+/**
+ * A reader of pages built on `md`, VitePress's Markdown renderer, by default the one for this
+ * repository's site.
+ */
+export async function anchorReader(
+  md?: MarkdownRenderer,
+): Promise<FindAnchors> {
+  md ??= await renderer(ROOT);
   const lines = noteCodeLines(md);
   return (file, markdown) => {
     const env: { content?: string } = {};
@@ -384,7 +433,13 @@ export function checkAnchors(
   for (const a of anchors) {
     const anchor = `${a.path}#${a.symbol}`;
     const report = (message: string) =>
-      problems.push({ file: a.file, line: a.line, anchor, message });
+      problems.push({
+        file: a.file,
+        line: a.line,
+        ...(a.expanded && { expanded: a.expanded }),
+        anchor,
+        message,
+      });
     if (a.malformed) {
       report("not a checkable anchor: name a symbol as `name` or `Top.member`");
       continue;
@@ -435,6 +490,238 @@ export function repoReader(
   };
 }
 
+/** A page with its includes expanded, and the absolute paths of the files the expansion read. */
+interface Expansion {
+  src: string;
+  includes: string[];
+}
+
+/** Expands a page's includes as VitePress does; `path` is the page's path on disk. */
+type ExpandIncludes = (markdown: string, path: string) => Promise<Expansion>;
+
+/**
+ * An expander built on `md`, VitePress's Markdown renderer. VitePress expands a page's includes only when
+ * it renders the page (`renderAsync`, given the page's path), leaves the expanded text in `env.src`
+ * and the paths of the files it read, nested includes too, in `env.includes`. A line range or a
+ * region is sliced out there, so a line that is fenced code in the included file can be prose on
+ * the page, and a line outside the range is not on the page at all.
+ */
+function includeExpander(md: MarkdownRenderer): ExpandIncludes {
+  return async (markdown, path) => {
+    const env: { path: string; src?: string; includes?: string[] } = { path };
+    await md.renderAsync(markdown, env);
+    return { src: env.src ?? markdown, includes: env.includes ?? [] };
+  };
+}
+
+/** A file's text with its line endings made LF, as VitePress reads a page or an include. */
+const readText = (path: string) =>
+  readFileSync(path, "utf8").replace(/\r\n?/g, "\n");
+
+/** A file a page includes, read on its own: its lines and the anchors it holds. */
+interface Included {
+  name: string;
+  lines: string[];
+  anchors: Anchor[];
+}
+
+/** What the pages show: their anchors, and the Markdown files their includes read. */
+interface Shown {
+  anchors: Anchor[];
+  /**
+   * The absolute paths of the Markdown files the pages' includes read, nested includes too, each
+   * once, leaving out the pages themselves: every file VitePress lists in `env.includes`, so a
+   * directive in fenced code or a file Git does not list counts as VitePress expands it.
+   */
+  included: string[];
+}
+
+/**
+ * The anchors the `pages` show, each read with its includes expanded, as the site renders it: a
+ * reference an included file uses resolves by the page's definition, and a line an include's range
+ * or region leaves out is not read. An anchor on a line the expansion leaves as the page wrote it
+ * keeps the page's line. One on a line between VitePress's `@include-start` and `@include-end`
+ * lines (`insideIncludes`), which it writes around an own-line Markdown include, is reported on the
+ * included file's own line when exactly one raw line of the page and the files it includes reads
+ * the same, and that line, its file read on its own, holds an anchor with the same file and symbol,
+ * unless the page or a file it includes holds an inline include (`holdsInlineInclude`); any other
+ * is `expanded`. An included file whose own parse throws (a range can leave out frontmatter that
+ * does not parse) attributes nothing: its anchors are reported on the expanded page. An anchor two
+ * pages show at the same place with the same target is listed once. Also returns the Markdown files
+ * the includes read (`Shown.included`).
+ */
+async function shownAnchors(
+  pages: readonly string[],
+  find: FindAnchors,
+  expand: ExpandIncludes,
+  root: string,
+): Promise<Shown> {
+  const names = new Map(pages.map((page) => [resolve(root, page), page]));
+  const read = new Map<string, Included>();
+  const included = (path: string): Included => {
+    const known = read.get(path);
+    if (known !== undefined) return known;
+    const rel = relative(root, path);
+    const name = names.get(path) ?? (rel.startsWith("..") ? path : rel);
+    const text = readText(path);
+    let anchors: Anchor[] = [];
+    try {
+      anchors = find(name, text);
+    } catch {
+      // The page's own expansion decides the check; only attribution is lost.
+    }
+    const file = { name, lines: text.split("\n"), anchors };
+    read.set(path, file);
+    return file;
+  };
+  const found = new Map<string, Anchor>();
+  const markdownIncludes = new Set<string>();
+  for (const page of pages) {
+    const path = resolve(root, page);
+    const markdown = readText(path);
+    const { src, includes } = await expand(markdown, path);
+    const toPage = pageLines(markdown, src);
+    const pageText = markdown.split("\n");
+    const lines = src.split("\n");
+    const inside = insideIncludes(lines);
+    const paths = [...new Set(includes.map((p) => resolve(p)))];
+    for (const p of paths) {
+      if (p.endsWith(".md") && !names.has(p)) markdownIncludes.add(p);
+    }
+    const files = paths.map(included);
+    // Only an inline include, one with any character beside it on its lines, whitespace included,
+    // assembles a line no raw line holds whole; with none, every line inside a pair is a verbatim
+    // line of a file in `files`, so a unique text match places it exactly.
+    const assembles = [pageText, ...files.map((f) => f.lines)].some((raw) =>
+      holdsInlineInclude(raw.join("\n")),
+    );
+    for (const a of find(page, src)) {
+      const line = toPage(a.line);
+      const attributed =
+        !assembles && inside[a.line - 1] === true
+          ? includedAt(a, lines[a.line - 1], pageText, files)
+          : undefined;
+      const at =
+        line === undefined
+          ? (attributed ?? { ...a, expanded: true })
+          : { ...a, line };
+      found.set(
+        `${at.file}\n${at.line}\n${at.expanded ?? ""}\n${at.path}#${at.symbol}\n${at.target}`,
+        at,
+      );
+    }
+  }
+  return { anchors: [...found.values()], included: [...markdownIncludes] };
+}
+
+/** An include directive, as VitePress matches it. */
+const INCLUDE_DIRECTIVE = /<!--\s*@include:\s*(.*?)\s*-->/g;
+
+/**
+ * Whether `text`, a file's whole source, holds an inline include: an include directive with any
+ * character before its start or after its end on those lines, a space or a tab included. The
+ * source is matched whole, as VitePress matches it, so a directive that runs over several lines
+ * counts, and a directive beside another one is beside other text.
+ */
+function holdsInlineInclude(text: string): boolean {
+  return [...text.matchAll(INCLUDE_DIRECTIVE)].some(
+    (match) => !aloneOnItsLines(text, match.index, match[0].length),
+  );
+}
+
+/**
+ * Whether `src` holds nothing before `offset` on its line and nothing after `offset + length` on
+ * its line. Stricter than VitePress's `isOwnLine` (`plugins/include.ts`), which allows whitespace
+ * there: VitePress keeps that whitespace beside the included text, so a line inside an
+ * `@include-start`/`@include-end` pair would no longer be a verbatim line of a raw file.
+ */
+function aloneOnItsLines(src: string, offset: number, length: number): boolean {
+  const before = src.lastIndexOf("\n", offset - 1) + 1;
+  const newline = src.indexOf("\n", offset + length);
+  const after = newline === -1 ? src.length : newline;
+  return before === offset && after === offset + length;
+}
+
+/**
+ * The lines VitePress writes around an own-line Markdown include outside fenced code, which open
+ * and close the included text: `<!-- @include-start: <dir> -->` and `<!-- @include-end -->`.
+ */
+const INCLUDE_MARKER = /^[ \t]*<!-- @include-(start: .*|end) -->[ \t]*$/;
+
+/**
+ * For each line of the expanded text `lines`, whether it lies between an `@include-start` line and
+ * its `@include-end` line (`INCLUDE_MARKER`), nested pairs counted. A line an inline include
+ * assembles, or one a non-Markdown include or an include in fenced code brings in, gets no pair of
+ * its own, since VitePress writes the pair only around an own-line Markdown include: it lies inside
+ * a pair only when an own-line Markdown include around it brought it in.
+ */
+function insideIncludes(lines: readonly string[]): boolean[] {
+  let depth = 0;
+  return lines.map((line) => {
+    const marker = INCLUDE_MARKER.exec(line)?.[1];
+    if (marker === undefined) return depth > 0;
+    depth = marker === "end" ? Math.max(0, depth - 1) : depth + 1;
+    return false;
+  });
+}
+
+/**
+ * `a`, which came in with an include on a line that reads `text`, placed on the line of the `files`
+ * that reads the same, when that line is the only raw line of the `page` and the `files` that does
+ * and holds an anchor with `a`'s file and symbol; undefined otherwise. Raw lines are counted, not
+ * anchors, so a copy in fenced code, or on a line an include's range leaves out, also counts.
+ */
+function includedAt(
+  a: Anchor,
+  text: string | undefined,
+  page: readonly string[],
+  files: readonly Included[],
+): Anchor | undefined {
+  if (text === undefined) return undefined;
+  let count = page.filter((line) => line === text).length;
+  let place: Anchor | undefined;
+  for (const file of files) {
+    file.lines.forEach((line, i) => {
+      if (line !== text) return;
+      count++;
+      const holds = file.anchors.some(
+        (own) =>
+          own.line === i + 1 && own.path === a.path && own.symbol === a.symbol,
+      );
+      if (holds) place = { ...a, file: file.name, line: i + 1 };
+    });
+  }
+  return count === 1 ? place : undefined;
+}
+
+/**
+ * Maps a 1-based line of the expanded text to the page's line, for the lines before the first
+ * include and after the last; a line in between came in with an include, or sits between two, and
+ * maps to undefined.
+ */
+function pageLines(
+  markdown: string,
+  src: string,
+): (line: number) => number | undefined {
+  const page = markdown.split("\n");
+  const expanded = src.split("\n");
+  const shorter = Math.min(page.length, expanded.length);
+  let before = 0;
+  while (before < shorter && page[before] === expanded[before]) before++;
+  let after = 0;
+  while (
+    after < shorter - before &&
+    page[page.length - 1 - after] === expanded[expanded.length - 1 - after]
+  )
+    after++;
+  return (line) => {
+    if (line <= before) return line;
+    if (line > expanded.length - after)
+      return line - (expanded.length - page.length);
+    return undefined;
+  };
+}
+
 /** What `git ls-files` printed, and its exit code. */
 export interface Listing {
   exitCode: number;
@@ -455,13 +742,21 @@ function gitLsFiles(): Listing {
   };
 }
 
+/** Whether the site's config leaves `file`, a path under `site/`, out of its pages. */
+const excluded = (file: string) =>
+  SRC_EXCLUDE.some((glob) => matchesGlob(relative("site", file), glob));
+
 /**
- * Checks the `given` pages, or every page Git lists under `site/`, and returns the exit code: 1
- * when an anchor does not resolve, when Git cannot list the files, or when there is no page.
+ * Checks the `given` pages, or every page Git lists under `site/` that the site's `srcExclude`
+ * does not leave out, and returns the exit code: 1 when an anchor does not resolve, when Git
+ * cannot list the files, or when there is no page. `root` is the repository `list` lists, whose
+ * `site/` the pages, their includes (`@` ones too) and the renderer are read from; tests replace
+ * both.
  */
 export async function run(
   given: readonly string[],
   list: () => Listing = gitLsFiles,
+  root: string = ROOT,
 ): Promise<number> {
   const listed = list();
   if (listed.exitCode !== 0) {
@@ -470,26 +765,27 @@ export async function run(
   }
   const files = listed.stdout
     .split("\n")
-    .filter((file) => file !== "" && existsSync(join(ROOT, file)));
-  const pages =
-    given.length > 0
-      ? given
-      : files.filter((f) => f.startsWith("site/") && f.endsWith(".md"));
+    .filter((file) => file !== "" && existsSync(join(root, file)));
+  const read = repoReader(root, new Set(files));
+  const site = files.filter(
+    (f) => f.startsWith("site/") && f.endsWith(".md") && !excluded(f),
+  );
+  const pages = given.length > 0 ? given : site;
   if (pages.length === 0) {
     console.error("doc-anchors: no pages to check");
     return 1;
   }
-  const find = await anchorReader();
-  const read = repoReader(ROOT, new Set(files));
-  const cache = new Map<string, Declarations | undefined>();
-  let count = 0;
-  const problems = pages.flatMap((page) => {
-    const anchors = find(page, readFileSync(resolve(ROOT, page), "utf8"));
-    count += anchors.length;
-    return checkAnchors(anchors, read, cache);
-  });
+  // One renderer, for the site under `root`, reads the pages and expands their includes.
+  const md = await renderer(root);
+  const find = await anchorReader(md);
+  const expand = includeExpander(md);
+  const { anchors, included } = await shownAnchors(pages, find, expand, root);
+  const problems = checkAnchors(anchors, read);
   for (const p of problems) {
-    console.error(`${p.file}:${p.line}: ${p.anchor}: ${p.message}`);
+    const where = p.expanded
+      ? `${p.file}, line ${p.line} of the page with its includes expanded`
+      : `${p.file}:${p.line}`;
+    console.error(`${where}: ${p.anchor}: ${p.message}`);
   }
   if (problems.length > 0) {
     console.error(
@@ -497,7 +793,10 @@ export async function run(
     );
     return 1;
   }
-  console.log(`doc-anchors: ${count} anchors in ${pages.length} pages resolve`);
+  console.log(
+    // The Markdown files the pages include are checked as the pages show them.
+    `doc-anchors: ${anchors.length} anchors in ${pages.length + included.length} pages resolve`,
+  );
   return 0;
 }
 

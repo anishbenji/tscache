@@ -46,9 +46,11 @@ backend at its own interval. Put the interval in the id (`candles/ACME/1m`) so t
 
 `clear()` and `clearAll()` empty the shared cache for every tab of the worker ([Invalidation and
 clearing](/concepts/invalidation)). For one view's housekeeping, `invalidate` instead. `clear()`
-reaches its own worker only; for a logout across workers, call `clearAll()`, which also reaches the
+reaches its own worker only; for a logout, replace the context with `updateAuth`
+first, since a clear keeps it in place, then call `clearAll()`, which also reaches the
 other SharedWorkers of the origin of 0.3.0 or later, within its
-[documented limits](/guides/persistence#sensitive-data-and-logout).
+[documented limits](/guides/persistence#sensitive-data-and-logout). `updateAuth` reaches only the
+caller's worker: another worker keeps its context until one of its own tabs replaces it.
 
 ## Memory
 

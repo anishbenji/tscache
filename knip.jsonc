@@ -11,6 +11,7 @@
       "entry": [
         "src/entries/*.ts",
         "test/**/*.test.ts",
+        "test/run-orders-fast.ts",
         "bench/entry.ts",
         "bench/e2e.ts"
       ],
@@ -43,8 +44,7 @@
       "project": ["**/*.{ts,tsx}"]
     }
   },
-  // Consumed by tsdown's attw integration, not imported anywhere.
-  "ignoreDependencies": ["@arethetypeswrong/cli"],
-  // A system tool the push-email check's test uses to make a throwaway SSH signing key.
-  "ignoreBinaries": ["ssh-keygen"]
+  // Consumed by tsdown's attw integration, not imported anywhere. git-cliff, whose launcher
+  // scripts/changelog.ts runs by its path in node_modules.
+  "ignoreDependencies": ["@arethetypeswrong/cli", "git-cliff"]
 }

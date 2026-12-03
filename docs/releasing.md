@@ -31,7 +31,8 @@ provenance statement. No npm token is ever created or stored, and the workflow r
 - Since 13 November 2026 the `npm-publish` environment has the maintainer as required reviewer, so
   the `stage` job waits for an approval on GitHub before it runs. With the 2FA approval of the staged
   version on npm, a release has two human approvals.
-- `main` now carries the 0.3.0 work in preparation, collected in `docs/releases/0.3.0.md`. The
+- `main` now carries the 0.3.0 work in preparation, collected in `docs/releases/0.3.0.md` and,
+  in plain language, under `## [Unreleased]` in `CHANGELOG.md`. The
   package version on `main` stays 0.2.0 until a release-preparation step bumps it (step 1 of
   [Cutting a release](#cutting-a-release)).
 
@@ -117,13 +118,45 @@ that each protection on the path from `main` to npm is still in place.
    - run `bun install`, so that `bun.lock` records the workspace package at the same `X.Y.Z`, and
      check that `bun install --frozen-lockfile` still exits 0. The version, `LIB_VERSION` and the
      lockfile are the three places that name it;
-   - add the new release to the changelog with `bun run changelog --tag vX.Y.Z`. It runs git-cliff
-     with `--unreleased --prepend`, so only the commits since the last tag become the `X.Y.Z` section,
-     above the older ones, which stay as they are with their hand-written summaries. Do not run
-     `git-cliff -o CHANGELOG.md`: it rebuilds every section and loses those summaries. Then write the
-     new section's summary by hand, above its generated list, and rewrite git-cliff's scope markers in
-     that section from `*(scope)*` to `_(scope)_`, the style the file uses (`cliff.toml` still emits
-     `*(scope)*`);
+   - read the `## [Unreleased]` entries in `CHANGELOG.md` once more as a whole (see
+     [The changelog](#the-changelog)), then turn them into the release with
+     `bun run changelog --tag vX.Y.Z`. It moves them, unchanged, under a new `## [X.Y.Z] - <date>`
+     heading, with the date of the run in UTC, and leaves an empty `## [Unreleased]` above it; every
+     other byte of the file stays as it is. It refuses, changing nothing, when the tag is not a
+     plain `vX.Y.Z` (a number with a leading zero, such as `v0.03.0`, included), when
+     `## [Unreleased]` is missing, holds no entry (only blank lines, group headings such as
+     `### Fixed` or `> ### Fixed`, link reference definitions such as `[unreleased]: <url>`, wrapped
+     ones included, HTML comments, task-list items with no text, such as `- [x] ...`, or text with
+     no letter or digit, such as `-`, `- -`, `- ...` or `---`) or is not the first section, when
+     another level-2 heading of the file names "unreleased" as a word, in any case and however it is
+     formatted (`## **[Unreleased]**`, `## [Unreleased](<url>)`, `## Unreleased`,
+     `## ![Unreleased](<image>)`, and also `## Unreleased notes`), when a line of text under
+     `## [Unreleased]` starts like a footnote definition (`[^note]: text`) or a link reference
+     definition there has a label starting with `^`, which the site can read as a footnote (even
+     `[^release notes]: <url>`, which it reads as a link: rename such a label), or when a level-2
+     heading of the file already names `X.Y.Z` anywhere in its text (`##  [X.Y.Z]`,
+     `## [X.Y.Z](<url>) - <date>`, `## vX.Y.Z`; not `1X.Y.Z` or `X.Y.Z1`). A heading's text there is
+     what the site shows, an image's alt text included, with raw inline HTML read as written, so
+     `<img alt="X.Y.Z">` names `X.Y.Z` too. It reads the file as CommonMark with markdown-it, the
+     parser the documentation site renders it with, but without VitePress's extensions, except that
+     a task-list marker (`[x] `) is not read as text: other site-only syntax (raw HTML, Vue
+     interpolation, footnotes, emoji shortcodes, attribute braces, custom containers, `[[toc]]`) is
+     kept out of entries by the entry rule in [The changelog](#the-changelog), not read as the site
+     renders it, so the entry check is a CommonMark floor against an empty section. A section starts
+     at a level-2 heading at the top level of the file, so a heading inside fenced or indented code,
+     a list item or a block quote starts none, and a fence opened in a list item or a block quote
+     ends where CommonMark ends it. It refuses a level-2 setext heading (text underlined with
+     hyphens) any line of whose text starts with `[Unreleased]` or `[X.Y.Z]`, such as `Notes on` /
+     `[0.3.0]` / `---`: write release headings as `## ` headings. Any other level-2 setext heading
+     starts a section, as it does on the site. It also refuses a carriage return that ends no line
+     (a file with bare CR line endings). It writes the result to a temporary file beside
+     `CHANGELOG.md` and renames it over the file, so a failed write leaves the file as it was. It
+     runs the workspace's own git-cliff, the platform's native binary started directly, with the
+     repository's `cliff.toml` and without any `GIT_CLIFF` variable of your environment, in any
+     case; no JavaScript runtime sits between, so none can read such a variable back from a dotenv
+     file. So neither `GIT_CLIFF_OUTPUT` nor `git_cliff__changelog__output` can make git-cliff write
+     a file. Do not run git-cliff on `CHANGELOG.md` directly: `--prepend` puts the new heading above
+     `## [Unreleased]`, away from the entries, and `-o` rewrites the whole file;
    - write the release notes in `docs/releases/X.Y.Z.md`; this file becomes the GitHub release text.
 2. Open a pull request, let CI pass and merge it.
 3. Run a dry run on `main` (see [Dry run](#dry-run)) and check that it passes with no warning: with the
@@ -183,6 +216,38 @@ that each protection on the path from `main` to npm is still in place.
 If the tag does not match the package version, the `plan` job fails before anything is built. Delete
 the tag (`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`), fix the version, and tag again.
 Nothing has been staged at that point.
+
+## The changelog
+
+`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and is written by
+hand for the people who use the package or read the documentation site, which shows it as its
+[Changelog](https://anishbenji.github.io/tscache/changelog) page. Its first section is always
+`## [Unreleased]`, above every release.
+
+- **Every pull request that changes something a user can see** (the package's behaviour or API, the
+  documentation site, the examples, the demo, the framework integrations) adds a plain-language
+  entry under `## [Unreleased]`, in the same pull request. An entry says what changed for a user and
+  why it matters. It names no step, review round, decision number, internal tool or agent. It holds
+  no raw HTML and no `{{ ... }}` outside code spans: the site compiles the file as a VitePress page,
+  where both are read as Vue template. It uses no footnotes and no link label starting with `^`:
+  the site drops a footnote nothing refers to, and `bun run changelog` refuses either under
+  `## [Unreleased]`. It uses no other VitePress-only syntax (emoji shortcodes such as `:tada:`,
+  attribute braces such as `{.class}`, custom containers such as `::: tip`, or `[[toc]]`):
+  `bun run changelog` reads the section as CommonMark, so its entry check is only a floor against
+  an empty section.
+- Entries go under the group that fits: `Added`, `Changed`, `Fixed`, `Removed`, `Security`, or
+  `Documentation` for a change to the documentation site alone. A breaking change says so at the
+  start of its entry. A fix to something added since the last release changes that entry instead
+  of adding a `Fixed` one: the release has never been out with the bug.
+- **A pull request that changes only internal things** (tests, CI, review files, tooling, the
+  repository's own docs) adds no entry.
+- **At a release**, the `## [Unreleased]` entries become the version's section through
+  `bun run changelog --tag vX.Y.Z` (step 1 of [Cutting a release](#cutting-a-release)), which keeps
+  the hand-written text as it is. `docs/releases/X.Y.Z.md`, the GitHub release text, is written
+  separately and may say more.
+
+The 0.1.0 and 0.2.0 sections predate this rule: each has a hand-written summary followed by the
+commits git-cliff listed then, and they stay as they were released.
 
 ## Dry run
 

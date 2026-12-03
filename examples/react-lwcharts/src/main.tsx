@@ -50,8 +50,8 @@ function Log() {
 }
 
 function App() {
-  const client = useClient();
-  const auth = useAuth(client);
+  const auth = useAuth();
+  const client = useClient(auth.attach);
   const frame = useCandles(client, auth.answered);
   const ready = frame !== undefined && frame.client === client;
   return (

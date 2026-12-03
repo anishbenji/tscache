@@ -37,9 +37,11 @@
 //
 // How it reads and parses:
 //
-//   - Pages are read by VitePress's own Markdown renderer: the page is rendered, which expands
-//     its `<!-- @include -->` directives (inside fences too), and the expanded text is searched
-//     for fence tokens whose info is `mermaid`, inside containers and lists too.
+//   - Pages are read by VitePress's own Markdown renderer, created for the `site/` of the root the
+//     check runs on (so an `@` include resolves there), with their line endings made LF as
+//     VitePress reads them: the page is rendered, which expands its `<!-- @include -->`
+//     directives (inside fences too), and the expanded text is searched for fence tokens whose
+//     info is `mermaid`, inside containers and lists too.
 //   - Diagrams are parsed by `mermaid.parse`, which applies the diagram's own config and runs its
 //     grammar without rendering, and then by the parse step `mermaid.render` runs
 //     (`mermaidAPI.getDiagramFromText`): the two preprocess the text differently, so a diagram
@@ -71,7 +73,11 @@ import {
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createMarkdownRenderer } from "vitepress";
+import {
+  createMarkdownRenderer,
+  disposeMdItInstance,
+  type MarkdownRenderer,
+} from "vitepress";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SITE = join(ROOT, "site");
@@ -112,14 +118,36 @@ export type ParseDiagram = (text: string) => Promise<unknown>;
 const newlines = (text: string) => text.split("\n").length - 1;
 
 /**
- * A reader of pages built on VitePress's Markdown renderer, with its default options: the site's
+ * VitePress's Markdown renderer for the site under `root`, with its default options: the site's
  * config adds Mermaid's fence renderer, which changes how a fence renders, not how a page parses.
- * VitePress expands a page's includes only when it renders the page (`renderAsync`, given the
- * page's path), and leaves the expanded text in `env.src`; that text is what gets parsed.
+ * VitePress keeps one renderer per process and resolves an `@` include against the site it was
+ * created for, so the one it holds is disposed first. Code is not highlighted (`highlight` returns
+ * nothing), so VitePress creates no Shiki highlighter: disposing the renderer would dispose that
+ * highlighter too and break a reader made earlier, which still renders with its own renderer.
  */
-export async function diagramReader(): Promise<FindDiagrams> {
-  const md = await createMarkdownRenderer(SITE);
-  return async (file, markdown, path = file) => {
+async function renderer(root: string): Promise<MarkdownRenderer> {
+  disposeMdItInstance();
+  return createMarkdownRenderer(join(root, "site"), { highlight: () => "" });
+}
+
+/** A file's text with its line endings made LF, as VitePress reads a page or an include. */
+const readText = (path: string) =>
+  readFileSync(path, "utf8").replace(/\r\n?/g, "\n");
+
+/**
+ * A reader of pages built on VitePress's Markdown renderer for the site under `root`, by default
+ * this repository's. VitePress expands a page's includes only when it renders the page
+ * (`renderAsync`, given the page's path), and leaves the expanded text in `env.src`; that text is
+ * what gets parsed.
+ */
+export async function diagramReader(
+  root: string = ROOT,
+): Promise<FindDiagrams> {
+  const md = await renderer(root);
+  return async (file, raw, path = file) => {
+    // LF line endings, as VitePress reads a page, so a page with bare CRs or CRLFs maps its lines
+    // as `run` does for a caller that passes the file's raw text (e2e/docs/pages.ts).
+    const markdown = raw.replace(/\r\n?/g, "\n");
     const rendered: { path: string; src?: string } = { path };
     await md.renderAsync(markdown, rendered);
     const src = rendered.src ?? markdown;
@@ -566,12 +594,10 @@ export async function run(
     console.error("mermaid: no pages to check");
     return 1;
   }
-  const find = await diagramReader();
+  const find = await diagramReader(root);
   const diagrams: Diagram[] = [];
   for (const page of pages)
-    diagrams.push(
-      ...(await find(shown(page), readFileSync(page, "utf8"), page)),
-    );
+    diagrams.push(...(await find(shown(page), readText(page), page)));
   const failures = await checkDiagrams(diagrams, await mermaidParser());
   for (const f of failures) console.error(formatFailure(f));
   if (failures.length > 0) {
