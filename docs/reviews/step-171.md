@@ -1,6 +1,6 @@
 # Step 171 — Prepare release 0.3.0
 
-Branch: `chore/171-release-0-3-0` · Reviewer: pending · Rounds: 0 · Status: in review · Verdict after triage: pending · Merge: by the user only (protected path: `packages/tscache/src/rpc/protocol.ts`)
+Branch: `chore/171-release-0-3-0` · Reviewer: Codex · Rounds: 1 · Status: settled [p2-settled] · Verdict after triage: merge · Merge: by the user only (protected path: `packages/tscache/src/rpc/protocol.ts`)
 
 ## Scope
 
@@ -73,7 +73,7 @@ Every row is within its budget (`packages/tscache/bench/budgets.json`); `index (
 - **`docs/releasing.md`.** "Current state" is dated 3 December 2026 (anchor `#current-state-3-december-2026`, whose one link is in the same file) and its last bullet now says that from this branch's merge `main` carries 0.3.0, which is not on npm until the maintainer tags the merge and approves the staged version, so `latest` is still 0.2.0. The 0.1.0 and 0.2.0 facts are unchanged. The dry-run paragraph no longer says `main` and `latest` both say 0.2.0: with `main` at 0.3.0 above `latest`, a dry run on `main` passes without the version warning.
 - **Left as history:** the lines that name 0.1.0 or 0.2.0 workers, pages or tabs as older releases (`site/concepts/events.md`, `site/guides/persistence.md`, `site/guides/workers.md`, `site/how-it-works/tabs.md`, `site/troubleshooting.md:30-32`, `site/usage/client.md`, the architecture, decisions and the M5 design), `docs/design/m5-deploy-skew.md:31` (`LIB_VERSION` at the time of the proposal) and `:356` ("which is in preparation", part of the design's own history), as step 120 left `docs/architecture.md`'s `lib: '0.1.0'`.
 
-`docs/INDEX.md`, `wc -c` after the last edit (1 KB = 1,000 bytes): `docs/releases/` 36,414 bytes → 36.4 KB (was 32.6 KB), its row no longer says "in preparation"; `docs/releasing.md` 24,132 → 24.1 KB (was 24.0); `docs/guides/patterns.md` 14,495 → 14.5 KB (14,100 after `aea47363`, back to 14.5 with the logout qualifiers of S1.1); `docs/benchmarking.md` 76,210 → 76.2 KB (was 74.6), after the size row of PR1-2 and Biome's re-padding of its table. Unchanged figures: `README.md` 9,028 (9.0 KB), `packages/tscache/README.md` 8,085 (8.1 KB), `CHANGELOG.md` 64,181 (64.2 KB), `site/` 43 pages outside `site/api/`, 324,571 bytes (324.6 KB).
+`docs/INDEX.md`, `wc -c` after the last edit (1 KB = 1,000 bytes): `docs/releases/` 36,617 bytes → 36.6 KB (was 32.6 KB; 36,414 before R1-1 and R1-2), its row no longer says "in preparation"; `docs/releasing.md` 24,132 → 24.1 KB (was 24.0); `docs/guides/patterns.md` 14,611 → 14.6 KB (14,100 after `aea47363`, 14,495 with the logout qualifiers of S1.1, 14,611 with R1-1); `docs/benchmarking.md` 76,210 → 76.2 KB (was 74.6), after the size row of PR1-2 and Biome's re-padding of its table. Unchanged figures: `README.md` 9,028 (9.0 KB), `packages/tscache/README.md` 8,085 (8.1 KB), `CHANGELOG.md` 64,181 (64.2 KB), `site/` 43 pages outside `site/api/`, 324,571 bytes (324.6 KB).
 
 ## Verification
 
@@ -86,7 +86,7 @@ Every row is within its budget (`packages/tscache/bench/budgets.json`); `index (
 | `bun run check:pack`; `npm pack --dry-run` in `packages/tscache`                              | exit 0; 31 files, 128.5 kB packed, 425.5 kB unpacked                                                             |
 | `bun run docs:check`                                                                          | exit 0; 249 anchors in 43 pages resolve, 12 diagrams parse                                                       |
 | `bin/check-commits.sh` (the director's, after the fold)                                       | `typecheck=ok knip=ok` on each of the five commits                                                               |
-| `heavy-run.sh "171-build: ci" with-node.sh bun run ci`, then `bash scripts/check-ci-stamp.sh` | before the fold: exit 1, 1 of 4,355 Vitest tests failed (below); the run on the final head is in the step report |
+| `heavy-run.sh "171-build: ci" with-node.sh bun run ci`, then `bash scripts/check-ci-stamp.sh` | `9c76ec78`: exit 0; Vitest 205 files, 4,355 tests; bound-5 6/6; Playwright 238; bench smoke `ok`; `STAMP_VALID`. |
 
 **Per commit.** The director folded the unpushed branch with `bin/fold-unpushed.sh` (seven commits into five) so that the test fixture lands in the version commit. The branch is now `16c14d84` (`chore(release): bump the version to 0.3.0`: `package.json`, `protocol.ts`, `bun.lock` and the test fixture), `365b75f9` (`docs(changelog): cut the 0.3.0 section`), `75d69ef9` (`docs(release): finish the 0.3.0 release notes`), `aea47363` (`docs: describe 0.3.0 as the current release`) and `631c9fad` (`docs(review): step 171 scope and verification`), and the pre-review fixes on top change Markdown files only. Only `16c14d84` changes a file that `tsc`, Knip or Vitest reads, so every commit has the version and the fixture together; `bin/check-commits.sh` reports `typecheck=ok knip=ok` on each of the five.
 
@@ -119,6 +119,19 @@ run 1, head 631c9fad: P0 0, P1 0, P2 2
 - S1.1 P2: fixed in this commit
 - S1.2 P2: fixed in this commit
 
+## Finding check (Claude Fable 5.2), round 1
+
+- `3 valid, 0 partly, 0 invalid, 1 decision`.
+
+## Codex round 1
+
+Head `9c76ec78`: 0 P0, 0 P1, 4 P2. Settled on round 1 (`[p2-settled]`).
+
+- R1-1 P2 (a stale worker script rejects only when its protocol version differs): qualified in `site/index.md`, `docs/guides/patterns.md` and `docs/releases/0.3.0.md`.
+- R1-2 P2 (the redirected worker URL lost its qualifier in the 0.3.0 Highlights): restored, with the final-script-URL fallback.
+- R1-3 decision (`site/index.md` says `~0.3.0` before npm has it): Option A, Decision #182; left as in 0.1.0 and 0.2.0 (`docs/reviews/step-120.md:12`), Pages leads npm only from merge to approval.
+- R1-4 P2 (no passing `bun run ci` recorded): the run on `9c76ec78` is under Verification; the failure before the fold stays under Outside the brief.
+
 ## Decision concerns
 
-None.
+#182 (R1-3, Option A under the 2026-11-28 grant), under Codex round 1.

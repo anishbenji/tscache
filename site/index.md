@@ -63,7 +63,8 @@ The limits of 0.3.0 that an application has to design around:
   `clearAll` reaches every worker of 0.3.0 or later, within the
   [logout limits](/guides/persistence#sensitive-data-and-logout). A worker of 0.2.0 or earlier takes no
   part, a fetcher changed behind an unchanged URL is not seen, and a stale worker script still rejects
-  `createClient` with `ProtocolMismatchError`.
+  `createClient` with `ProtocolMismatchError` when its protocol version differs; a script of another
+  tscache version alone connects, with a development warning.
   [Stale scripts after a deploy](/guides/workers#stale-scripts-after-a-deploy) has the details.
 - **Change events reach other tabs only through a SharedWorker.** Since 0.2.0 `cacheChanged` tells a
   view where a read's result may have changed ([Change events](/concepts/events#change-events)). With a
