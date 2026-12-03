@@ -173,29 +173,25 @@ const candles = await client.cache({
   (IndexedDB unavailable or refusing it for five seconds), the call still resolves, and the next
   `clearAll` tries again.
 
-## Known limits of 0.2.0
+## Known limits of 0.3.0
 
-Change events shipped in 0.2.0. Memory bounds (finding M3) and the handling of deploy skew (finding M5)
-are built for 0.3.0 (in preparation). The documentation site states each limit
-below where an application meets it.
+Change events shipped in 0.2.0; memory bounds (finding M3) and the handling of deploy skew (finding M5)
+in 0.3.0. The documentation site states each limit below where an application meets it.
 
-- **Memory is neither bounded nor reported.** In 0.2.0 no eviction, budget or size call exists; a
+- **Memory is bounded only by an opt-in budget.** Without `memoryBudget` nothing is evicted; a
   SharedWorker keeps every cache until the last tab of the origin closes. One year of one-minute OHLCV
   with five `f64` fields is 525,600 bars of 40 bytes and one presence bit, about 21 MB per series.
-  `clear()` frees a cache's points. From 0.3.0 (in preparation) an opt-in `memoryBudget` evicts the
-  least recently used pages above it and `memoryStats()` reports what the caches hold; there is still
-  no default budget (architecture §2.9; `site/guides/patterns.md`, Memory).
-- **Deploy skew has no recovery path.** In 0.2.0 a protocol mismatch rejects `createClient` with
-  `ProtocolMismatchError` and nothing more; two deploys that change a hashed worker URL run two
-  SharedWorkers side by side, unreported, both writing the origin's IndexedDB database; and a deploy
-  that changes only the fetcher keeps the worker URL, so new tabs join the old worker and are refused
-  with `ConfigError` until the old tabs close. From 0.3.0 (in preparation) the SharedWorker is named by
-  its generation (the tscache version and the fetcher module URL), so each such deploy has a worker of
-  its own; the workers find each other, the older one stops persisting and tells its tabs with a
-  `superseded` event, and `clearAll` reaches every worker of 0.3.0 or later (architecture §2.7, Deploy
-  skew; `site/guides/workers.md`, Stale scripts after a deploy). What remains: a worker of 0.1.0 or
-  0.2.0 takes no part, a fetcher changed behind an unchanged URL is not seen, and a stale worker
-  script still rejects with `ProtocolMismatchError`.
+  `clear()` frees a cache's points. An opt-in `memoryBudget` evicts the least recently used pages
+  above it and `memoryStats()` reports what the caches hold; there is no default budget, and evicted
+  history is fetched again from the backend, not reloaded from IndexedDB (architecture §2.9;
+  `site/guides/patterns.md`, Memory).
+- **Deploy skew is recovered from only in part.** The SharedWorker is named by its generation (the
+  tscache version and the fetcher module URL), so each deploy that changes either, or the worker URL,
+  has a worker of its own; the workers find each other, the older one stops persisting and tells its
+  tabs with a `superseded` event, and `clearAll` reaches every worker of 0.3.0 or later (architecture
+  §2.7, Deploy skew; `site/guides/workers.md`, Stale scripts after a deploy). What remains: a worker
+  of 0.1.0 or 0.2.0 takes no part, a fetcher changed behind an unchanged URL is not seen, and a stale
+  worker script still rejects with `ProtocolMismatchError`.
 - **Change notifications reach one cache's readers only.** `cacheChanged` (architecture §2.7, N71–N84,
   step 114) tells every listening tab of a SharedWorker where the cache changed, and a view re-reads by
   the read rule (N84). With a dedicated worker or in-process, each tab has a cache of its own and hears

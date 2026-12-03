@@ -27,7 +27,7 @@ incompatibility.
 `fetcher` module, and that load is not bounded by the timeout: a slow import delays `createClient`
 but does not step down. A fetcher module that fails to load rejects `createClient` with a
 `TscacheError` (`init-err`) naming the module, without falling back. A load that never settles leaves
-`createClient` pending: tscache 0.2.0 has no timeout on it ([Writing a fetcher](/guides/fetcher)).
+`createClient` pending: tscache 0.3.0 has no timeout on it ([Writing a fetcher](/guides/fetcher)).
 
 ::: info Browsers without SharedWorker
 Samsung Internet and Opera Mobile have no `SharedWorker`, nor had Chrome for Android before version 148.
