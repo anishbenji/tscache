@@ -61,9 +61,10 @@ export async function logout(
   // Without Web Locks (an insecure context) the steps run unlocked; the
   // refresh snippet refreshes nothing there.
   if (!("locks" in navigator)) return steps();
-  // Under the lock the refresh takes: a refresh in progress finishes first
-  // and is overwritten here, and one queued behind this finds no refresh
-  // token and ends the session. So this waits as long as that refresh.
+  // Under the lock the refresh takes: a refresh in progress finishes first,
+  // and one on this client's worker is overwritten here; one queued behind
+  // this finds no refresh token and ends the session. So this waits as long
+  // as that refresh.
   let started = false;
   try {
     await navigator.locks.request(lockName, () => {

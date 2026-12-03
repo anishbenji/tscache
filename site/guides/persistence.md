@@ -126,8 +126,9 @@ the user:
 Stored records are readable by every script of the origin and outlive the session. Keep per-user or
 sensitive caches in memory; that is why `persist` is per cache. A logout replaces the context with
 `updateAuth`, since the context in place is what the next fetch sends, and then calls `clearAll()`,
-which empties every cache and the database. In this order, once the switch succeeds, no fetch issued
-after the clear carries a credential the earlier session's fetcher context held, and the clear drops
+which empties every cache and the database. In this order, once the switch succeeds, no fetch the calling
+tab's worker or engine issues after the clear carries a credential the earlier session's fetcher
+context held, and the clear drops
 the responses of fetches issued before it ([Credentials and refresh](/guides/auth)), until the earlier
 session's credential is installed again. A credential sent outside the context, such as a session
 cookie, needs one more step, below.
@@ -166,7 +167,7 @@ fetching. With a session cookie only the backend can check, since the browser, n
 attaches the cookie. Without that binding, a worker still holding the earlier account's credential
 fetches the earlier account's data into the new account's cache. Scoping isolates reads between
 accounts by construction, but it does not delete the earlier account's records, in memory or on disk:
-only `clearAll()` removes them, and a tab still holding the earlier session can fetch them again
+the logout's `clearAll()` does that, and a tab still holding the earlier session can fetch them again
 afterwards. A reload does not take the place of the logout or of scoping: it resets only the page, and
 a SharedWorker keeps its context and memory while other tabs hold it.
 

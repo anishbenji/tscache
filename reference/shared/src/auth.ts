@@ -156,9 +156,10 @@ export interface RefreshOptions {
  * tabs per refused token. Returns the unsubscribe.
  *
  * `updateAuth` runs inside the lock, as in the guide's refresh snippet, so
- * a logout under the same lock (`lockName: "tscache-reference:auth-refresh"`)
- * replaces what a refresh in progress installs, and a refresh queued behind
- * the logout finds no refresh token and loses the session.
+ * a logout under the same lock (`lockName: "tscache-reference:auth-refresh"`),
+ * in a tab of the same worker, replaces what a refresh in progress installs,
+ * and a refresh queued behind the logout finds no refresh token and loses
+ * the session.
  */
 export function refreshOnAuthInvalid(
   client: TscacheClient,

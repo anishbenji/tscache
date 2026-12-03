@@ -1,6 +1,6 @@
 # Step 142 — a join never restores auth, and a tab joining while auth is invalid is told
 
-Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 11 · Status: Codex round 11 fixed (decision #181); awaiting round 12
+Branch: `fix/142-auth-on-join` · Reviewer: the director's review ladder · Rounds: 12 · Status: settled [p2-settled] after Codex round 12 (0 P0, 0 P1)
 
 ## Scope
 
@@ -1428,3 +1428,12 @@ P118. **`docs/decisions/N33-auth-invalid-context.md:7`, the step-142 amendment (
 - Prose only; no file under `packages/tscache/src/`, `site/scripts/` or `site/snippets/` changed.
 - `bun run docs:check`: exit 0 (249 anchors in 42 pages resolve; 12 diagrams in 106 pages parse).
 - Full CI (`heavy-run.sh "step 142 r11: ci" bun run ci`) passed on `0c93dd94` (exit 0, stamp head `0c93dd94`). A self-check after it corrected two clauses of P115's new paragraph: "keeps its context, and what it fetched," overclaimed, since the `clearAll` relay empties another SharedWorker's caches (it leaves the context), and the cookie reason now says the browser, not the fetcher, attaches the cookie. P115 above quotes the corrected text. Full CI runs again on the head that commits the correction; its result is in the hand-off report.
+
+## Round 12 (gpt-6.2-sol, b42ffcec) — P2-only settlement
+
+Run on `b42ffcec` (`.reviews/step-142/round-12.md`). Finding check `~/code/tscache-reports/reviews/step-142/check-12.md`: 2 valid, 1 partly, 0 invalid, 0 decision; 0 P0, 0 valid P1, 0 engine invariant, 0 security finding. Settled as P2-only.
+
+- R12-1 (P2, fixed): five restatements now scope the logout to the calling worker: `site/guides/persistence.md:129-131` ("no fetch the calling tab's worker or engine issues after the clear"), `site/guides/auth.md:71` and the comments at `site/snippets/persistence.ts:64-67` and `reference/shared/src/auth.ts:159-162` ("in a tab of the same worker"), and `site/guides/patterns.md:49` ("for a logout, replace").
+- R12-2 (P2; check: partly, nit; rejected): the handler is typed `void` (`reference/shared/src/auth.ts:151`), its one caller is synchronous, synchronous throws already reach `reportError` on both paths, and the shape matches the published snippet.
+- R12-3 (P2, low end; fixed): `site/guides/persistence.md:170` now says "the logout's `clearAll()` does that", not "only `clearAll()` removes them".
+- `docs/INDEX.md`: `site/` 323.6 KB (323,602 bytes in 42 pages; was 323.5 KB). No file under `packages/tscache/src/` changed.

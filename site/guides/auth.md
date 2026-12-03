@@ -68,7 +68,8 @@ servers revoke the whole session when a spent one comes back; if every tab refre
 would present a spent token. The examples' snippet refreshes under a Web Lock, one tab at a time: a tab
 that gets the lock after another's refresh compares the stored access token with the refused one (the
 event's `context`) and adopts the new tokens instead of refreshing again. It calls `updateAuth` before
-it releases the lock, so a logout under the same lock overwrites what it installed. Web Locks exist only
+it releases the lock, so a logout under the same lock, in a tab of the same worker, overwrites what it
+installed. Web Locks exist only
 in secure contexts (HTTPS, and `localhost`): without them the snippet refreshes nothing and ends the
 session through `onSessionLost`, since tabs refreshing unlocked would present one refresh token twice.
 It does the same when the browser refuses the lock request before the refresh begins (an opaque
