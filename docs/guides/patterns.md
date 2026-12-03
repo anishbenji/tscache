@@ -182,16 +182,19 @@ in 0.3.0. The documentation site states each limit below where an application me
   SharedWorker keeps every cache until the last tab of the origin closes. One year of one-minute OHLCV
   with five `f64` fields is 525,600 bars of 40 bytes and one presence bit, about 21 MB per series.
   `clear()` frees a cache's points. An opt-in `memoryBudget` evicts the least recently used pages
-  above it and `memoryStats()` reports what the caches hold; there is no default budget, and evicted
+  above it, softly: it counts the cached points' arrays only, and pinned pages (a pending `get`'s and those
+  holding a provisional bar) can hold them above it; `memoryStats()` reports what the caches hold; there is no default budget, and evicted
   history is fetched again from the backend, not reloaded from IndexedDB (architecture §2.9;
   `site/guides/patterns.md`, Memory).
 - **Deploy skew is recovered from only in part.** The SharedWorker is named by its generation (the
   tscache version and the fetcher module URL), so each deploy that changes either, or the worker URL,
-  has a worker of its own; the workers find each other, the older one stops persisting and tells its
-  tabs with a `superseded` event, and `clearAll` reaches every worker of 0.3.0 or later that takes
+  has a worker of its own; the workers find each other, and of two of different generations the lower-ranked one
+  (the lower tscache version, else the one that started earlier) stops persisting and tells its tabs with a
+  `superseded` event, though they keep running their own code until they reload, and `clearAll` reaches every worker of 0.3.0 or later that takes
   part in the workers' channel, within the logout limits (architecture §2.7, Deploy skew;
   `site/guides/workers.md`, Stale scripts after a deploy; `site/guides/persistence.md`, Sensitive
-  data and logout). What remains: a worker of 0.1.0 or 0.2.0 takes no part, a worker the browser has
+  data and logout). What remains: a worker of 0.1.0 or 0.2.0 takes no part, workers that differ only in having a fetcher,
+  or in the string that names one module, are one generation (neither is superseded and both persist), a worker the browser has
   suspended (for example, one whose only tabs sit in the back-forward cache) can miss a `clearAll`, a
   `clearAll` that failed or reached its deadline can leave records a later worker loads (architecture
   §4.10.1, What can outlive a removal), a fetcher changed behind an unchanged URL is not seen, and a

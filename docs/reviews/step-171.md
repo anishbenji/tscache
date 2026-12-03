@@ -1,6 +1,6 @@
 # Step 171 — Prepare release 0.3.0
 
-Branch: `chore/171-release-0-3-0` · Reviewer: Codex · Rounds: 1 · Status: in review · Verdict after triage: merge · Merge: by the user only (protected path: `packages/tscache/src/rpc/protocol.ts`)
+Branch: `chore/171-release-0-3-0` · Reviewer: Codex · Rounds: 2 · Status: settled [p2-settled] · Verdict after triage: merge · Merge: by the user only (protected path: `packages/tscache/src/rpc/protocol.ts`)
 
 ## Scope
 
@@ -73,7 +73,7 @@ Every row is within its budget (`packages/tscache/bench/budgets.json`); `index (
 - **`docs/releasing.md`.** "Current state" is dated 3 December 2026 (anchor `#current-state-3-december-2026`, whose one link is in the same file) and its last bullet now says that from this branch's merge `main` carries 0.3.0, which is not on npm until the maintainer tags the merge and approves the staged version, so `latest` is still 0.2.0. The 0.1.0 and 0.2.0 facts are unchanged. The dry-run paragraph no longer says `main` and `latest` both say 0.2.0: with `main` at 0.3.0 above `latest`, a dry run on `main` passes without the version warning.
 - **Left as history:** the lines that name 0.1.0 or 0.2.0 workers, pages or tabs as older releases (`site/concepts/events.md`, `site/guides/persistence.md`, `site/guides/workers.md`, `site/how-it-works/tabs.md`, `site/troubleshooting.md:30-32`, `site/usage/client.md`, the architecture, decisions and the M5 design), `docs/design/m5-deploy-skew.md:31` (`LIB_VERSION` at the time of the proposal) and `:356` ("which is in preparation", part of the design's own history), as step 120 left `docs/architecture.md`'s `lib: '0.1.0'`.
 
-`docs/INDEX.md`, `wc -c` after the last edit (1 KB = 1,000 bytes): `docs/releases/` 36,617 bytes → 36.6 KB (was 32.6 KB; 36,414 before R1-1 and R1-2), its row no longer says "in preparation"; `docs/releasing.md` 24,132 → 24.1 KB (was 24.0); `docs/guides/patterns.md` 14,611 → 14.6 KB (14,100 after `aea47363`, 14,495 with the logout qualifiers of S1.1, 14,611 with R1-1); `docs/benchmarking.md` 76,210 → 76.2 KB (was 74.6), after the size row of PR1-2 and Biome's re-padding of its table; `site/`, 43 tracked Markdown pages outside `site/api/`, 324,687 → 324.7 KB (324,571 before R1-1 added its sentence to `site/index.md`). Unchanged figures: `README.md` 9,028 (9.0 KB), `packages/tscache/README.md` 8,085 (8.1 KB), `CHANGELOG.md` 64,181 (64.2 KB).
+`docs/INDEX.md`, `wc -c` after the last edit (1 KB = 1,000 bytes): `docs/releases/` 36,617 bytes → 36.6 KB (was 32.6 KB; 36,414 before R1-1 and R1-2), its row no longer says "in preparation"; `docs/releasing.md` 24,132 → 24.1 KB (was 24.0); `docs/guides/patterns.md` 15,073 → 15.1 KB (14,100 after `aea47363`, 14,495 with the logout qualifiers of S1.1, 14,611 with R1-1, 15,073 with R2-1 and R2-2); `docs/benchmarking.md` 76,210 → 76.2 KB (was 74.6), after the size row of PR1-2 and Biome's re-padding of its table; `site/`, 43 tracked Markdown pages outside `site/api/`, 325,112 → 325.1 KB (324,571 before R1-1 added its sentence to `site/index.md`, 324,687 before R2-1 and R2-2). Unchanged figures: `README.md` 9,028 (9.0 KB), `packages/tscache/README.md` 8,085 (8.1 KB), `CHANGELOG.md` 64,181 (64.2 KB).
 
 ## Verification
 
@@ -131,6 +131,15 @@ Head `9c76ec78`: 0 P0, 0 P1, 4 P2. Settled on round 1 (`[p2-settled]`).
 - R1-2 P2 (the redirected worker URL lost its qualifier in the 0.3.0 Highlights): restored, with the final-script-URL fallback.
 - R1-3 decision (`site/index.md` says `~0.3.0` before npm has it): Option A, Decision #182; left as in 0.1.0 and 0.2.0 (`docs/reviews/step-120.md:12`), Pages leads npm only from merge to approval.
 - R1-4 P2 (no passing `bun run ci` recorded): the run on `9c76ec78` is under Verification; the failure before the fold stays under Outside the brief.
+
+## Finding check (Claude Fable 5.2), round 2
+
+- `2 valid, 0 partly, 0 invalid, 0 decision`.
+
+## Codex round 2
+
+- R2-1 P2, head `52d8d4bc` (the deploy summaries said the older worker is superseded; ranking is by tscache version first, and workers differing only in having a fetcher, or in the string naming one module, are one generation): reworded in `site/index.md` and `docs/guides/patterns.md`. Settled on round 2 (`[p2-settled]`).
+- R2-2 P2 (the memory summaries did not say the budget is soft and counts the cached points only, with pinned pages above it): qualified in the same two files.
 
 ## Decision concerns
 

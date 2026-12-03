@@ -54,15 +54,18 @@ The limits of 0.3.0 that an application has to design around:
 - **Memory is bounded only by a budget you set.** Without `memoryBudget` nothing bounds it: a cache
   keeps everything it was asked for until its worker ends, and a SharedWorker runs while any tab of the
   origin uses it. A year of one-minute OHLCV bars is about 21 MB per series. `memoryBudget` bounds it
-  by evicting the least recently used pages, and `memoryStats()` reports it; there is no default
+  by evicting the least recently used pages, softly and counting only the cached points' bytes: pages a pending
+  `get` is reading or that hold a provisional bar are never evicted and can keep it above the budget; `memoryStats()` reports it; there is no default
   budget, and evicted history is fetched again rather than reloaded from the disk.
   [Memory](/guides/patterns#memory) says how to keep it in check.
 - **A deploy can leave tabs on two versions.** Each deploy that changes the worker URL, the tscache
-  version or the fetcher module has a SharedWorker of its own; the older worker stops persisting and
-  its tabs hear `superseded`, but keep running the old code until they reload, and a logout's
+  version or the fetcher module has a SharedWorker of its own; of two workers of different generations
+  the lower-ranked one (the lower tscache version, else the one that started earlier) stops persisting and
+  its tabs hear `superseded`, but keep running their own code until they reload, and a logout's
   `clearAll` reaches every worker of 0.3.0 or later, within the
   [logout limits](/guides/persistence#sensitive-data-and-logout). A worker of 0.2.0 or earlier takes no
-  part, a fetcher changed behind an unchanged URL is not seen, and a stale worker script still rejects
+  part, workers that differ only in having a fetcher, or in the string that names one module, are one generation
+  (neither is superseded and both persist), a fetcher changed behind an unchanged URL is not seen, and a stale worker script still rejects
   `createClient` with `ProtocolMismatchError` when its protocol version differs; a script of another
   tscache version alone connects, with a development warning.
   [Stale scripts after a deploy](/guides/workers#stale-scripts-after-a-deploy) has the details.
