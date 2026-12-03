@@ -62,4 +62,10 @@ The other items of §12 (lines 99-107, 109, 111 and 112) were read against `main
 
 ## Verification
 
-See the step's report for the commands run on this branch and their results.
+On head `81e450d7` (`main` at `d07e9560` plus this step's two commits), after `bun install --frozen-lockfile` and `bun run build`:
+
+- `bun run docs:check`: passes (249 anchors in 43 pages resolve; 12 mermaid diagrams in 43 pages parse).
+- `bun scripts/test-clocks.ts`: 254 files clean.
+- `bunx prettier --check` and `bunx biome check` on the three changed files: no findings. `git diff --check`: clean.
+- `bun run ci`, through the heavy-job lock (`heavy-run.sh "170-build: ci"`): exit 0. Vitest 205 files and 4,355 tests passed, Playwright 238 passed, and the bench smoke was `ok`.
+- `scripts/check-ci-stamp.sh`: exit 0 (stamp valid for `81e450d7`).
