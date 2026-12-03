@@ -1337,7 +1337,11 @@ export class Persister {
     if (this.#current === job) this.#current = undefined;
     // A deletion that never reached the store runs when it opens (164 A);
     // an opening already over owes nothing (`#opening`, not `#store`).
-    if (job.kind !== "flush" && this.#opening !== undefined) {
+    if (
+      job.kind !== "flush" &&
+      this.#opening !== undefined &&
+      !this.#owed.includes(job.cache)
+    ) {
       this.#owed.push(job.cache);
     }
     const reason = job.error === undefined ? "unavailable" : "error";
