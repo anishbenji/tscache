@@ -1,6 +1,6 @@
 # Step 153 — a deferred cleanup for a stop with no store open, and deletion at a late opening (decisions #157 B and #164 A)
 
-Branch: `fix/153-deferred-opening-cleanup` · Planner and implementer: Claude Opus 5.5 · Rounds: 1 · Status: round 1 triaged and fixed, awaiting round 2
+Branch: `fix/153-deferred-opening-cleanup` · Planner and implementer: Claude Opus 5.5 · Rounds: 2 · Status: round 2 triaged and fixed, awaiting round 3
 
 ## Scope
 
@@ -422,3 +422,40 @@ The shorter `!next || next !== this.#barrier` is equivalent (with a barrier pend
 ### Round 1 docs
 
 `docs/architecture.md` (§4.10.6 Stopping, `clearAll` Failure, properties (d), (n) and (p)); `docs/INDEX.md`: `docs/architecture.md` 429.6 → 430.2 KB (`wc -c`). The N59 amendment, the release note and `CHANGELOG.md` do not state the pending-clear exception and are unchanged. `bun run docs:check` passed.
+
+## Round 2
+
+Codex round 2 raised one P1 and one P2; the Fable finding check `153-check-2` found both valid. Opus security run 2 (`153-sec-2`) raised the P1's defect as its S2.1, which the same fix closes.
+
+| #    | Sev | Finding                                                                                                                                                                                                                                                                                                                                | Check-2 | Decision | Resolution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---- | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R2-1 | P1  | R1-DC1's condition let a later `clearAll` queued as the writer's next job suppress the failed clear's late `store.clearAll()` even when that job was already past its deadline at the resolution: the writer's next step expires it without a clear, so no clear is ever issued and the records stay. Also `153-sec-2` S2.1            | valid   | accepted | `#late` reads the clock once and skips the owed clear only when `next === this.#barrier && (next === this.#current \|\| this.#deadlineOf(next) > now)`; written `!next \|\| next !== this.#barrier \|\| (next !== this.#current && this.#deadlineOf(next) <= now)`. It does not call `#sweep`, and a running clear keeps its exemption so it is not doubled. Fail-first test "a later clearAll already past its deadline at the opening does not take the failed clear's place" (run before the fix, on `7b3f83fc`'s code: failed with `expected [] to deeply equal [ 'clearAll' ]`). Pin "a later clearAll running at the opening clears alone, also past its deadline". Commit `d52067b6`; spec `a3ad658b` |
+| R2-2 | P2  | The §4.10.9 row "A removal after the cache's load stopped, or after a stop with no store open" read as covering a failed `clearAll`'s stop and a `'superseded'` one too, which defer no cleanup, and said later removals write nothing, against property (p) as fixed in R1-5 (a removal made before the cleanup settled waits for it) | valid   | accepted | Row label: "A removal after a stop that deferred its cleanup: the cache's load stopped, or another stop with no store open (113 A, 157 B); not a failed `clearAll`'s stop or a `'superseded'` one (rows above)"; cell: "removals made after that cleanup settled write nothing". The table's first column was re-padded for the longer label. Commit `a3ad658b`                                                                                                                                                                                                                                                                                                                                              |
+
+R2-1's spec wording: §4.10.6 Stopping (A late opening), `clearAll` Failure and property (n) now qualify the later `clearAll` that takes the failed clear's place as the writer's running job, or its next job still inside its deadline; `clearAll` Failure adds that a next job already past its deadline fails without a clear.
+
+**The test.** `expiredClear()`, then a later `clearAll()` (queued, not yet started: `clearAll()` only arms the writer's timer), then `performance.now` moved 5,001 ms on, as the guard test does, so the later clear is overdue while the writer's timer is still pending. The opening resolves and its continuation runs before that timer; the writer then expires the later clear. Asserted: the later call answered, the store log is `["clearAll"]`, `persist`'s records are empty. The pin for the running case adds one `tick()` before moving the clock, so the later clear is the writer's running job, waiting on the same opening: log `["clearAll"]`, one clear.
+
+### Round 2 one-mutant checks
+
+Each in `packages/tscache`, undone with the editor; `git diff packages/tscache/src` showed only the fix after each restore.
+
+- R2-1, mutant A: `this.#deadlineOf(next) <= now` replaced by `false` (the round 1 condition) -> `bunx vitest run test/persister-late-opening.test.ts test/persister-deferred-cleanup.test.ts test/persister-quota.test.ts`: the new test failed alone (1 of 94; `expected [] to deeply equal [ 'clearAll' ]`); restored & green.
+- R2-1, mutant B: the `next !== this.#current &&` exemption dropped -> `bunx vitest run test/persister- test/persist-`: all 519 passed, so no test pinned the exemption; the pin above was added, and with the mutant it failed alone (1 of 24 in `persister-late-opening.test.ts`; `expected [ 'clearAll', 'clearAll' ] to deeply equal [ 'clearAll' ]`); restored & green.
+
+After all restores: `bunx vitest run test/persister- test/persist-`, 27 files, 520 tests passed.
+
+### Round 2 sizes
+
+`bun run --filter @anishbenji/tscache build`, then `measureEntry` (`scripts/size-measure.ts`, `browser`), brotli bytes:
+
+| Code                  | `worker:lazy` (budget 7,040) | `index:lazy:nested` (budget 7,152) |
+| --------------------- | ---------------------------- | ---------------------------------- |
+| Round 1 final (above) | 7,028                        | 7,101                              |
+| R2-1 (final)          | 7,035 (5 B left)             | 7,112 (40 B left)                  |
+
+`bun run size`: every entry `ok`. No budget change.
+
+### Round 2 docs
+
+`docs/architecture.md` (§4.10.6 Stopping, `clearAll` Failure, property (n); §4.10.9); `docs/INDEX.md`: `docs/architecture.md` 430.2 → 432.9 KB (`wc -c`; most of the growth is the §4.10.9 table's re-padded first column). The N59 amendment, the release note and `CHANGELOG.md` do not state the pending-clear exception and are unchanged. `bun run docs:check` passed.
