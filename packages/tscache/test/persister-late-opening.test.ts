@@ -281,6 +281,46 @@ describe("deletions at a late store opening (user decision 164 A)", () => {
     expect(h.store.records("persist")).toEqual(empty);
   });
 
+  // Round 4, R4-1: the clock crosses the later clear's deadline between the
+  // opening's expiry of overdue jobs (the first read, half a millisecond
+  // inside) and #late (every later read, just past), so #late's own
+  // condition decides, not the expiry. The opener's thenable takes a few
+  // microtasks to reach #late; no timer runs while they drain.
+  async function resolveAcrossDeadline(
+    h: ReturnType<typeof harness>,
+    opening: ReturnType<typeof deferred<MemoryStore | undefined>>,
+  ) {
+    const now = performance.now.bind(performance);
+    let reads = 0;
+    vi.spyOn(performance, "now").mockImplementation(
+      () => now() + (reads++ === 0 ? 4999.5 : 5001),
+    );
+    opening.resolve(h.store);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  }
+
+  it("a later clearAll running at the opening clears alone when its deadline passes between the expiry and the late clear", async () => {
+    const { h, opening } = await expiredClear();
+    const later = tracked(clearAll(h));
+    await tick();
+    await resolveAcrossDeadline(h, opening);
+    await tick();
+    expect(later.done).toBe(true);
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
+  it("a queued later clearAll whose deadline passes between the expiry and the late clear leaves the failed clear to run at once", async () => {
+    const { h, opening } = await expiredClear();
+    const later = tracked(clearAll(h));
+    await resolveAcrossDeadline(h, opening);
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    await tick();
+    expect(later.done).toBe(true);
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
   // Round 3, R3-1 and its queued-cleanup sibling: the opening's continuation
   // runs while the writer's timer for a passed deadline is still pending.
   // The deletions it expires then are owed, as when the timer runs first.
@@ -504,6 +544,25 @@ describe("deletions at a late store opening (user decision 164 A)", () => {
     expect(name).not.toHaveBeenCalled();
     expect(message).not.toHaveBeenCalled();
     expect(h.stopped).toEqual([stopped]);
+  });
+
+  // Round 4, R4-2: D4-A ignores a synchronous throw too; one that escaped
+  // would end the loop over the owed caches and drop the next deletion.
+  it("a late write that throws leaves the next owed cache's deletion to run", async () => {
+    const { h, opening } = await hung(["persist", "B"]);
+    invalidate(h);
+    invalidate(h, "B");
+    await tick(10_000);
+    const stoppedBefore = [...h.stopped];
+    const write = vi.spyOn(h.store, "write").mockImplementationOnce(() => {
+      throw new DOMException("late write failed", "UnknownError");
+    });
+    opening.resolve(h.store);
+    await tick();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(h.store.records("B")).toEqual(empty);
+    expect(h.store.records("persist")).toEqual(seeded);
+    expect(h.stopped).toEqual(stoppedBefore);
   });
 });
 
