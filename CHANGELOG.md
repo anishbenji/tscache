@@ -174,7 +174,8 @@ may break the API, a patch release never does.
   deletion's deadline, the deletion now still runs: a removal's cleanup, and the
   clear of a `clearAll()` that gave up waiting for the database, try once to
   delete the stored records as soon as the database opens, after their call has
-  answered. It used to drop the deletion. When that late deletion fails, or a
+  answered (or, for that clear, leave it to a `clearAll()` called since, which
+  then clears in its place). It used to drop the deletion. When that late deletion fails, or a
   newer build's worker supersedes this one before the database opens (which
   stops a removal's cleanup, not a `clearAll()`'s clear), or the browser
   terminates the worker first, old records can still remain on disk and a later
