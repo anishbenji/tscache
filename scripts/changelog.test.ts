@@ -684,6 +684,25 @@ describe("release", () => {
     }
   });
 
+  it("refuses an unreleased section whose HTML block hides its text in nested or split comments and tags", () => {
+    for (const entries of [
+      "<div><!-- todo",
+      "<!-- a > b -->",
+      "<div <!-- x -->>",
+      "<p><!-- <b>x</b> --></p>",
+    ]) {
+      expect(
+        () =>
+          release(
+            `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`,
+            HEADING,
+            "0.3.0",
+          ),
+        entries,
+      ).toThrow("nothing under ## [Unreleased] to release");
+    }
+  });
+
   it("takes text beside an HTML comment, an entity, an image, an HTML block or a code span for an entry", () => {
     for (const entries of [
       "- A fix. <!-- note -->",

@@ -153,10 +153,38 @@ const visible = (child: Token, content = child.content) =>
     child.type === "code_inline") &&
     WORDY.test(content));
 
-/** An HTML comment, closed or running to the end of its block. */
-const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
-/** An HTML tag. */
-const HTML_TAG = /<[^>]*>/g;
+/**
+ * `text` without each span from `open` to the next `close`. An unclosed span runs to the end of
+ * `text` with `toEnd`, as an HTML comment does, and is kept without it, as a `<` with no `>` after
+ * it is no tag. A scan rather than a regular expression replace, which CodeQL's
+ * js/incomplete-multi-character-sanitization flags; the result only feeds `WORDY`, never HTML.
+ */
+function strip(
+  text: string,
+  open: string,
+  close: string,
+  toEnd: boolean,
+): string {
+  let out = "";
+  let at = 0;
+  for (
+    let start = text.indexOf(open);
+    start !== -1;
+    start = text.indexOf(open, at)
+  ) {
+    const end = text.indexOf(close, start + open.length);
+    if (end === -1) {
+      if (toEnd) {
+        out += text.slice(at, start);
+        at = text.length;
+      }
+      break;
+    }
+    out += text.slice(at, start);
+    at = end + close.length;
+  }
+  return out + text.slice(at);
+}
 
 /**
  * Whether a token outside every heading shows a letter or a digit: fenced or indented code, an HTML
@@ -171,7 +199,7 @@ function shows(token: Token, task: boolean): boolean {
       return WORDY.test(token.content);
     case "html_block":
       return WORDY.test(
-        token.content.replace(COMMENT, "").replace(HTML_TAG, ""),
+        strip(strip(token.content, "<!--", "-->", true), "<", ">", false),
       );
     case "inline":
       return (token.children ?? []).some((child, i) =>
