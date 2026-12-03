@@ -208,6 +208,77 @@ describe("deletions at a late store opening (user decision 164 A)", () => {
     expect(h.store.records("persist")).toEqual(empty);
   });
 
+  it("a failed clear still clears at the late opening after supersede()", async () => {
+    const { h, opening } = await expiredClear();
+    h.persister.supersede();
+    opening.resolve(h.store);
+    await tick();
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
+  it("with a cleanup and a failed clear owed, a later pending clearAll clears in their place", async () => {
+    const { h, opening } = await hung();
+    const removal = invalidate(h);
+    await tick(6000);
+    const clearing = tracked(clearAll(h));
+    await tick(5100);
+    expect(removal.done).toBe(true);
+    expect(clearing.done).toBe(true);
+    expect(h.store.log).toEqual([]);
+
+    const later = tracked(clearAll(h));
+    opening.resolve(h.store);
+    await finish(later.promise);
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    expect(writes(h.store)).toEqual([]);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
+  it("a late clear's rejection is ignored unread", async () => {
+    const { h, opening } = await expiredClear();
+    const name = vi.fn(() => "UnknownError");
+    const message = vi.fn(() => "late clear failed");
+    const rejection = {
+      get name() {
+        return name();
+      },
+      get message() {
+        return message();
+      },
+    };
+    const clear = vi
+      .spyOn(h.store, "clearAll")
+      .mockImplementationOnce(() => Promise.reject(rejection));
+    opening.resolve(h.store);
+    await tick(5000);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(name).not.toHaveBeenCalled();
+    expect(message).not.toHaveBeenCalled();
+    expect(h.stopped).toEqual([stopped]);
+  });
+
+  it("a late clear that throws still hands the store to the calls waiting on the opening", async () => {
+    const { h, opening } = await expiredClear();
+    // After supersede() a removal is a deletion of its pages, which joins
+    // the opening under way and fails if that opening rejects.
+    h.persister.supersede();
+    h.engine.put("persist", batch([0]));
+    const removal = invalidate(h);
+    await tick();
+    expect(removal.done).toBe(false);
+    const clear = vi.spyOn(h.store, "clearAll").mockImplementationOnce(() => {
+      throw new DOMException("late clear failed", "UnknownError");
+    });
+    opening.resolve(h.store);
+    await tick();
+    expect(removal.done).toBe(true);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(h.openStore).toHaveBeenCalledTimes(1);
+    expect(writes(h.store)).toHaveLength(1);
+    expect(h.stopped).toEqual([stopped]);
+  });
+
   it("an opening that rejects late deletes nothing, and a later removal waits for nothing", async () => {
     const { h, opening } = await expiredCleanup();
     opening.reject(new DOMException("open failed", "UnknownError"));
