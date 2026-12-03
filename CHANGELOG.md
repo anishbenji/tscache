@@ -7,6 +7,8 @@ may break the API, a patch release never does.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
 ### Added
 
 - **Memory budgets.** `createClient({ memoryBudget })` and

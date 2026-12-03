@@ -204,7 +204,9 @@ function installOlderSharedWorker(): Req[] {
         worker.postMessage({
           t: "hello",
           protocol: PROTOCOL_VERSION,
-          lib: "0.2.0",
+          // The same version as the page: this worker lacks only the
+          // feature, so the one warning is the budget's, not version skew's.
+          lib: LIB_VERSION,
           clientId: "c1",
           features: ["cacheChanged"],
         });
