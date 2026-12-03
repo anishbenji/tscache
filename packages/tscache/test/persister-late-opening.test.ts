@@ -279,3 +279,42 @@ describe("deletions at a late store opening (user decision 164 A)", () => {
     expect(h.stopped).toEqual([stopped]);
   });
 });
+
+// Implementer's guard (step 153, C5): what is owed belongs to an opening
+// still under way, not to any moment with no store kept. L9's pending clear
+// would hide a stale entry, so no clearAll follows here.
+describe("nothing is owed once the opening has settled (user decision 164 A)", () => {
+  it("a clear that expires after its opening rejected issues no clear at the next opening", async () => {
+    const h = harness();
+    const opening = deferred<MemoryStore | undefined>();
+    h.openStore.mockReturnValueOnce(opening.promise);
+    const clearing = tracked(clearAll(h));
+    h.engine.cache(config());
+    await h.persister.open("persist");
+    await tick();
+    // The persister's clock is past the clear's deadline while its timer is
+    // pending; the getter, read after the opening has settled, steps the
+    // writer through supersede(), which expires the clear then.
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => now() + 5001);
+    const rejection = {
+      get message() {
+        h.persister.supersede();
+        return "open failed";
+      },
+    };
+    opening.reject(rejection);
+    await tick();
+    expect(clearing.done).toBe(true);
+    expect(h.stopped).toEqual([{ cacheId: "persist", reason: "superseded" }]);
+
+    // After supersede() a removal is a deletion of its pages, which opens
+    // an existing store: the next opening.
+    h.engine.put("persist", batch([0]));
+    const removal = invalidate(h);
+    await finish(removal.promise);
+    expect(h.openStore).toHaveBeenCalledTimes(2);
+    expect(writes(h.store)).toHaveLength(1);
+    expect(h.store.log.map((call) => call.kind)).not.toContain("clearAll");
+  });
+});
