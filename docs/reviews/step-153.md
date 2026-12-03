@@ -1,6 +1,6 @@
 # Step 153 — a deferred cleanup for a stop with no store open, and deletion at a late opening (decisions #157 B and #164 A)
 
-Branch: `fix/153-deferred-opening-cleanup` · Planner: Claude Opus 5.5 · Rounds: 0 · Status: planned
+Branch: `fix/153-deferred-opening-cleanup` · Planner and implementer: Claude Opus 5.5 · Rounds: 0 · Status: implemented, awaiting review
 
 ## Scope
 
@@ -288,3 +288,66 @@ Fail on `main`: B1, B2, B3, B5, L1, L2, L3, L6, L7, L8, L12, L13, L14. Pass on `
 Under `## [Unreleased]`, `### Fixed` (`CHANGELOG.md`, written in part 3):
 
 > - When IndexedDB finishes opening only after a deletion's deadline, the deletion now still runs: a removal's cleanup, and the clear of a `clearAll()` that gave up waiting for the database, delete the stored records as soon as the database opens, instead of leaving them for the next session to load. A cache removal made after a cache stopped persisting because a write timed out while the database was opening now waits for one deletion of the cache's records, as it already did after a load that timed out, instead of answering at once with the records left on disk.
+
+## Implementation
+
+Implementer: Claude Opus 5.5. Decisions taken as recommended: D1-A, D2-B, D3-A, D4-A, D6-A, D7-A.
+
+Codex's contract tests (B1–B7 in `persister-deferred-cleanup.test.ts`, L1–L14 in the new `persister-late-opening.test.ts`, O1–O3 in `persist-orders.ts`; uncommitted on `9299515a`) were run against the plan's source (`git show 9299515a:packages/tscache/src/persist/persister.ts` copied over the file for the run, then restored): `bunx vitest run test/persister-deferred-cleanup.test.ts test/persister-late-opening.test.ts` in `packages/tscache` failed 13 tests and passed 39, the 13 being exactly the C4 list (B1, B2, B3, B5, L1, L2, L3, L6, L7, L8, L12, L13, L14). With the code below all pass. They land in the code's commit, `436fd936`.
+
+- **#157 B (D1-A)**, `persister.ts`, `#stop`: `cache.deferred = cleanup !== false`. Everything after the flag is 113 A's existing path.
+- **#164 A (D2-B, D4-A, D6-A, D7-A)**, `persister.ts`:
+  - `#owed: (Tracked | undefined)[]`, beside `#timer`.
+  - `#expire`: a `cleanup` or `clear` job whose deadline passes while `this.#opening !== undefined` pushes its cache (`undefined` for a clear).
+  - `#startOpening`: when the store is kept, `#late(store)` runs synchronously before the opening's awaiters continue; the `finally` empties `#owed`, so an opening that rejects or finds no database drops it, and a store closed after `close()` settled never reaches `#late`.
+  - `#late`: one `store.clearAll()` when a clear is owed and no `#barrier` is pending, else, unless `#superseded`, one `#delete` per owed cache. Each call is wrapped so a synchronous throw is a rejection; every rejection is ignored unread (R10-1, L14).
+  - `#delete(store, cache)`: the strict delete-all write, also used by `#attemptCleanup` in place of its inline `try`/`await store.write`.
+- **TSDoc**, as planned: `Cleanup`, `Tracked.deferred`, `#stop`, `#dropCleanups`, the `#attemptCleanup` comment, `supersede()` (rewrapped), and the new `#owed` and `#late`.
+- **Implementer's guard test** (commit `bc09f576`), `persister-late-opening.test.ts`, "a clear that expires after its opening rejected issues no clear at the next opening". The plan's C5 named `persister-quota.test.ts:427` (store-opening variant) as the test that pins D4-A's `#opening !== undefined` condition. With D6-A in place it no longer does: that test's getter also starts a second `clearAll`, whose pending barrier makes `#late` skip the stale owed clear, so the mutant (`#store === undefined`) passes all 85 tests of the three files (the plan's prototype measured that test without the D6 check). The new test is the same re-entrant expiry with no later `clearAll`: after `supersede()`, a removal's deletion opens the store again, and the store log must hold no `clearAll`. Passes on the plan's source and with the code; fails with the mutant (`expected [ 'clearAll', 'write' ] to not include 'clearAll'`).
+- **`hosted.ts`**: unchanged, as planned.
+
+### Docs
+
+- `docs/architecture.md`: items 1–12 of Spec text, verbatim (commit `90353841`). The §4.10.9 table was realigned with Prettier's output for that table only; `bunx prettier --check` on the file reports a code block at line 79 that predates this step (also flagged on `9299515a`), left as is.
+- `docs/decisions/N59-persistence-failures.md`: "Amendment, 2026-11-26 (user decisions 157 B and 164 A)", verbatim (commit `90353841`).
+- `docs/releases/0.3.0.md` (Compatibility) and `CHANGELOG.md` (`[Unreleased]`, `Fixed`): the planned bullets, verbatim, wrapped at 80 columns (commit `5be65aae`; `bunx prettier --check` passes on both).
+- `docs/INDEX.md`: `docs/architecture.md` 420.6 → 423.8 KB, `docs/decisions/` 250.9 → 252.3 KB, `docs/releases/` 29.6 → 30.4 KB (`wc -c`; commit `e0c9f853`).
+- `docs/review-checklist.md`: not touched (a Never path; the follow-up `chore/` step).
+
+## Contract-test changes
+
+No assertion weakened or removed.
+
+- **O1** (Codex), `persist-orders.ts`: the `noCleanup` excuse is removed from the N58 removal check. Follows §4.10.6 Stopping as amended: "any other stop with no store open, such as a flush of additions that reached its deadline while the opening hung (user decision 157 B, 2026-11-26), defers its cleanup"; the stop it excused now has a cleanup, so a removal that answers with its records left needs one of the remaining excuses.
+- **O2** (Codex), `persist-orders.ts`: `deferredStop(id)` also counts a stop with no store open, no removal pending at it, before `supersede()` and not after a failed `clearAll`'s barrier started. Follows the same sentence, and "a failed `clearAll` stops caches without one (`clearAll`, below)" and Superseding ("A cache stopped before keeps no cleanup for a later removal", `#supersedeOne`).
+- **O3** (Codex), `persist-orders.ts`: two new final properties. "#164 A: an opening that resolved after a deletion's deadline ran no cleanup" follows §4.10.6 Stopping, A late opening: "when that opening resolves with a store, the cleanup's `write` is issued then, once, before any other call on that store", with the exceptions that sentence lists (a store clear at the same opening also satisfies it). "#164 A: an opening that resolved after a deletion's deadline ran no clear" follows §4.10.6 `clearAll`, Failure: "one `store.clearAll()` is issued then ... unless a later `clearAll` job is pending then". To read the plans the checks need, the recorder now copies every store call's plan, not only when the order runs `supersede()` (`persist-orders.ts:298`); recording more cannot hide a failure.
+- **`clock-ok` marker** (implementer, commit `9babfec1`), `persister-late-opening.test.ts:137` (L3): `scripts/test-clocks.ts` failed the first `bun run ci` on `setTimeout(() => opening.resolve(h.store), 1)`. The timer is Vitest's fake clock, run by `advanceTimersByTimeAsync`, registered after the persister's deadline so the tie is ordered; no real time passes. The marker's wording is the one at `persist-clear-disk.test.ts:146`. A comment only; the test is unchanged.
+
+## One-mutant checks
+
+Each run in `packages/tscache`: `bunx vitest run test/persister-deferred-cleanup.test.ts test/persister-late-opening.test.ts test/persister-quota.test.ts` (86 tests with the guard test; the first mutant ran on the first two files, 51 tests, before the guard test existed). The file was restored from a copy after each; `git status` was clean before CI.
+
+- mutant: broke `cache.deferred = cleanup !== false` → `cleanup === "deferred"` at `persister.ts` `#stop` -> B1, B2, B3, B5 and L13 failed (5 of 51); restored & green.
+- mutant: removed the `this.#late(store)` call in `#startOpening` -> L1, L2, L3, L6, L7, L8, L12, L13, L14 failed (9 of 85); restored & green.
+- mutant: `!this.#superseded` → `true` in `#late` -> L4 "no deletion after supersede()" failed (1 of 85); restored & green.
+- mutant: `this.#opening !== undefined` → `this.#store === undefined` in `#expire` -> passed all 85 before the guard test (see Implementation); with it, the guard test failed (1 of 86); restored & green.
+- mutant: `this.#barrier === undefined` → `true` in `#late` -> L9 "a later clearAll pending at the opening clears in place of the failed one" failed (1 of 85); restored & green.
+- mutant (sweep, refusal path): dropped `job.kind !== "flush" &&` in `#expire` -> 10 of 86 failed (L1, L2, L3, L6, L13, L14, B1, B5, B7 and "cleans up when a hung opening resolves after the flush deadline"); restored & green.
+
+## Pre-handoff sweep (child rule 18)
+
+- (a) Sibling call sites: every `#stop` caller with the default `cleanup = true` was checked. `#load`'s restore failure (`persister.ts:844`) and `#rejected`'s quota stop (`:1518`) run with a store open; `#expired` (`:1358`) is #157 B's stop. The other callers pass `"deferred"` or `false`. `hosted.ts` already deletes late (`#bounded`).
+- (b) Boundaries: the deadline's millisecond (L3); an empty owed list is a no-op; one owed entry per cache, since a cache has at most one cleanup.
+- (c) Cancel, close, re-entrancy: `close()` settled before the opening (L5), `supersede()` before it (L4) and after it (owed write already issued, §4.10.6 Superseding), an opening that rejects (L10) or finds no database (L11), and an expiry re-entered from a rejection getter after the opening settled (the guard test).
+- (d) Refusal paths: each new condition has a test that fails without it (One-mutant checks).
+- (e) Docs against code: the §4.10.6 text, N59 amendment, release note and CHANGELOG entry describe the conditions `#expire` and `#late` implement (deadline during an opening; clear over cleanups; pending barrier; superseded; settled close; failed opening).
+
+## Size
+
+`bun run --filter @anishbenji/tscache build`, then `measureEntry` (`scripts/size-measure.ts`), brotli bytes: `worker:lazy` 7,012 (budget 7,040; 28 B left), `index:lazy:nested` 7,075 (budget 7,152; 77 B left). On `main` (this file, Confirmed): 6,943 and 7,018. `bun scripts/size.ts`: every entry `ok`. No budget change.
+
+## CI
+
+`~/code/tscache-reports/bin/heavy-run.sh "step 153 impl: ci" ~/code/tscache-reports/bin/with-node.sh bun run ci` at `9babfec1`: exit 0 (lock taken 2026-12-03T08:36:16Z). Vitest 198 files, 4,124 tests passed; the event orders at bound 5 (`TSCACHE_EVENT_ORDERS=5`, `persister-event-orders` and `persist-hosted-event-orders`, which carry O1–O3) 6 of 6 passed in 408.75 s; Playwright 232 passed; build with publint and attw, Biome, Knip, Fallow and its health floor, `docs:check`, `check:pack`, `check:integrations`, size (every entry `ok`) and the bench smoke all passed. An earlier run at `bc09f576` stopped at `scripts/test-clocks.ts` on L3's fake timer (Contract-test changes, `clock-ok` marker). Since `scripts/ci.sh` runs `test-clocks` on the head only, commits `436fd936` and `bc09f576` carry the unmarked line; folding `9babfec1` into `436fd936` before the merge would leave no such commit.
+
+The supersede order files (`persister-supersede-orders`, `persist-hosted-supersede-orders`) ran in the main Vitest run at their default bound; `scripts/ci.sh` (`orders_files`, `:75-78`) runs only the two event-order files at bound 5.
