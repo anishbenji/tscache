@@ -188,10 +188,14 @@ in 0.3.0. The documentation site states each limit below where an application me
 - **Deploy skew is recovered from only in part.** The SharedWorker is named by its generation (the
   tscache version and the fetcher module URL), so each deploy that changes either, or the worker URL,
   has a worker of its own; the workers find each other, the older one stops persisting and tells its
-  tabs with a `superseded` event, and `clearAll` reaches every worker of 0.3.0 or later (architecture
-  §2.7, Deploy skew; `site/guides/workers.md`, Stale scripts after a deploy). What remains: a worker
-  of 0.1.0 or 0.2.0 takes no part, a fetcher changed behind an unchanged URL is not seen, and a stale
-  worker script still rejects with `ProtocolMismatchError`.
+  tabs with a `superseded` event, and `clearAll` reaches every worker of 0.3.0 or later that takes
+  part in the workers' channel, within the logout limits (architecture §2.7, Deploy skew;
+  `site/guides/workers.md`, Stale scripts after a deploy; `site/guides/persistence.md`, Sensitive
+  data and logout). What remains: a worker of 0.1.0 or 0.2.0 takes no part, a worker the browser has
+  suspended (for example, one whose only tabs sit in the back-forward cache) can miss a `clearAll`, a
+  `clearAll` that failed or reached its deadline can leave records a later worker loads (architecture
+  §4.10.1, What can outlive a removal), a fetcher changed behind an unchanged URL is not seen, and a
+  stale worker script still rejects with `ProtocolMismatchError`.
 - **Change notifications reach one cache's readers only.** `cacheChanged` (architecture §2.7, N71–N84,
   step 114) tells every listening tab of a SharedWorker where the cache changed, and a view re-reads by
   the read rule (N84). With a dedicated worker or in-process, each tab has a cache of its own and hears

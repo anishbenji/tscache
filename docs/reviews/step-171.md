@@ -21,13 +21,13 @@ This step is step 1 of "Cutting a release" in `docs/releasing.md` for 0.3.0, on 
 | `LIB_VERSION` in `src/rpc/protocol.ts` | `0.2.0` | `0.3.0` | `bunx vitest run packages/tscache/test/version.test.ts`: 1 passed       |
 | `bun.lock`, `packages/tscache` entry   | `0.2.0` | `0.3.0` | `bun install` rewrote the line; `bun install --frozen-lockfile` exits 0 |
 
-All three land in one commit (`9fa8ad15`), so no commit has a version test that fails. `LIB_VERSION` keeps its length (`"0.2.0"` and `"0.3.0"` are five characters each), so the change cannot move an entry's size beyond Brotli's noise.
+All three land in one commit (`16c14d84`), with the test fixture that the new version needs ([Outside the brief](#outside-the-brief-a-test-fixture-tied-to-020)), so no commit has a version test that fails. `LIB_VERSION` keeps its length (`"0.2.0"` and `"0.3.0"` are five characters each), so the change cannot move an entry's size beyond Brotli's noise.
 
 ## Changelog
 
 The `## [Unreleased]` section was read as a whole before the cut: plain language, no raw HTML, no `{{ ... }}` outside code spans, no footnotes or `^` labels, no step, round or decision numbers, and every site URL in the section (`guides/persistence#loading`, `#failures`, `#sensitive-data-and-logout`, `guides/workers#one-sharedworker-per-generation`, `#what-takes-no-part`) points at a heading that exists, checked by hand against the two pages. It covers the user-visible merges since `v0.2.0` (55 first-parent merges up to `dbbeedbf`): memory budgets, calendar intervals and the `grid` entry, deploy skew (`superseded`, the `clearAll` relay, `ConfigError.code`, the redirected worker URL), the credential, persistence, big-endian and integration fixes, the error-message change, the Solid 2.0 upgrade and the documentation site. The rest are tooling, tests, CI, review files, dependency bumps of development tools and design documents, which take no entry.
 
-`bun run changelog --tag v0.3.0` printed `changelog: the ## [Unreleased] entries are now ## [0.3.0] - 2026-12-03` and added two lines (`fb0d2099`). Checked against `origin/main` (`dbbeedbf`):
+`bun run changelog --tag v0.3.0` printed `changelog: the ## [Unreleased] entries are now ## [0.3.0] - 2026-12-03` and added two lines (`365b75f9`). Checked against `origin/main` (`dbbeedbf`):
 
 - `## [Unreleased]` is empty and stays the first section.
 - The body of `## [0.3.0] - 2026-12-03` up to `## [0.2.0]` and the body of `## [Unreleased]` on `main` have the same SHA-256 (`de5c84cd…`).
@@ -69,40 +69,55 @@ Every row is within its budget (`packages/tscache/bench/budgets.json`); `index (
 
 `git grep -n '0\.2\.0'` and `git grep -n 'in preparation'` over `README.md`, `packages/tscache/README.md`, `site/` (outside `site/api/`) and `docs/` (outside `docs/reviews/` and the 0.1.0 and 0.2.0 notes), sorted into the lines that name the current release and the ones that name 0.2.0 as history:
 
-- **Changed** (`075bdf1c`): `site/index.md` ("What it leaves out", "Known limits" now "The limits of 0.3.0", Status `~0.3.0`); `README.md` and `packages/tscache/README.md` (the known-limits links; the package README's stability examples read 0.4.0, 0.3.1 and `~0.3.0`); `site/guides/fetcher.md`, `site/guides/workers.md:30` and `site/troubleshooting.md:57`, which say the fetcher import has no timeout "in 0.3.0", checked against `src/orchestrator/orchestrator.ts`; `docs/guides/patterns.md` ("Known limits of 0.3.0"; no link targets the old anchor, `git grep known-limits-of`).
+- **Changed** (`aea47363`): `site/index.md` ("What it leaves out", "Known limits" now "The limits of 0.3.0", Status `~0.3.0`); `README.md` and `packages/tscache/README.md` (the known-limits links; the package README's stability examples read 0.4.0, 0.3.1 and `~0.3.0`); `site/guides/fetcher.md`, `site/guides/workers.md:30` and `site/troubleshooting.md:57`, which say the fetcher import has no timeout "in 0.3.0", checked against `src/orchestrator/orchestrator.ts`; `docs/guides/patterns.md` ("Known limits of 0.3.0"; no link targets the old anchor, `git grep known-limits-of`).
 - **`docs/releasing.md`.** "Current state" is dated 3 December 2026 (anchor `#current-state-3-december-2026`, whose one link is in the same file) and its last bullet now says that from this branch's merge `main` carries 0.3.0, which is not on npm until the maintainer tags the merge and approves the staged version, so `latest` is still 0.2.0. The 0.1.0 and 0.2.0 facts are unchanged. The dry-run paragraph no longer says `main` and `latest` both say 0.2.0: with `main` at 0.3.0 above `latest`, a dry run on `main` passes without the version warning.
 - **Left as history:** the lines that name 0.1.0 or 0.2.0 workers, pages or tabs as older releases (`site/concepts/events.md`, `site/guides/persistence.md`, `site/guides/workers.md`, `site/how-it-works/tabs.md`, `site/troubleshooting.md:30-32`, `site/usage/client.md`, the architecture, decisions and the M5 design), `docs/design/m5-deploy-skew.md:31` (`LIB_VERSION` at the time of the proposal) and `:356` ("which is in preparation", part of the design's own history), as step 120 left `docs/architecture.md`'s `lib: '0.1.0'`.
 
-`docs/INDEX.md`, `wc -c` after the last edit (1 KB = 1,000 bytes): `docs/releases/` 36,414 bytes → 36.4 KB (was 32.6 KB), its row no longer says "in preparation"; `docs/releasing.md` 24,132 → 24.1 KB (was 24.0); `docs/guides/patterns.md` 14,100 → 14.1 KB (was 14.5). Unchanged figures: `README.md` 9,028 (9.0 KB), `packages/tscache/README.md` 8,085 (8.1 KB), `CHANGELOG.md` 64,181 (64.2 KB), `site/` 43 pages outside `site/api/`, 324,571 bytes (324.6 KB).
+`docs/INDEX.md`, `wc -c` after the last edit (1 KB = 1,000 bytes): `docs/releases/` 36,414 bytes → 36.4 KB (was 32.6 KB), its row no longer says "in preparation"; `docs/releasing.md` 24,132 → 24.1 KB (was 24.0); `docs/guides/patterns.md` 14,495 → 14.5 KB (14,100 after `aea47363`, back to 14.5 with the logout qualifiers of S1.1); `docs/benchmarking.md` 76,210 → 76.2 KB (was 74.6), after the size row of PR1-2 and Biome's re-padding of its table. Unchanged figures: `README.md` 9,028 (9.0 KB), `packages/tscache/README.md` 8,085 (8.1 KB), `CHANGELOG.md` 64,181 (64.2 KB), `site/` 43 pages outside `site/api/`, 324,571 bytes (324.6 KB).
 
 ## Verification
 
-| Command                                                                                       | Result                                                                                                      |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `bun install --frozen-lockfile` (before and after the bump)                                   | exit 0 both times                                                                                           |
-| `bunx vitest run packages/tscache/test/version.test.ts scripts/changelog.test.ts`             | 2 files, 74 tests passed                                                                                    |
-| `bun run changelog --tag v0.3.0`                                                              | exit 0; hashes above                                                                                        |
-| `bun run build`, then `bun run size`                                                          | exit 0; every entry within budget (table above)                                                             |
-| `bun run check:pack`; `npm pack --dry-run` in `packages/tscache`                              | exit 0; 31 files, 128.5 kB packed, 425.5 kB unpacked                                                        |
-| `bun run docs:check`                                                                          | exit 0; 249 anchors in 43 pages resolve, 12 diagrams parse                                                  |
-| `bun run typecheck`, `bun run knip`                                                           | exit 0 on `075bdf1c`                                                                                        |
-| `heavy-run.sh "171-build: ci" with-node.sh bun run ci`, then `bash scripts/check-ci-stamp.sh` | `d8f93f98`: exit 1, 1 of 4,355 Vitest tests failed (below); the run on the final head is in the step report |
+| Command                                                                                       | Result                                                                                                           |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `bun install --frozen-lockfile` (before and after the bump)                                   | exit 0 both times                                                                                                |
+| `bunx vitest run packages/tscache/test/version.test.ts scripts/changelog.test.ts`             | 2 files, 74 tests passed                                                                                         |
+| `bun run changelog --tag v0.3.0`                                                              | exit 0; hashes above                                                                                             |
+| `bun run build`, then `bun run size`                                                          | exit 0; every entry within budget (table above)                                                                  |
+| `bun run check:pack`; `npm pack --dry-run` in `packages/tscache`                              | exit 0; 31 files, 128.5 kB packed, 425.5 kB unpacked                                                             |
+| `bun run docs:check`                                                                          | exit 0; 249 anchors in 43 pages resolve, 12 diagrams parse                                                       |
+| `bin/check-commits.sh` (the director's, after the fold)                                       | `typecheck=ok knip=ok` on each of the five commits                                                               |
+| `heavy-run.sh "171-build: ci" with-node.sh bun run ci`, then `bash scripts/check-ci-stamp.sh` | before the fold: exit 1, 1 of 4,355 Vitest tests failed (below); the run on the final head is in the step report |
 
-**Per commit.** Only `9fa8ad15` (`package.json`, `protocol.ts`, `bun.lock`) and `87555aa3` (one test file) change a file that `tsc` or Knip reads; the commits between them change Markdown files only, so `tsc` and Knip on `075bdf1c` give the result of `9fa8ad15` to `d8f93f98`, and `bun run ci` on the head (which runs both) gives the result of `87555aa3` and after. The pre-commit hook ran `tsc` on each commit. Vitest is not green on every commit: see [Outside the brief](#outside-the-brief-a-test-fixture-tied-to-020).
+**Per commit.** The director folded the unpushed branch with `bin/fold-unpushed.sh` (seven commits into five) so that the test fixture lands in the version commit. The branch is now `16c14d84` (`chore(release): bump the version to 0.3.0`: `package.json`, `protocol.ts`, `bun.lock` and the test fixture), `365b75f9` (`docs(changelog): cut the 0.3.0 section`), `75d69ef9` (`docs(release): finish the 0.3.0 release notes`), `aea47363` (`docs: describe 0.3.0 as the current release`) and `631c9fad` (`docs(review): step 171 scope and verification`), and the pre-review fixes on top change Markdown files only. Only `16c14d84` changes a file that `tsc`, Knip or Vitest reads, so every commit has the version and the fixture together; `bin/check-commits.sh` reports `typecheck=ok knip=ok` on each of the five.
 
 Not run: the supply-chain checklist (the maintainer's step before step 1), the GitHub dry run (step 3, after the merge), and every later step (tag, stage, approval, GitHub release).
 
 ## Outside the brief: a test fixture tied to 0.2.0
 
-The first full `bun run ci` on `d8f93f98` failed one of 4,355 Vitest tests: `packages/tscache/test/m3-memory-client.test.ts`, "an older worker's client resolves without sending the budget, warns once, and memoryStats rejects" (`expected "warn" to be called 1 times, but got 2 times`). The test's stand-in for an older worker (`installOlderSharedWorker`) answered its hello with a literal `lib: "0.2.0"`. When the test was written (`02e4cf9a`) that equalled `LIB_VERSION`; step 135 (`6b47bcc4`) later added the development warning for a worker script of another tscache version (`warnWorkerLib` in `src/client/dev.ts`, N136), which stayed silent here only while the version was 0.2.0. With `LIB_VERSION` at 0.3.0 the stand-in also triggers that warning, so the test saw two.
+The first full `bun run ci`, on the branch before the fold, failed one of 4,355 Vitest tests: `packages/tscache/test/m3-memory-client.test.ts`, "an older worker's client resolves without sending the budget, warns once, and memoryStats rejects" (`expected "warn" to be called 1 times, but got 2 times`). The test's stand-in for an older worker (`installOlderSharedWorker`) answered its hello with a literal `lib: "0.2.0"`. When the test was written (`02e4cf9a`) that equalled `LIB_VERSION`; step 135 (`6b47bcc4`) later added the development warning for a worker script of another tscache version (`warnWorkerLib` in `src/client/dev.ts`, N136), which stayed silent here only while the version was 0.2.0. With `LIB_VERSION` at 0.3.0 the stand-in also triggers that warning, so the test saw two.
 
-The stand-in now reports `LIB_VERSION` (`87555aa3`). It still models what the test is about, a worker without the `'memoryBudget'` feature; every assertion is unchanged, including the one warning, which must be the budget's. No product code changes. The other fixtures that name 0.2.0 were checked: `test/generations.test.ts` uses it as a deliberately older version, and `test/calendar-surface.test.ts:164` counts no warnings, so both pass and are left alone.
-
-Commits `9fa8ad15` to `d8f93f98` fail that one test on their own; the fix is a commit on top, since this branch rewrites no commit. `bun run ci` runs the tests on the head only, so the branch's gate is the run on the final head.
+The stand-in now reports `LIB_VERSION`, in the version commit `16c14d84`. It still models what the test is about, a worker without the `'memoryBudget'` feature; every assertion is unchanged, including the one warning, which must be the budget's. No product code changes. The other fixtures that name 0.2.0 were checked: `test/generations.test.ts` uses it as a deliberately older version, and `test/calendar-surface.test.ts:164` counts no warnings, so both pass and are left alone.
 
 ## Contract-test changes
 
 `packages/tscache/test/m3-memory-client.test.ts`: the hello of `installOlderSharedWorker` reports `LIB_VERSION` in place of `"0.2.0"`, as above. No assertion is changed.
+
+This is not a weakening. At 0.2.0 the literal equalled `LIB_VERSION`, so the fixture modelled a worker of the same version that lacks the `'memoryBudget'` feature; reporting `LIB_VERSION` restores exactly that at 0.3.0. A literal `"0.2.0"` would now also make the stand-in a worker of another version, which brings in the version-skew warning (`warnWorkerLib`), a separate behaviour with tests of its own (`packages/tscache/test/deploy-skew-rpc.test.ts:1085-1087`). The test still asserts one warning, the budget's, and every other assertion as before.
+
+## Pre-review (Claude), not the gate
+
+- **Pre-review 1 (Claude Fable 5.2), head `631c9fad`:** 0 P0, 0 P1, 3 P2, all three fixed in the commit after `631c9fad`:
+  - PR1-1 P2 (this file still named the commits from before the fold and said a test failed on some of them): the commits above are the five on the branch, and the fold is recorded under Verification.
+  - PR1-2 P2 (`docs/benchmarking.md`, the entry sizes in the "Exact budgets" row were step 160's, not this head's): the row gives this head's `bun run size` figures (the table under Sizes, re-measured on `631c9fad`) and keeps step 160's as history, as step 120 did.
+  - PR1-3 P2 (this file did not say why the fixture change is not a weakening): explained under Contract-test changes.
+- **Neon review 1, head `631c9fad`:** 0 P0, 0 P1, 1 P2, a duplicate of PR1-1, fixed with it.
+
+## Security lane (Claude), not the gate
+
+run 1, head 631c9fad: P0 0, P1 0, P2 2
+
+- S1.1 P2: fixed in this commit
+- S1.2 P2: fixed in this commit
 
 ## Decision concerns
 
