@@ -170,6 +170,23 @@ may break the API, a patch release never does.
   newer build's worker supersedes this one and abandons it, old records can
   still remain on disk and a later session can load them
   ([Persistence, Failures](https://anishbenji.github.io/tscache/guides/persistence#failures)).
+- In the SharedWorker hosting, when IndexedDB finishes opening only after a
+  deletion's deadline, the deletion now still runs: a removal's cleanup, and the
+  clear of a `clearAll()` that gave up waiting for the database, try once to
+  delete the stored records as soon as the database opens, without their call
+  waiting for it (or, for that clear, leave it to a `clearAll()` called since, which
+  then clears in its place). It used to drop the deletion. When that late deletion fails, or a
+  newer build's worker supersedes this one before the database opens (which
+  stops a removal's cleanup, not a `clearAll()`'s clear), or the browser
+  terminates the worker first, old records can still remain on disk and a later
+  session can load them
+  ([Persistence, Failures](https://anishbenji.github.io/tscache/guides/persistence#failures)).
+  The clear-only `clearAll()` of a dedicated-worker or in-process client still
+  stops at its deadline and does not clear a database that opens later. A cache
+  removal made after a cache stopped persisting because a write timed out while
+  the database was opening now waits for one deletion of the cache's records, as
+  it already did after a load that timed out, instead of answering at once with
+  the records left on disk.
 
 ### Security
 

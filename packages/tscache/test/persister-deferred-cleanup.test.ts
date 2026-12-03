@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { durably } from "../src/persist/persister";
+import { span } from "./m3-memory-helpers";
 import {
   clearAll,
   fakeTime,
@@ -15,6 +16,7 @@ import {
   allPages,
   batch,
   config,
+  deletionLayout,
   fixture,
   tracked,
 } from "./persist-test-helpers";
@@ -25,6 +27,18 @@ import {
 // runs ahead of the clear, and the cache's durable() calls settle with it.
 
 fakeTime();
+
+function invalidate(
+  h: ReturnType<typeof harness>,
+  id = "persist",
+  range = { start: 0, end: 0 },
+) {
+  return tracked(
+    Promise.resolve(
+      durably(h.persister, id, () => h.engine.invalidate(id, range)),
+    ).then(() => undefined),
+  );
+}
 
 describe("a clearAll after a load stop (user decision 113 A)", () => {
   it("runs no cleanup of its own and settles durable() with the clear", async () => {
@@ -356,18 +370,6 @@ describe("a removal pending when its cache stops (user decisions 131 A and 156 A
   const stopped = { cacheId: "persist", reason: "unavailable" };
   const empty = { cache: undefined, pages: [] };
 
-  function invalidate(
-    h: ReturnType<typeof harness>,
-    id = "persist",
-    range = { start: 0, end: 0 },
-  ) {
-    return tracked(
-      Promise.resolve(
-        durably(h.persister, id, () => h.engine.invalidate(id, range)),
-      ).then(() => undefined),
-    );
-  }
-
   async function pending() {
     const h = harness();
     h.engine.cache(config());
@@ -618,6 +620,149 @@ describe("a removal pending when its cache stops (user decisions 131 A and 156 A
     await tick(1);
     expect(removal.done).toBe(true);
     expect(h.store.records("persist")).toEqual(seeded);
+  });
+});
+
+describe("a stop with no store open defers its cleanup (user decision 157 B)", () => {
+  const seeded = fixture({}, [0, 4]);
+  const empty = { cache: undefined, pages: [] };
+  const cleanupPlan = {
+    deletePages: allPages,
+    putPages: [],
+    putCache: null,
+    strict: true,
+  };
+
+  async function additionStop() {
+    const h = harness();
+    h.engine.cache(config());
+    h.store.seed("persist", seeded);
+    const opening = deferred<MemoryStore | undefined>();
+    h.openStore.mockReturnValueOnce(opening.promise);
+    void h.persister.open("persist");
+    await tick();
+
+    // The put abandons the load. Its flush is due at 1000 ms and has until 6000 ms.
+    h.engine.put("persist", batch([8], [1]));
+    await tick(6000);
+    expect(h.stopped).toEqual([{ cacheId: "persist", reason: "unavailable" }]);
+    expect(writes(h.store)).toEqual([]);
+    return { h, opening };
+  }
+
+  it("the first later removal waits for the cleanup, which joins the opening and deletes the records", async () => {
+    const { h, opening } = await additionStop();
+    const removal = invalidate(h);
+    await tick();
+    expect(removal.done).toBe(false);
+    expect(h.openStore).toHaveBeenCalledTimes(1);
+
+    opening.resolve(h.store);
+    await finish(removal.promise);
+    expect(writes(h.store)).toMatchObject([
+      { cacheId: "persist", plan: cleanupPlan },
+    ]);
+    expect(h.store.records("persist")).toEqual(empty);
+
+    const later = invalidate(h);
+    await tick();
+    expect(later.done).toBe(true);
+    expect(writes(h.store)).toHaveLength(1);
+  });
+
+  it("after the opening failed, the deferred cleanup opens a store that exists", async () => {
+    const { h, opening } = await additionStop();
+    opening.reject(new DOMException("open failed", "UnknownError"));
+    await tick();
+    expect(h.stopped).toHaveLength(1);
+
+    const removal = invalidate(h);
+    await finish(removal.promise);
+    expect(h.openStore).toHaveBeenCalledTimes(2);
+    expect(h.openStore.mock.calls.at(-1)).toEqual([{ ifExists: true }]);
+    expect(writes(h.store)).toMatchObject([
+      { cacheId: "persist", plan: cleanupPlan },
+    ]);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
+  it("the removal answers at the cleanup's deadline when the opening never settles", async () => {
+    const { h } = await additionStop();
+    const removal = invalidate(h);
+    await tick(4999);
+    expect(removal.done).toBe(false);
+    await tick(1);
+    expect(removal.done).toBe(true);
+    expect(h.store.records("persist")).toEqual(seeded);
+  });
+
+  it("durable() resolves at once after the stop, before any removal", async () => {
+    const { h } = await additionStop();
+    const durable = tracked(h.persister.durable("persist"));
+    await tick();
+    expect(durable.done).toBe(true);
+  });
+
+  it("a late opening after the stop deletes nothing until a removal", async () => {
+    const { h, opening } = await additionStop();
+    opening.resolve(h.store);
+    await tick();
+    expect(writes(h.store)).toEqual([]);
+    expect(h.store.records("persist")).toEqual(seeded);
+    await finish(invalidate(h).promise);
+    expect(writes(h.store)).toMatchObject([{ plan: cleanupPlan }]);
+    expect(h.store.records("persist")).toEqual(empty);
+    expect(h.openStore).toHaveBeenCalledTimes(1);
+  });
+
+  it("a clearAll in the same step absorbs the cleanup", async () => {
+    const { h, opening } = await additionStop();
+    const clearing = tracked(clearAll(h));
+    const durable = tracked(h.persister.durable("persist"));
+    await tick();
+    expect(durable.done).toBe(false);
+
+    opening.resolve(h.store);
+    await finish(clearing.promise);
+    expect(h.store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
+    expect(durable.done).toBe(true);
+    expect(h.store.records("persist")).toEqual(empty);
+  });
+
+  it("after supersede() the removal is a deletion of its pages, not the cleanup", async () => {
+    const { h, opening } = await additionStop();
+    h.persister.supersede();
+    opening.resolve(h.store);
+    const removal = invalidate(h);
+    await finish(removal.promise);
+
+    const deletions = writes(h.store);
+    expect(deletions).toMatchObject([
+      {
+        cacheId: "persist",
+        plan: {
+          deletePages: [span(0)],
+          putPages: [],
+          strict: true,
+          deleteAllOnConfigMismatch: deletionLayout(),
+        },
+      },
+    ]);
+    expect(deletions[0]?.plan.putCache).toBeUndefined();
+  });
+
+  it("a failed clearAll leaves no deferred cleanup", async () => {
+    const { h, opening } = await additionStop();
+    h.store.fail("clearAll", Infinity);
+    opening.resolve(h.store);
+    const clearing = tracked(clearAll(h));
+    await tick(5000);
+    expect(clearing.done).toBe(true);
+
+    const removal = invalidate(h);
+    await tick();
+    expect(removal.done).toBe(true);
+    expect(writes(h.store)).toEqual([]);
   });
 });
 

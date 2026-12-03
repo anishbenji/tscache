@@ -313,8 +313,7 @@ class Run {
         this.#replayed() ??
         (["ok", "fail", "hold"] as const)[this.choices.pick(3)];
       const op = this.#op(kind, outcome ?? "ok", cacheId);
-      if (this.#withSupersede && plan !== undefined)
-        op.plan = structuredClone(plan);
+      if (plan !== undefined) op.plan = structuredClone(plan);
       if (outcome === "fail") this.memory.fail(kind);
       const gate = outcome === "hold" ? this.memory.gate(kind) : undefined;
       const promise = run();
@@ -864,12 +863,6 @@ function check(run: Run, final: boolean): void {
       )
     );
   };
-  /**
-   * The stop deferred the cache's cleanup to its first later removal: a
-   * load's stop, or a stop at a failed opening with no store open, which
-   * stops a running cache too (§4.10.6 Failures, user decision 113 A).
-   */
-  const deferredStop = (id: string) => loadStop(id) || openingStop(id);
   const removalsOf = (id: string) => removals.filter((r) => r.cacheId === id);
   /** When a removal was made: its op may make it after an await. */
   const made = (r: Call) => (r.removed ?? r.start).seq;
@@ -974,9 +967,24 @@ function check(run: Run, final: boolean): void {
   const failedClear = (c: Call) => c.end !== undefined && !cleared(c);
   const name = (op: Op) => `${op.kind} ${op.cacheId ?? ""} at ${op.start.step}`;
   /**
+   * §4.10.6 Stopping (113 A and 157 B): a load stop, a failed opening,
+   * or another stop with no store open and no removal pending defers
+   * cleanup. A failed clear or supersede does not create a deferral.
+   */
+  const deferredStop = (id: string): boolean => {
+    if (loadStop(id) || openingStop(id)) return true;
+    const stop = stopOf(id);
+    return (
+      stop !== undefined &&
+      !storeOpenAt(stop.seq) &&
+      !pendingAtStop(id) &&
+      stop.seq < (run.supersededAt?.seq ?? Infinity) &&
+      !clears.some((c) => failedClear(c) && barrierStart(c).seq < stop.seq)
+    );
+  };
+  /**
    * The cleanup of `id` was still deferred at the barrier starting at `bs`:
-   * a stop that deferred it came before it (`deferredStop`: a load's, or a
-   * failed opening's, of a running cache too), and no removal and no other
+   * a stop that deferred it came before it, and no removal and no other
    * clearAll since (that clearAll's engine clear took the deferral, and the
    * clear, failed or not, was the cache's deletion), nor a clearAll pending
    * at the stop or failed before it (the stop then had no cleanup).
@@ -1266,7 +1274,8 @@ function check(run: Run, final: boolean): void {
   };
 
   // N58, §4.10.6 Durability: a removal answers once its records are gone,
-  // or once a failure the spec names released it.
+  // or once a failure the spec names released it. Under #157 B, Stopping,
+  // a stop with no store open still defers cleanup to the first removal.
   const accepted: Call[] = [];
   for (const r of removals) {
     const a = r.end;
@@ -1341,18 +1350,6 @@ function check(run: Run, final: boolean): void {
       }
       return made(r) >= bs.seq || !stoppedAt(id, made(r));
     });
-    // §4.10.6 Stopping: a stop with no store open, which did not end the
-    // load and held no pending removal, has no cleanup at all. A stop
-    // after a failed opening defers its cleanup instead. An earlier failed
-    // opening rules out this exception; it cannot release a cleanup.
-    const noCleanup =
-      stopped &&
-      stop !== undefined &&
-      !loadStop(id) &&
-      !storeOpenAt(stop.seq) &&
-      !openers.some((o) => o.end?.ok === false && o.end.seq < stop.seq) &&
-      made(r) > stop.seq &&
-      !pendingAtStop(id);
     // §4.10.6 Failures, one cleanup at most: an earlier removal waited
     // for the cleanup and it left the records. Under #156 A1, a removal
     // already pending at the stop waits for that same cleanup.
@@ -1363,21 +1360,58 @@ function check(run: Run, final: boolean): void {
           (stop !== undefined && pendingAt(x, stop))) &&
         (x.end?.seq ?? Infinity) < made(r),
     );
-    if (writeFailed || openFailed || clearFailed || blocked || noCleanup) {
+    if (writeFailed || openFailed || clearFailed || blocked) {
       accepted.push(r);
     }
-    if (
-      !writeFailed &&
-      !openFailed &&
-      !clearFailed &&
-      !blocked &&
-      !noCleanup &&
-      !spent
-    ) {
+    if (!writeFailed && !openFailed && !clearFailed && !blocked && !spent) {
       run.fail(
         "N58, §4.10.6 Durability: a removal answered with its records left",
         `removal ${id} at ${r.start.step}`,
       );
+    }
+
+    // #164 A, §4.10.6 Stopping: a cleanup still queued or running when
+    // its deadline passes during an opening must delete at that opening.
+    if (!final || !stopped || stop === undefined || !(blocked || openFailed))
+      continue;
+    const cleanupDue =
+      pendingAt(r, stop) && queuedAtStop(id, stop)
+        ? stop
+        : deferredAt(id, made(r))
+          ? (r.removed ?? r.start)
+          : undefined;
+    if (cleanupDue === undefined || a.time < cleanupDue.time + T) continue;
+    for (const o of openers) {
+      const end = o.end;
+      if (
+        o.unloaded ||
+        end?.ok !== true ||
+        o.start.seq >= a.seq ||
+        o.start.time >= cleanupDue.time + T ||
+        end.seq <= a.seq ||
+        end.seq >= (run.supersededAt?.seq ?? Infinity) ||
+        (!blocked && !abandoned(o))
+      )
+        continue;
+      const startedAtOpening = (op: Op) =>
+        op.start.seq > end.seq && op.start.step === end.step;
+      if (
+        !storeClears.some(startedAtOpening) &&
+        !writes.some(
+          (w) =>
+            startedAtOpening(w) &&
+            w.cacheId === id &&
+            w.plan?.strict === true &&
+            w.plan.deletePages.some(
+              ({ start, end }) => start === -Infinity && end === Infinity,
+            ),
+        )
+      ) {
+        run.fail(
+          "#164 A: an opening that resolved after a deletion's deadline ran no cleanup",
+          `removal ${id} at ${r.start.step}, opening resolved at ${end.step}`,
+        );
+      }
     }
   }
 
@@ -1435,7 +1469,7 @@ function check(run: Run, final: boolean): void {
     )
       continue;
     const m = made(r);
-    // A clearAll since the load's open, or since a failed opening's stop.
+    // A clearAll since the load's open, or since a running cache's stop.
     const since = loadStop(id) ? open.start.seq : stop.seq;
     const deferredAt =
       deferredStop(id) &&
@@ -1525,6 +1559,46 @@ function check(run: Run, final: boolean): void {
           "§4.10.8 (S3.2): an opening that resolved ran no deletion",
           name(o),
         );
+      }
+    }
+
+    // #164 A, §4.10.6 clearAll, Failure: a clear that expires during an
+    // opening clears when the store opens, unless a pending clear takes over.
+    for (const c of clears) {
+      const answer = c.end;
+      const deadline = barrierStart(c).time + T;
+      if (
+        answer === undefined ||
+        !c.loadedAtEnd ||
+        !failedClear(c) ||
+        answer.time < deadline
+      )
+        continue;
+      for (const o of openers) {
+        const end = o.end;
+        if (
+          o.unloaded ||
+          end?.ok !== true ||
+          o.start.seq >= answer.seq ||
+          o.start.time >= deadline ||
+          end.seq <= answer.seq ||
+          clears.some(
+            (later) =>
+              later.start.seq < end.seq &&
+              (later.end?.seq ?? Infinity) > end.seq,
+          )
+        )
+          continue;
+        if (
+          !storeClears.some(
+            (k) => k.start.seq > end.seq && k.start.step === end.step,
+          )
+        ) {
+          run.fail(
+            "#164 A: an opening that resolved after a deletion's deadline ran no clear",
+            `clearAll at ${c.start.step}, opening resolved at ${end.step}`,
+          );
+        }
       }
     }
   }
