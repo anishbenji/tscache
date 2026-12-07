@@ -35,9 +35,10 @@ export interface Series {
    * one for another range waits until that read settles. Only the latest
    * call waits, and a show() takes its place. If the client is replaced
    * meanwhile, the new client reads the waiting range, with a fetch. When
-   * the answer misses bars the memory budget evicted, a fetch follows in
-   * the next frame, at most once until the next show() or client
-   * (shared/changes.ts).
+   * the answer misses bars the memory budget evicted while they were on
+   * screen, a fetch follows in the next frame, at most once until the next
+   * show() or client. After a new dataset version cleared the cache, none
+   * follows until the next fetching read (shared/changes.ts).
    */
   refresh(range?: Range): void;
   /**

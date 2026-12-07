@@ -244,6 +244,37 @@ describe("ViewReads and evicted ranges", () => {
     expect(v.reads).toEqual(["fetch", "cache"]);
   });
 
+  it.each<{ name: string; events: Partial<Changed>[] }>([
+    {
+      name: "in the clear's own event",
+      events: [{ written: [tail], cleared: true, evicted: [page] }],
+    },
+    {
+      name: "in a later event",
+      events: [
+        { written: [tail], cleared: true },
+        { evicted: [page] },
+        { written: [tail] },
+      ],
+    },
+  ])(
+    "an eviction after a version clear is not refilled until a fetching read ($name)",
+    async ({ events }) => {
+      const v = scripted();
+      await v.read("fetch");
+      v.missing(shown);
+      for (const event of events) v.emit(event);
+      await v.settle();
+      expect(v.reads).toEqual(["fetch", "cache"]);
+
+      await v.read("fetch");
+      v.emit({ evicted: [page] });
+      v.emit({ written: [tail] });
+      await v.settle();
+      expect(v.reads).toEqual(["fetch", "cache", "fetch", "cache", "fetch"]);
+    },
+  );
+
   /** A view whose refill waits for its frame. */
   async function refillQueued() {
     const v = scripted();
@@ -263,7 +294,11 @@ describe("ViewReads and evicted ranges", () => {
     await v.settle();
     expect(v.reads).toEqual(["fetch", "cache", "cache"]);
 
-    // The withdrawn refill fetched nothing, so the one fetch is still there.
+    // A removal's fetch ends the clear's hold on refills, but allows none
+    // itself: the one below is the withdrawn one, which fetched nothing.
+    v.emit({ removed: [tail] });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "cache", "fetch"]);
     v.reads.length = 0;
     for (let i = 0; i < 2; i++) {
       v.emit({ evicted: [page] });
@@ -299,6 +334,71 @@ describe("ViewReads and evicted ranges", () => {
     await v.read("cache");
     await v.settle();
     expect(v.reads).toEqual(["fetch", "cache", "cache", "fetch"]);
+  });
+
+  it("a cache-only move takes back a refill queued for the range it left", async () => {
+    const v = await refillQueued();
+    v.move({ start: 300, end: 400 });
+    v.missing({ start: 350, end: 350 });
+    await v.read("cache");
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "cache"]);
+
+    // It fetched nothing, so the one fetch is still there.
+    v.reads.length = 0;
+    const evicted = { start: 300, end: 330 };
+    v.missing(evicted);
+    v.emit({ evicted: [evicted] });
+    v.emit({ written: [{ start: 400, end: 400 }] });
+    await v.settle();
+    expect(v.reads).toEqual(["cache", "fetch"]);
+  });
+
+  it("a cache-only read of a wider range queues the refill again", async () => {
+    const v = await refillQueued();
+    v.move({ start: 100, end: 210 });
+    await v.read("cache");
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "cache", "fetch"]);
+  });
+
+  it("a cache-only move keeps an eviction at the new range's snapped edge", async () => {
+    const v = scripted();
+    v.move({ start: 105, end: 195 });
+    await v.read("fetch");
+    v.emit({ evicted: [{ start: 0, end: 100 }] });
+    v.move({ start: 105, end: 205 });
+    v.missing({ start: 100, end: 100 });
+    await v.read("cache");
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
+  });
+
+  it("a view that slides by cache-only reads forgets the evictions behind it", async () => {
+    const pages = 200;
+    const at = (n: number): Range => ({ start: n * 100, end: n * 100 + 90 });
+    const v = scripted();
+    v.move(at(0));
+    await v.read("fetch");
+    for (let n = 1; n <= pages; n++) {
+      // Page n's put evicts the page on screen.
+      v.emit({ written: [at(n)], evicted: [at(n - 1)] });
+      v.move(at(n));
+      await v.read("cache");
+    }
+
+    // A miss is compared with each noted part before it: none is left.
+    const miss = counted([at(pages)]);
+    v.missing(...miss.ranges);
+    await v.read("cache");
+    await v.settle();
+    expect(miss.reads()).toBeLessThan(20);
+
+    v.move(at(0));
+    v.missing(at(0));
+    await v.read("cache");
+    await v.settle();
+    expect(v.reads.filter((how) => how === "fetch")).toHaveLength(1);
   });
 
   it("a write that withdraws the evicted part does not fetch it", async () => {
@@ -748,6 +848,29 @@ describe("a vanilla series under a real memory budget", () => {
     }
     expect(c.evictions.length).toBeGreaterThan(0);
     expect(c.fetches()).toBe(2);
+  });
+
+  it("a new version's write that evicts its own first page fetches nothing (N84)", async () => {
+    const c = await charted(2);
+    const put = (start: number, end: number, version: string) =>
+      c.cache.put({
+        timestamps: times(start, end),
+        fields: { value: times(start, end) },
+        meta: { version },
+      });
+    const view: Range = { start: 0, end: 7 };
+    await put(0, 7, "1");
+    c.chart.show(view);
+    await until(() => c.answers.length === 1);
+    await c.settle();
+    expect(Array.from(c.last().timestamps)).toEqual(times(0, 7));
+    const before = c.fetches();
+
+    await put(4, 15, "2");
+    expect(c.evictions).toEqual([{ start: 4, end: 7 }]);
+    await c.settle();
+    expect(c.last().misses).toEqual([{ range: view, reason: "uncached" }]);
+    expect(c.fetches()).toBe(before);
   });
 
   /** A view whose refill is in flight, held until `release` is called. */

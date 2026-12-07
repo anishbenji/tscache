@@ -490,9 +490,14 @@ export interface ViewReadsOptions {
  *    the memory budget together, or one that does not fit it alone, would
  *    evict and fetch in turn for ever. A miss with another cause, a new
  *    dataset version above all, is not fetched (N84): a clear also takes
- *    back a fetch still waiting for its frame, which then does not count.
+ *    back a fetch still waiting for its frame, which then does not count,
+ *    and evictions after it are not refilled until the view's next fetching
+ *    read, since that fetch would ask for what the clear emptied too.
  *    Nor is a miss fetched in a part written or withdrawn since its
- *    eviction, as the cache itself forgets that eviction (N104).
+ *    eviction, as the cache itself forgets that eviction (N104). A
+ *    cache-only read of another range takes back a waiting fetch as well,
+ *    and keeps only the evictions over the new range: its own answer says
+ *    whether one is missing there.
  *
  * The adapter's part is only framework glue: calling `read` from its
  * reactivity, applying latest-wins, and calling `dispose` on teardown.
@@ -512,9 +517,12 @@ export class ViewReads {
   /**
    * Evicted parts of the view that no fetching read has asked for and that
    * were not written or withdrawn since: ascending and disjoint, so a hidden tab, which
-   * reads nothing, holds no more of them than there are bars.
+   * reads nothing, holds no more of them than there are bars. A cache-only
+   * move drops those outside the new range, so a sliding view gathers none.
    */
   #evicted: Range[] = [];
+  /** Whether the cache was cleared since the last fetching read (6). */
+  #afterClear = false;
   /** Whether the fetch for evicted parts is used up (6). */
   #refilled = false;
   #disposed = false;
@@ -563,6 +571,7 @@ export class ViewReads {
     // change's fetch does not, the refill itself included; nor does a
     // cache-only read of a wider range, which a live feed makes on every bar.
     if (!cacheOnly && asked === undefined) this.#refilled = false;
+    if (cacheOnly && !same) this.#moved(range);
     this.#how = undefined;
     this.#howFor = undefined;
     this.#last = { start: range.start, end: range.end, owner };
@@ -572,7 +581,10 @@ export class ViewReads {
           this.#watch.follow(handle);
           this.#watch.started(!cacheOnly);
           // This read fetches whatever was evicted before it.
-          if (!cacheOnly) this.#evicted = [];
+          if (!cacheOnly) {
+            this.#evicted = [];
+            this.#afterClear = false;
+          }
         }
         return handle.get(range, { cacheOnly });
       });
@@ -597,7 +609,18 @@ export class ViewReads {
   /** Stops following the cache; a read scheduled for the frame is dropped. */
   dispose(): void {
     this.#disposed = true;
+    this.#afterClear = false;
     this.#watch.dispose();
+  }
+
+  /** A cache-only read moves the view to `range`, whose answer decides anew. */
+  #moved(range: Range): void {
+    // Queued for the range before, it would fetch this one whatever it misses.
+    if (this.#watch.withdrawRefill()) this.#refilled = false;
+    if (this.#evicted.length === 0) return;
+    const { interval, alignmentOffset } = this.#options;
+    const shown = snapRange(range, interval, alignmentOffset);
+    this.#evicted = this.#evicted.filter((part) => overlaps(part, shown));
   }
 
   #noteEvicted({ written, removed, cleared, evicted = [] }: Changed): void {
@@ -605,11 +628,15 @@ export class ViewReads {
     // What a clear removed is missing because of the clear, whatever was
     // evicted before it: N84 leaves it to the next ordinary read.
     if (cleared) {
+      this.#afterClear = true;
       this.#evicted = [];
       // A refill still waiting would fetch those misses. It has fetched
       // nothing yet, so the view keeps its one fetch.
       if (this.#watch.withdrawRefill()) this.#refilled = false;
     }
+    // A refill reads the whole view, so one for a part evicted since the
+    // clear, by the clearing write itself even, would fetch those misses too.
+    if (this.#afterClear) return;
     // Before this event's own evictions: the budget is enforced after the
     // write (N99), so a part in both lists is gone.
     for (const gone of [written, removed]) {
