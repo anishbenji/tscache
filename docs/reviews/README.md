@@ -10,11 +10,13 @@ Add one table per round; keep earlier rounds unchanged. Number findings across r
 
 `settled [p2-settled]` in the status line marks a loop that a director closed without another full Codex round on the last fixes. It is the bounded exception to step 5 of the review loop (`docs/workflow.md`), and needs all of these:
 
-- the last round has no P0 and, after an independent check of its findings, no valid P1;
+- the last round has no P0 and, after an independent check of its findings, no valid P1. Claude Fable runs this finding check; Claude Opus may replace it only when the Fable run fails or is unavailable, and the director logs the fallback;
 - no security or engine-invariant finding appeared in that round, at any severity, even if it was contested, rejected or downgraded;
 - the fixes are bounded: at most 40 changed lines, none in the core engine code (`engine/`, `orchestrator/`, `persist/`, `segment/` and coverage under `packages/tscache/src`);
-- an independent check of the fix diff finds no new P0 or P1, and no sibling of a fixed issue that the fixes missed;
+- an independent check of the fix diff, by Claude Fable or Claude Opus, finds no new P0 or P1, and no sibling of a fixed issue that the fixes missed;
 - `bun run ci` passes on the fixed head and stamps it.
+
+No other model qualifies for either check: a Gemini review may run in addition, never instead.
 
 The director records each use in `director-state.md` (its state file, outside the repository). If a pull request settled this way causes a failure on `main` or needs a follow-up bugfix, the director disables the shortcut immediately.
 

@@ -1,6 +1,6 @@
 # Step 178 — Releasing and workflow doc drift
 
-Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: Codex (`gpt-6.2-sol`, high) · Rounds: 2 · Status: round 2 fixed, round 3 pending · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, and `docs/architecture.md`, Never from 0.1.0; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
+Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: Codex (`gpt-6.2-sol`, high) · Rounds: 3 · Status: round 3 fixed, pre-review & round 4 pending · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, and `docs/architecture.md`, Never from 0.1.0; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
 
 Changelog: documentation
 
@@ -67,6 +67,23 @@ Codex (`gpt-6.2-sol`, high) on `e24d570b`: 0 P0, 2 P1, 1 P2; verdict: merge afte
 | R2-1 | P1  | `main` advanced and `docs/INDEX.md` conflicts again (re-raises R1-1)     | accepted | Merged `main` (`41ce63c0`) in `9ea9dd90`; `docs/INDEX.md` re-measured from the combined tree                                                                        |
 | R2-2 | P1  | The `[p2-settled]` instructions omit the rule that disables the shortcut | accepted | `docs/reviews/README.md` requires a record of each use in `director-state.md` and disables the shortcut immediately after a failure on `main` or a follow-up bugfix |
 | R2-3 | P2  | The workflow omits the pre-reviews required after round 1                | accepted | `docs/workflow.md` requires a fresh pre-review before every round with changes beyond triage-only edits or a CI rerun                                               |
+
+## Round 3 triage
+
+Codex (`gpt-6.2-sol`, high) on `c0535478`: 0 P0, 2 P1, 1 P2; verdict: merge after fixes. It verified that all earlier accepted fixes are present and that the four non-Markdown files change only in comments. All three findings are fixed in the commit that adds this section.
+
+| #    | Sev | Finding                                                           | Decision | Resolution                                                                                                                   |
+| ---- | --- | ----------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| R3-1 | P1  | Later gate rounds lack the required review records                | accepted | The lanes that ran, and those that did not, are recorded below; a fresh Claude pre-review is due on this head before round 4 |
+| R3-2 | P1  | The `[p2-settled]` rule permits unapproved reviewer substitutions | accepted | `docs/reviews/README.md` names the reviewers that qualify for each check, and `docs/workflow.md` points there                |
+| R3-3 | P2  | The CI stamp instructions conflate pre-push and review validation | accepted | `docs/workflow.md` names `--any-exit`: a review accepts a matching failed stamp, pre-push requires a passing one             |
+
+Review lanes around rounds 2 to 4 (R3-1):
+
+- **Before round 2:** `178-neon-r2-recheck` (Gemini 4 Neon) on `3a20ca51..e24d570b`: `Verdict: APPROVED`. No fresh Claude pre-review ran.
+- **Before round 3:** `178-neon-r3-recheck` (Gemini 4 Neon) on `9ea9dd90..c0535478`: `Verdict: APPROVED`. No fresh Claude pre-review ran.
+- **Finding checks, rounds 1 to 3:** no independent finding check is on record. Every finding was accepted outright at its reported severity, so none was contested, rejected or downgraded on the strength of a check, and `[p2-settled]` was not used.
+- **Before round 4:** a fresh Claude Opus pre-review (`178-pre-r4`) is due on the head that has these fixes. It is pending as of this commit.
 
 ## Verification
 
