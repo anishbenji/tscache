@@ -10,8 +10,9 @@ may break the API, a patch release never does.
 ### Added
 
 - **`HostingError` is exported** from `@anishbenji/tscache`. `createClient`
-  rejects with it when no worker can start and the in-process engine fails to
-  load, so an application can now match that failure with
+  rejects with it when the chain reaches the in-process hosting (after the
+  workers failed to start, or with `mode: 'in-process'`) and the engine's
+  chunk fails to load, so an application can now match that failure with
   `error instanceof HostingError` instead of comparing `error.name`
   ([Errors](https://anishbenji.github.io/tscache/usage/errors)).
 

@@ -1,6 +1,6 @@
 # Step 175 — Export `HostingError` from the main entry
 
-Branch: `fix/175-export-hosting-error` · Reviewer: pending · Rounds: 0 · Status: awaiting review · Verdict after triage: pending · Merge: by the user only (protected paths: `packages/tscache/src/entries/index.ts`, `docs/architecture.md`)
+Branch: `fix/175-export-hosting-error` · Reviewer: Codex (`gpt-6.2-sol`) · Rounds: 1 · Status: settled [p2-settled] · Verdict after triage: merge · Merge: by the user only (protected paths: `packages/tscache/src/entries/index.ts`, `docs/architecture.md`)
 
 ## Scope
 
@@ -27,6 +27,20 @@ Before the export, 4 of the 26 tests in the two files failed; with it, all 26 pa
 ## Contract-test changes
 
 None removed or weakened. `errors.test.ts` changed as described under Tests.
+
+## Internal settle (not the gate), head `b34210fd`
+
+- **Pre-review (Claude Fable 5.2):** 0 P0, 0 P1, 2 nits, both fixed with round 1: the changelog entry left out `mode: 'in-process'` (the same as R1-2), and `site/how-it-works/startup.md` said "for example", although a failed chunk load is the only cause.
+- **Security lane (Claude Opus 5.5):** no findings. **Gemini 4 Neon:** no findings.
+
+## Round 1 — reviewer verdict: merge after fixes
+
+Head `b34210fd`: 0 P0, 0 P1, 2 P2. Finding check (Claude Fable 5.2): 1 valid, 1 partly.
+
+| #    | Sev | Finding                                                                     | Decision              | Resolution                                                                                   |
+| ---- | --- | --------------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------- |
+| R1-1 | P2  | The TSDoc says each step is reported, but none is if `createClient` rejects | accepted, partly (P3) | fixed in this commit: `modeFallback` is reported once `createClient` resolves (`hosting.ts`) |
+| R1-2 | P2  | The changelog entry leaves out the `mode: 'in-process'` pin                 | accepted              | fixed in this commit: the entry names both ways to reach the in-process hosting              |
 
 ## Decision concerns
 
