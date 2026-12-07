@@ -1,6 +1,6 @@
 # Step 172 — Update packages flagged by `bun audit`
 
-Branch: `chore/172-bun-audit-updates` · Reviewer: pending · Rounds: 0 · Status: awaiting review · Verdict after triage: pending
+Branch: `chore/172-bun-audit-updates` · Reviewer: Codex (`gpt-6.2-sol`) · Rounds: 1 · Status: round 1 findings fixed · Verdict after triage: pending
 
 ## Scope
 
@@ -21,7 +21,7 @@ Only `bun.lock` changes. No `package.json` changes, and `packages/tscache/packag
 
 | Package       | Before                                          | After   | How                                           | Commit     |
 | ------------- | ----------------------------------------------- | ------- | --------------------------------------------- | ---------- |
-| `cross-spawn` | 7.0.6                                           | 7.1.1   | `bun audit fix`, inside `execa`'s `^7.0.6`    | `6d1200f0` |
+| `cross-spawn` | 7.0.6                                           | 7.1.2   | `bun audit fix` (7.1.1), then round 1 (7.1.2) | `6d1200f0` |
 | `dompurify`   | 3.4.17                                          | 3.5.0   | `bun audit fix`, inside `mermaid`'s `^3.4.17` | `6d1200f0` |
 | `katex`       | 0.18.11 installed; 0.16.47 in the lockfile only | 0.18.11 | unused lockfile entries removed (below)       | `7c5aa218` |
 
@@ -49,15 +49,15 @@ The removal may not be permanent. As `docs/reviews/step-139.md` records, Dependa
 
 The six fixed advisories:
 
-- `cross-spawn` 7.0.6 → 7.1.1:
-  - GHSA-ghv9-86vm-4v8m: critical, command injection through batch files on Windows, affects `<7.1.0`.
-  - GHSA-m6qr-m48x-3xhh: high, argument injection on Windows, affects `<7.1.0`.
-  - GHSA-w3gc-668g-rf8f: high, command injection on Windows, affects `<7.1.1`.
+- `cross-spawn` 7.0.6 → 7.1.2:
+  - GHSA-ghv9-86vm-4v8m: critical, command injection through batch files on Windows, affects `>=7.0.0 <7.1.0`.
+  - GHSA-m6qr-m48x-3xhh: high, argument injection on Windows, affects `>=7.0.4 <7.1.0`.
+  - GHSA-w3gc-668g-rf8f: high, command injection on Windows, affects `>=7.0.0 <7.1.1`.
 - `dompurify` 3.4.17 → 3.5.0:
   - GHSA-qm7q-q8h9-jg8q: moderate, affects `<3.4.18`.
   - GHSA-hrxw-jjj6-2g2j: high, affects `<3.5.0`.
 - `katex` 0.16.47, the orphaned lockfile entry, removed (the installed copy is 0.18.11):
-  - GHSA-238p-pmpm-9mq7: low, affects `<0.18.2`. It can return with the entry ([above](#the-katex-entry)).
+  - GHSA-238p-pmpm-9mq7: low, affects `>=0.11.0 <0.18.2`. It can return with the entry ([above](#the-katex-entry)).
 
 Last line of `bun audit` (Bun 1.4.5), before: `12 vulnerabilities (1 critical, 3 high, 7 moderate, 1 low)`.
 
@@ -125,11 +125,18 @@ Not verified: a Stryker run (`bun run mutation`), which also uses `cross-spawn` 
 ## Security lane (Claude), run 1
 
 - Claude Opus 5.5, head `7d8e7844`: `Verdict: no findings`. The report is in the director's reports folder, `reviews/step-172/security-1.md`.
-- The lane could not compare the two new `sha512` integrity hashes with the registry. The director did: the `bun.lock` values match `npm view cross-spawn@7.1.1 dist.integrity` and `npm view dompurify@3.5.0 dist.integrity` verbatim.
+- The lane could not compare the two new `sha512` integrity hashes with the registry. The director did: the `bun.lock` values match `npm view cross-spawn@7.1.1 dist.integrity` and `npm view dompurify@3.5.0 dist.integrity` verbatim. The 7.1.2 hash that replaced 7.1.1 in round 1 also matches the registry.
 
 ## Neon lanes C and D, not the gate
 
 - Gemini 4 Neon, head `7d8e7844`: `No findings (merge)`.
+
+## Round 1 (Codex, gpt-6.2-sol)
+
+Head `1ac86298`: 0 P0, 1 P1 (regraded PARTLY, P2, by Claude Fable 5.2 in check 1), 1 P2. Both are fixed in the commit that adds this section.
+
+- R1-1 (P1, regraded P2): `cross-spawn` 7.1.1 runs a Windows batch file found on `PATH` by its quoted name, so `%~dp0` is the wrong directory. `bun.lock` now has 7.1.2 (published 2026-11-29), whose only code change fixes this. No workflow here runs on Windows. With 7.1.2, `bun install --frozen-lockfile` and `bunx git-cliff --version` exit 0, and `bun audit` reports the same six advisories.
+- R1-2 (P2): the fixed advisories lacked their lower bounds. They now match what `bun audit` prints on `ab0dfc72`; the two `dompurify` ranges have none and were already exact.
 
 ## Contract-test changes
 
