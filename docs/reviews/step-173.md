@@ -1,6 +1,6 @@
 # Step 173 — integrations fetch evicted bars back after a cache-only re-read
 
-Branch: `fix/173-integrations-evicted-refetch` · Reviewer: Codex (gpt-6.2-sol) · Rounds: 3 · Status: round 3 fixed, awaiting round 4
+Branch: `fix/173-integrations-evicted-refetch` · Reviewer: Codex (gpt-6.2-sol) · Rounds: 4 · Status: round 4 fixed, awaiting round 5
 
 ## Scope
 
@@ -18,17 +18,18 @@ Nothing under `packages/tscache/src` changes.
 
 | Case                                                                                                                       | Behaviour                                                                                                                                                                                                                                             |
 | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An eviction that reaches past the view                                                                                     | only what lies in the view, snapped to the grid, is noted, so a write beside the view leaves a waiting refill in place                                                                                                                                |
 | An `evicted`-only event                                                                                                    | no read (N99)                                                                                                                                                                                                                                         |
 | A cache-only answer misses a noted part                                                                                    | one fetching read in the next frame                                                                                                                                                                                                                   |
 | More evictions and writes after that fetch                                                                                 | cache-only reads only, until the bound is re-armed                                                                                                                                                                                                    |
 | The application's own fetching read (`show()`, a new range or range object, a new client)                                  | forgets the noted parts and re-arms the bound                                                                                                                                                                                                         |
 | A fetch a change asked for (a removal, or the refill itself)                                                               | forgets the noted parts, does not re-arm                                                                                                                                                                                                              |
-| A cache-only read of another range (`refresh(range)`)                                                                      | keeps only the noted parts that overlap the new range, snapped to the grid; takes back a refill whose frame has not run, which re-arms the bound, and its own answer decides; otherwise does not re-arm                                               |
+| A cache-only read of another range (`refresh(range)`)                                                                      | keeps only what of the noted parts lies in the new range, snapped to the grid; takes back a refill whose frame has not run, which re-arms the bound, and its own answer decides; otherwise does not re-arm                                            |
 | An event with `cleared`                                                                                                    | forgets parts evicted before it, so a version clear's misses stay; takes back a refill whose frame has not run, which re-arms the bound; a fetch that a removal asked for in that frame stays                                                         |
 | An eviction in that event or after it, before the view's next fetching read (the application's or a change's)              | not noted, so not refilled                                                                                                                                                                                                                            |
 | An event whose `written` or `removed` covers a noted part, or some of it                                                   | forgets what was written or withdrawn (N104) and takes back a refill whose frame has not run, which re-arms the bound; then notes the event's own evictions. The frame still reads: the cache alone after a write, with a fetch after a removal alone |
 | An eviction while a refill waits for its frame                                                                             | noted, so the answer that decides after the refill is taken back knows it; from that frame on, evictions are not noted until the bound is re-armed                                                                                                    |
-| A cache-only read of an invalid range                                                                                      | its answer rejects with `InvalidRangeError`, which the adapter reports; the noted parts and a waiting refill stay as they were                                                                                                                        |
+| A cache-only read of an invalid range                                                                                      | its answer rejects with `InvalidRangeError`, which the adapter reports, once; takes back a refill whose frame has not run, which re-arms the bound; the noted parts stay, so the next cache-only read of a valid range can queue it again             |
 | A miss outside the noted parts, or labelled `fetch-failed` or `auth-pending`; an eviction beside the view; a disposed view | no fetch                                                                                                                                                                                                                                              |
 
 `refresh(range)` does not re-arm because the reference session widens its range through `bars.refresh(asked)` on each live batch (`reference/shared/src/session.ts`, `onBatch`). Re-arming there would allow one fetch per live bar under a small budget, and forgetting the parts still in view there would leave E4 unfixed for that path.
@@ -81,7 +82,15 @@ The round 3 fixes (`8ee61fdf`) added eight tests to that file, now 55; `integrat
 - Only its re-arming removed: "a refill taken back for one part is queued again for another still missing" fails.
 - Its `cut` condition removed, so that any event takes the refill back: "a write beside the evicted part leaves the waiting refill in place" fails.
 - In `#moved`, the `catch` around `snapRange` throws the error again: 3 fail, the R3-4 tests.
-- In `#moved`, the refill taken back before the range is snapped: "a cache-only move to an invalid range rejects and leaves the refill waiting" fails.
+- In `#moved`, the refill taken back before the range is snapped: "a cache-only move to an invalid range rejects and leaves the refill waiting" fails. Round 4 (R4-1) reversed this: the refill is now taken back there too, and that test was changed and renamed (Contract-test changes).
+
+The round 4 fixes (`076a7f29`) added four tests to that file, now 59, and changed one; `integrations/test` has 183 in all. With `b830d315`'s `changes.ts`, the file gave 5 failed, 54 passed: the four new ones and the changed one. Eight mutants of `changes.ts`, each run against the 59 tests and then restored, all of which failed at least one:
+
+- In the `catch` of `#moved`, `if (this.#watch.withdrawRefill()) this.#refilled = false;` removed: 2 fail, "a cache-only move to an invalid range rejects and leaves the refill to the next valid one" and "refresh() of an invalid range fails once and keeps the waiting refill for a valid one", the latter with two `InvalidRangeError`s where it expects one. Only its re-arming removed, or the noted parts dropped there as well: the same 2 fail.
+- In `#noteEvicted`, `clip(evicted, shown)` replaced by the filter it took the place of: 2 fail, "a write before the view …" and "a write after the view leaves the refill of an eviction that reaches there in place".
+- In `#moved`, `clip(this.#evicted, shown)` replaced by its filter: "a write to what a narrowing cache-only move left leaves the refill in place" fails, and only that test.
+- `clip` does not cut the start, or does not cut the end: 2 fail each.
+- `#noteEvicted` clips to the range as given, not snapped: the two snapped-edge tests fail.
 
 ## Noted parts
 
@@ -93,6 +102,7 @@ Events carry milliseconds on the cache's grid, not slot numbers, so `subtract` e
 - A view that does not fit the budget alone makes one more fetch after each `show()`, and its gap can return after that.
 - In the vanilla series, a `refresh()` of another range made while a fetching read is in flight (`showing`: a `show()`, a removal's fetch, the refill) is read from the cache once that read settles, so a live bar past the end of the range shows only then. Only the latest such range is kept; a `show()` takes its place, and a replacement client reads it with a fetch.
 - Once its frame has run, the refill counts as made, and a later clear does not stop it (R3-1).
+- Bars evicted while they were off screen are not refilled when a cache-only read widens the view over them, even if the same evicted range reached into the view (R4-2). `refresh()` promises the fetch only for bars evicted while on screen.
 - After a version clear, bars evicted from the view stay missing until its next fetching read (R2-1). This extends the cost N84 accepts.
 - `docs/architecture.md` §2.7, `site/concepts/events.md` and `site/guides/patterns.md` still give N84's rule without the refill. It is the rule for applications; the amendment and `integrations/README.md` describe what the integrations add.
 
@@ -101,6 +111,8 @@ Events carry milliseconds on the cache's grid, not slot numbers, so `subtract` e
 None: no Codex-authored test changed. One test of this step did, for R1-2. In the table "another reader writes back …", the two cases whose part is "still evicted" (`refills: true`) also listed that part in the last event's `removed`, which now means withdrawn. That event lists `removed` only in the cases named "then withdrawn"; every expected result is unchanged.
 
 A second one did for R2-1, approved by the director on the recommendation of check 2. The second half of "a version clear withdraws a refill still waiting for its frame (N84)" evicted right after the clear and expected a fetch, which R2-1 rules out. A `removed` event's fetch now comes between the two. That fetch does not re-arm the bound, so the test still shows that the withdrawn refill did not use it up; the results it expected before are unchanged.
+
+A third one did for R4-1, approved by the director on the recommendation of check 4. "A cache-only move to an invalid range rejects and leaves the refill waiting" pinned the round 3 behaviour that R4-1 showed to fail twice. It is now "… rejects and leaves the refill to the next valid one": no frame is left after the rejection, and a following cache-only read of the valid range queues the refill, which shows that the noted parts and the one fetch were kept. Before, the test moved back to the valid range without a read and let the old frame fetch.
 
 ## Decision concerns
 
@@ -177,3 +189,21 @@ Why the review before the gate missed them (`review-settle.md` §3):
 Convergence (`docs/workflow.md`, Review loop, 7): the refill drew findings in three rounds running, four of them (R1-1, R2-2, R3-2, R3-3) in the window between queuing it and its frame. **Director's decision 186, option A, 2026-12-08:** close that window as one rule instead of case by case. While a refill waits, evictions are still noted, and whatever cuts the noted parts (a clear, a write, a withdrawal, a move to another range) takes it back, so the next cache-only answer decides. With it go the `try` around the snap in `#moved` and the limit after the frame, which stays as documented (R3-1). Option B was to drop the automatic refill and document E4 as a known limit. This also answers the question round 2 left open.
 
 Outside these findings, and older than this step: once an invalid range is the one on screen, after `show()` or `refresh()`, the `cacheChanged` listener throws in `reaction` on each event until the view gets a valid range. Not changed here.
+
+## Round 4 (Codex, gpt-6.2-sol)
+
+Head `b830d315`, reviewer verdict: merge after fixes (2 P1). Claude Fable 5.2 then checked each finding by tracing the code, without running tests (`reviews/step-173/check-4.md` in the director's reports): 1 valid, 1 partly, 0 invalid, 0 decision. The partly valid one traces correctly but was graded too high.
+
+| #    | Sev               | Finding                                              | Decision | Resolution                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---- | ----------------- | ---------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R4-1 | P1                | A queued refill retries an invalid `refresh()` range | accepted | fixed in `076a7f29`: the `catch` in `#moved` takes back the waiting refill and re-arms the bound, and leaves the noted parts. The rejected read then cancels the frame, so `fail` runs once, and the next cache-only read of a valid range queues the refill. This reverses the part of R3-4's fix that left the refill untouched; its test was changed with the director's approval (Contract-test changes) |
+| R4-2 | P1, checked as P2 | An off-screen write postpones a queued refill        | accepted | fixed in `076a7f29`: `#noteEvicted` and `#moved` cut the noted parts to the view, snapped to the grid (`clip`), where they kept every overlapping range whole. Not P1: the refill came later by one cache-only read and one frame for each write that cut the part off screen, and was never lost or wrong                                                                                                   |
+
+Why the review before the gate missed them (`review-settle.md` §3):
+
+- **R4-1:** lanes A and C, lens gap. The window between queuing the refill and its frame again: R3-4's fix kept the refill on purpose, and its test moved back to a valid range before the frame ran.
+- **R4-2:** lane A, lens gap. The test of a write beside the evicted part used a part that lies wholly in the view.
+
+Convergence (`docs/workflow.md`, Review loop, 7): the refill drew findings in a fourth round running. Both fixes complete the rule of decision 186 rather than add a case: a move to another range takes the refill back, now an invalid one too, and only what cuts a part of the view does. They follow the director's brief for round 4; a further decision on the area is the director's, and none is recorded here.
+
+Outside these findings, and read from the code, not tested: a fetch that a removal asked for, still waiting for its frame, is not taken back by a `refresh()` of an invalid range, so that frame reads the invalid range and `fail` hears it a second time. Not changed here.
