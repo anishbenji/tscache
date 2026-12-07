@@ -35,10 +35,13 @@ with a Web Lock to hold the feed: it puts each bar into the cache. With a Shared
 tab, the holder included, hears the put as `cacheChanged` and reads the bar back from the same cache
 with `cacheOnly`, without a fetch. With a dedicated worker or in-process, each tab has a cache of its
 own and hears only its own changes, so the holder passes each bar on a `BroadcastChannel` and every tab
-puts it into its own cache. When the holder closes, the lock passes to another tab. While tabs of two
-deploys are open, each deploy has [a SharedWorker of its own](/guides/workers#one-sharedworker-per-generation),
-and a put into one never reaches the other: name the lock and the channel after the worker URL and the
-fetcher module, as the reference clients do, so each deploy elects its own holder. Each time a feed
+puts it into its own cache. When the holder closes, the lock passes to another tab. While tabs of an
+old deploy are open, a deploy that starts a new worker has
+[a SharedWorker of its own](/guides/workers#one-sharedworker-per-generation), and a put into one never
+reaches the other: name the lock and the channel after the worker URL and the fetcher module, as the
+reference clients do, so a deploy that starts a new worker elects its own holder. The SharedWorker's
+name also includes the tscache version, which page code cannot read: with a fixed (unhashed) worker
+URL, put the version in its query string, so a tscache-only upgrade gets its own feed. Each time a feed
 opens again (the channel tells every tab), a tab that follows the market reads its newest bars with a
 fetch, which mends what the feed missed while it was down.
 

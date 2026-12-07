@@ -41,8 +41,9 @@ sequenceDiagram
 
 1. **The election.** Every tab's `liveFeed` opens a `BroadcastChannel` and requests a Web Lock, both
    named `tscache-reference:feed:<cache id>:<scope>`. The scope is the page's resolved worker URL and its
-   fetcher module, so tabs of two deploys, which run two SharedWorkers, elect a holder each. The tab granted the lock runs the source (Server-Sent
-   Events, a WebSocket or polling) for as long as it holds it. The others wait in the lock's queue.
+   fetcher module, so a deploy that starts a new worker, and with it a second SharedWorker, elects a
+   holder of its own. The tab granted the lock runs the source (Server-Sent Events, a WebSocket or
+   polling) for as long as it holds it. The others wait in the lock's queue.
 2. **The opening.** Each time the holder's source opens (the first connection, a reconnect, or a new
    holder), the holder calls `onOpened` and then tells the other tabs. Bars may have been missed while
    no source was open, so each tab that follows the market reads up to the forming bar with a fetching
