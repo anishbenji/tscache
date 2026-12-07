@@ -16,6 +16,11 @@ import {
 } from "../src/live";
 import { MINUTE, market } from "../src/market";
 
+/** The one worker generation of the tests that need no second. */
+const SCOPE = "deploy 1";
+/** The name of its feed's channel, for a test posting as the holder. */
+const FEED = `tscache-reference:feed:${market.id}:${SCOPE}`;
+
 describe("socketAddress", () => {
   it("turns the page's scheme into a socket's, and keeps a socket's", () => {
     const page = "https://example.com/app/";
@@ -67,6 +72,7 @@ describe("liveFeed on a cache of its own", () => {
       liveFeed({
         connection,
         config: market,
+        scope: SCOPE,
         // A source that brings nothing: the polls below come as from
         // another tab holding the feed.
         source: () => () => {},
@@ -75,7 +81,7 @@ describe("liveFeed on a cache of its own", () => {
       }),
     );
     // The holder's polls, as it passes them on.
-    const holder = new BroadcastChannel(`tscache-reference:feed:${market.id}`);
+    const holder = new BroadcastChannel(FEED);
     stops.push(() => holder.close());
     holder.postMessage({
       kind: "polled",
@@ -132,6 +138,7 @@ describe("liveFeed on a SharedWorker's cache", () => {
     const stop = liveFeed({
       connection,
       config: market,
+      scope: SCOPE,
       source: () => () => {},
       onBatch: (span) => drawn.push(span),
       onOpened: () => {},
@@ -139,7 +146,7 @@ describe("liveFeed on a SharedWorker's cache", () => {
     stops.push(stop);
     await vi.waitFor(() => expect(listener).toBeDefined());
     // The holder's batch, as it passes it on: one cache, nothing to apply.
-    const holder = new BroadcastChannel(`tscache-reference:feed:${market.id}`);
+    const holder = new BroadcastChannel(FEED);
     stops.push(() => holder.close());
     holder.postMessage({
       kind: "batch",
@@ -193,12 +200,13 @@ describe("liveFeed on a SharedWorker without cacheChanged (PR-5)", () => {
       liveFeed({
         connection,
         config: market,
+        scope: SCOPE,
         source: () => () => {},
         onBatch: (span) => drawn.push(span),
         onOpened: () => {},
       }),
     );
-    const holder = new BroadcastChannel(`tscache-reference:feed:${market.id}`);
+    const holder = new BroadcastChannel(FEED);
     stops.push(() => holder.close());
     holder.postMessage({
       kind: "batch",
@@ -356,8 +364,25 @@ describe("feedScope", () => {
   it("keeps a worker URL that does not parse as given", () => {
     // No worker starts from it, and tscache falls back to in-process: the
     // page must still start its feed.
-    expect(scope("https://", "/f.js")).toBe(scope("https://", "/f.js"));
-    expect(scope("https://", "/f.js")).not.toBe(scope("/w.js", "/f.js"));
+    expect(
+      feedScope({ workerUrl: "https://", fetcherModule: "/f.js" }, "not-a-url"),
+    ).toBe(JSON.stringify(["https://", "/f.js"]));
+  });
+
+  it("is one scope for every page without a worker URL", () => {
+    // An in-process client needs none, and the page's query holds only what
+    // it shows.
+    const pages = [
+      "https://app.example/?feed=ws",
+      "https://app.example/?chart=uplot",
+    ];
+    for (const workerUrl of [undefined, ""]) {
+      for (const base of pages) {
+        expect(feedScope({ workerUrl, fetcherModule: "/f.js" }, base)).toBe(
+          JSON.stringify(["", "/f.js"]),
+        );
+      }
+    }
   });
 });
 

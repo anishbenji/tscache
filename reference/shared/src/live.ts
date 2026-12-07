@@ -66,8 +66,8 @@ export type Source = (holder: Holder) => () => void;
 
 /** What tells a page's SharedWorker from another's: its createClient options. */
 export interface WorkerIdentity {
-  /** The `workerUrl` the page passes to createClient. */
-  workerUrl: string | URL;
+  /** The `workerUrl` it passes; an in-process client needs none. */
+  workerUrl?: string | URL | undefined;
   /** The `fetcher.module` it passes, when it passes a fetcher. */
   fetcherModule?: string | URL | undefined;
 }
@@ -83,12 +83,14 @@ export interface WorkerIdentity {
  * with it.
  */
 export function feedScope(
-  { workerUrl, fetcherModule = "" }: WorkerIdentity,
+  { workerUrl = "", fetcherModule = "" }: WorkerIdentity,
   base: string = document.baseURI,
 ): string {
   let url = String(workerUrl);
   try {
-    url = new URL(url, base).href;
+    // An empty URL resolves to the page's own, query included, and would
+    // part tabs that differ only in what they show.
+    if (url !== "") url = new URL(url, base).href;
   } catch {
     // A URL that does not parse starts no worker, and the client falls back
     // to in-process: the feed must not throw where the client goes on.
@@ -101,11 +103,11 @@ export interface LiveFeedOptions {
   connection: Connection;
   config: CacheConfig;
   /**
-   * The worker generation whose tabs share this feed (feedScope). Leave it
-   * out only if every tab of the origin is sure to reach one worker: a tab
-   * on another worker would wait for a feed that never fills its cache.
+   * The worker generation whose tabs share this feed (feedScope). Required,
+   * since a tab sharing a feed with another worker's tabs would wait for
+   * one that never fills its cache.
    */
-  scope?: string | undefined;
+  scope: string;
   /** What the holder runs. */
   source: Source;
   /**
@@ -182,8 +184,7 @@ export function liveFeed({
   onBatch,
   onOpened,
 }: LiveFeedOptions): () => void {
-  const feed = `tscache-reference:feed:${config.id}`;
-  const name = scope === undefined ? feed : `${feed}:${scope}`;
+  const name = `tscache-reference:feed:${config.id}:${scope}`;
   const channel = new BroadcastChannel(name);
   const stop = new AbortController();
   /** Messages are applied one at a time, in the order they came. */

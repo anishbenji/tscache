@@ -14,8 +14,10 @@ may break the API, a patch release never does.
   but all tabs of the origin shared one live feed, which filled only the
   worker of the tab holding it. Tabs now share a feed only with tabs that pass
   the same worker URL and fetcher module. If you copied
-  `reference/shared/src/live.ts`, copy this change too; the package itself is
-  unchanged.
+  `reference/shared/src/live.ts`, copy this change too, and if you call
+  `liveFeed` directly, pass it
+  `scope: feedScope({ workerUrl, fetcherModule })`, which is now required. The
+  package itself is unchanged.
 
 ## [0.3.0] - 2026-12-03
 

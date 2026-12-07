@@ -30,4 +30,20 @@ describe("startSession", () => {
     expect(requested).toHaveLength(2);
     for (const name of requested) expect(name).toContain(scope);
   });
+
+  it("leaves no client or listener behind when it cannot tell its scope", () => {
+    const listen = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    vi.stubGlobal("addEventListener", listen);
+    vi.stubGlobal("document", {
+      get baseURI(): string {
+        throw new Error("no base");
+      },
+    });
+    const open = vi.fn(() => new Promise<never>(() => {}));
+    const worker = { workerUrl: "w-1.js" };
+    expect(() => startSession({ open, worker })).toThrow("no base");
+    expect(open).not.toHaveBeenCalled();
+    expect(listen).not.toHaveBeenCalled();
+  });
 });

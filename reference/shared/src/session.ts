@@ -245,6 +245,8 @@ export function startSession({
   served,
   feed,
 }: SessionOptions): Session {
+  // First, so that if it throws, no client or listener is left behind.
+  const scope = feedScope(worker);
   const now = Date.now();
   const opening = openingRange(served?.range.end ?? now);
   /** The range the series reads: what is on screen, and a screen each side. */
@@ -414,8 +416,6 @@ export function startSession({
         return polling(POLL_MS, market);
     }
   }
-
-  const scope = feedScope(worker);
 
   function startFeed(kind: FeedKind): () => void {
     return liveFeed({
