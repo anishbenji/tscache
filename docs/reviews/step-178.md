@@ -1,6 +1,6 @@
 # Step 178 — Releasing and workflow doc drift
 
-Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: pending · Rounds: 0 · Status: built, not yet reviewed · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
+Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: Codex (`gpt-6.2-sol`, high) · Rounds: 1 · Status: round 1 fixed, round 2 pending · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, and `docs/architecture.md`, Never from 0.1.0; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
 
 Changelog: documentation
 
@@ -13,7 +13,7 @@ Part 1 of 3 of the doc-drift fixes from the repository walkthrough: the engineer
 | F1   | `docs/workflow.md`, `AGENTS.md`                                                        | `ci` aggregates `ci-static`, `ci-orders` and `ci-e2e`; pre-push skips its `checks` group on a valid CI stamp; `--ci-only` and `--reuse-ci` in the review loop |
 | F2   | `docs/reviews/README.md`, `CLAUDE.md`, `.claude/hooks/guard-bash.ts` (header comment)  | PRs #197 and #198 have no review file; the guard also blocks direct writes to the CI stamp files                                                              |
 | F3   | `packages/tscache/test/persist-orders.ts` (comment), `AGENTS.md`                       | The bound-5 run covers the six original cases through `run-orders-fast.ts` under Bun; the two supersede-order files run at bound 3 in Vitest                  |
-| F5   | `docs/decisions/N122-calendar-release.md`                                              | Amendment matching N139's (#116 A): M4 shipped in 0.3.0 with M3 and M5. The architecture §8 index line follows in step 180                                    |
+| F5   | `docs/decisions/N122-calendar-release.md`, `docs/architecture.md`                      | Amendment matching N139's (#116 A): M4 shipped in 0.3.0 with M3 and M5. The architecture §8 index rows of N122 and N139 say so too (round 1)                  |
 | F6   | `docs/review-checklist.md`, `docs/reviews/README.md`, `docs/workflow.md`               | P3 in the severity table, the finding format and the settling rule; what `[p2-settled]` requires                                                              |
 | F7   | `docs/workflow.md`, `AGENTS.md`                                                        | The internal settling ladder, and decisions under a user's standing grant                                                                                     |
 | F8   | `docs/benchmarks/mutation.md`                                                          | The last full run is `1ab139b` (step 124); nine later merges changed the measured files                                                                       |
@@ -36,6 +36,27 @@ Part 1 of 3 of the doc-drift fixes from the repository walkthrough: the engineer
 ## Pre-review fixes
 
 Before round 1, two pre-review lanes (a fresh Claude session and Gemini 4 Neon) raised seven small findings, all fixed: `[p2-settled]` reconciled with steps 5 and 6 of the review loop; a changelog entry for `site/contributing.md`; `review-watch.sh` in `AGENTS.md`; the Verification section and the path list in this file; two stale comments in `ci.yml`; the stamp files in the guard's row of `docs/workflow.md`; a repeated sentence in `docs/releasing.md`.
+
+## Security lane (Claude), run 1
+
+run 1, head 790bf153: P0 0, P1 0, P2 0
+
+- `178-sec-1`, Claude Opus 5.5 (high, read-only), run after Codex round 1: `Verdict: no findings at P0–P2`, with two nits. The report is in the director's reports folder, `reviews/step-178/security-1.md`.
+- The lane had no shell, so its verdict was conditional on the comment-only check of the four non-Markdown files. `178-neon-r1` (Gemini 4 Neon) verified that independently on `81bd91e6..790bf153`.
+- S1.1 (nit): fixed with the round 1 findings; the P3 row of `docs/review-checklist.md` covers only a low-impact limit already accepted in the docs on the base branch.
+- S1.2 (nit, unconfirmed by the lane): not changed. It concerns a `ci.yml` comment that this branch did not add or edit.
+
+## Round 1 triage
+
+Codex (`gpt-6.2-sol`, high) on `790bf153`: 0 P0, 3 P1, 2 P2; verdict: merge after fixes. All five are fixed, R1-1 in the merge commit and the rest in the commit that adds this section.
+
+| #    | Sev | Finding                                                   | Decision | Resolution                                                                                                                                                                        |
+| ---- | --- | --------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1-1 | P1  | The branch conflicts with current `main`                  | accepted | Merged `main` (`a24de127`) in `3a20ca51`; every Unreleased changelog entry kept, `docs/INDEX.md` re-measured                                                                      |
+| R1-2 | P1  | The security lane has no record for round 1               | accepted | The lane ran after the round and is recorded above; `docs/workflow.md` says when it is required                                                                                   |
+| R1-3 | P1  | `[p2-settled]` allows a round the approved rule excludes  | accepted | `docs/reviews/README.md` and the summary in `docs/workflow.md` exclude a round with a security or engine-invariant finding, and the fix-diff check also looks for missed siblings |
+| R1-4 | P2  | The CI stamp instructions omit the scanned commit range   | accepted | Both passages of `docs/workflow.md` name the `main..HEAD` range check (step 176)                                                                                                  |
+| R1-5 | P2  | The architecture index gives the superseded N122 decision | accepted | The §8 rows of N122 and N139 match their 2026-11-21 amendments                                                                                                                    |
 
 ## Verification
 

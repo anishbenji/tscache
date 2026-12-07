@@ -4,13 +4,13 @@ Every review of a step branch checks the diff against this list. Section referen
 
 ## Severity
 
-| Level   | Meaning                                                                                                                                      |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| **P0**  | Violates a locked decision or invariant below, corrupts or loses data, returns wrong results, or ships out-of-scope behaviour. Blocks merge. |
-| **P1**  | Bug with a concrete failure scenario, or a specified behaviour with no test. Fix before merge.                                               |
-| **P2**  | Maintainability or clarity problem with real cost (oversized function, misleading name, missing TSDoc on public API).                        |
-| **P3**  | Minor finding with low impact, or a limit the docs already state. Does not block merge; fix it or record why not.                            |
-| **nit** | Optional. Report only if it breaks a rule in `AGENTS.md`.                                                                                    |
+| Level   | Meaning                                                                                                                                               |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **P0**  | Violates a locked decision or invariant below, corrupts or loses data, returns wrong results, or ships out-of-scope behaviour. Blocks merge.          |
+| **P1**  | Bug with a concrete failure scenario, or a specified behaviour with no test. Fix before merge.                                                        |
+| **P2**  | Maintainability or clarity problem with real cost (oversized function, misleading name, missing TSDoc on public API).                                 |
+| **P3**  | Minor finding with low impact, or a low-impact limit already accepted in the docs on the base branch. Does not block merge; fix it or record why not. |
+| **nit** | Optional. Report only if it breaks a rule in `AGENTS.md`.                                                                                             |
 
 ## 1. Locked decisions and scope
 

@@ -11,11 +11,12 @@ Add one table per round; keep earlier rounds unchanged. Number findings across r
 `settled [p2-settled]` in the status line marks a loop that a director closed without another full Codex round on the last fixes. It is the bounded exception to step 5 of the review loop (`docs/workflow.md`), and needs all of these:
 
 - the last round has no P0 and, after an independent check of its findings, no valid P1;
+- no security or engine-invariant finding appeared in that round, at any severity, even if it was contested, rejected or downgraded;
 - the fixes are bounded: at most 40 changed lines, none in the core engine code (`engine/`, `orchestrator/`, `persist/`, `segment/` and coverage under `packages/tscache/src`);
-- an independent check of the fix diff finds no new P0 or P1;
+- an independent check of the fix diff finds no new P0 or P1, and no sibling of a fixed issue that the fixes missed;
 - `bun run ci` passes on the fixed head and stamps it.
 
-Outside that cap the loop's own rules apply: a round that reported a P1 is re-reviewed (step 5), and a round with only P2s and below still settles under step 6, as plain `settled`.
+Outside those conditions the loop's own rules apply: a round that reported a P1 is re-reviewed (step 5), and a round with only P2s and below still settles under step 6, as plain `settled`.
 
 ## Template
 
