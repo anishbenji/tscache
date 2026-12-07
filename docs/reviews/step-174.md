@@ -1,6 +1,6 @@
 # Step 174 — Scope the reference live feed to its worker generation
 
-Branch: `fix/174-reference-feed-generation-scope` · Reviewer: Codex (gpt-6.2-sol) · Rounds: 1 · Status: round 1 fixed, awaiting round 2 · Verdict after triage: pending
+Branch: `fix/174-reference-feed-generation-scope` · Reviewer: Codex (gpt-6.2-sol) · Rounds: 2 · Status: round 2 fixed, awaiting round 3 · Verdict after triage: pending
 
 ## Scope
 
@@ -9,7 +9,7 @@ Finding E9 of the code walkthrough: the reference clients' live feed assumed one
 - `reference/shared/src/live.ts`: `feedScope` builds a scope from the worker URL and the fetcher module; `liveFeed` requires a `scope` and adds it to the lock's and the channel's name.
 - `reference/shared/src/session.ts`: `startSession` requires `worker` (the two values `open` passes to `createClient`), so a client that forgets it does not compile. It computes the scope before it opens a client or adds a listener.
 - `reference/vanilla`, `reference/react`, `reference/solid`: pass it. There is no Vue reference client.
-- Documents: `reference/README.md`, `site/guides/live-feeds.md`, `site/how-it-works/live-feeds.md`, `CHANGELOG.md`, and the two sizes in `docs/INDEX.md` (`CHANGELOG.md` 65,037 bytes, `site/` 325,997 bytes).
+- Documents: `reference/README.md`, `site/guides/live-feeds.md`, `site/how-it-works/live-feeds.md`, `CHANGELOG.md`, and the two sizes in `docs/INDEX.md` (`CHANGELOG.md` 65,037 bytes, `site/` 326,134 bytes).
 
 Nothing under `packages/` changes.
 
@@ -104,7 +104,31 @@ Miss classes follow `review-settle.md` §3: the lane that should have caught the
 
 **Why R1-1 has no bridge to the old lock.** Scoped holders could also queue on the unscoped lock, so that an old tab and a new one never both hold a feed. Every generation would then wait on that one lock, and a new worker's tabs would get no live bars until the old tabs closed, which is E9 again. A page cannot tell whether an old tab is on its own worker or on another, so it cannot take the old lock only where that is right.
 
-**Test for R1-2.** "tells apart the workers of two document encodings" (`reference/shared/test/live.test.ts`) stubs `document.createElement` with an anchor whose `href` is encoded as `%E9`, then as `%C3%A9`. It expects each scope to hold its anchor's URL, and an explicit `base` to give `%C3%A9` whatever the anchor says. It does not run a browser in a second encoding. It failed before the fix, and again with one mutant of `6edcda5a`, the anchor branch bypassed (`if (false && typeof page?.createElement === "function")`): expected `build=%E9`, received `build=%C3%A9`, 1 failed and 60 passed. Restored, `bunx vitest run reference/shared/test` passed 8 files, 61 tests.
+**Test for R1-2**, as of `6edcda5a`; round 2 replaced its fake anchor (R2-2). "tells apart the workers of two document encodings" (`reference/shared/test/live.test.ts`) stubs `document.createElement` with an anchor whose `href` is encoded as `%E9`, then as `%C3%A9`. It expects each scope to hold its anchor's URL, and an explicit `base` to give `%C3%A9` whatever the anchor says. It does not run a browser in a second encoding. It failed before the fix, and again with one mutant of `6edcda5a`, the anchor branch bypassed (`if (false && typeof page?.createElement === "function")`): expected `build=%E9`, received `build=%C3%A9`, 1 failed and 60 passed. Restored, `bunx vitest run reference/shared/test` passed 8 files, 61 tests.
+
+## Round 2 (Codex, gpt-6.2-sol)
+
+Head `95146bfa`: 0 P0, 2 P1, 1 P2. Verdict: merge after fixes.
+
+**Finding check 2 (Claude Fable 5.2)**, the director's `reviews/step-174/check-2.md`: 2 valid, 1 partly, 0 invalid, 0 decision. It read the code and ran nothing.
+
+The lanes above read `8313dd66`. The anchor, its test and the walkthrough sentence of R2-3 came later, with the round 1 fixes, so each miss class names the lane whose lens covers the finding.
+
+| #    | Sev | Finding                                                                 | Check       | Resolution                                                                                                                                                                                                                                                                                                                   | Miss class                                                                                                                                                                 | Commit     |
+| ---- | --- | ----------------------------------------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| R2-1 | P1  | Relative worker URLs can merge feeds across SVG pages                   | partly (P2) | `feedScope` makes the anchor with `createElementNS` in the XHTML namespace, as `constructorUrl` in `hosting.ts` does. Without `createElementNS`, or with a `base`, it still uses `new URL`. Partly, because the three reference clients are HTML pages: the case needs a copy of `feedScope` in an SVG or other XML document | Lane C context gap, the same as R1-2: the fix took the anchor from `constructorUrl` but not its namespace, which the comment there explains                                | `13dc4c3c` |
+| R2-2 | P1  | The tests miss a worker-URL-only regression on the browser path         | valid       | The fake anchor resolves the URL assigned to it against the document's base and re-encodes the query. A new test takes two worker URLs and one fetcher module through the document path                                                                                                                                      | Lane A lens gap: the fake returned a fixed URL, so the test could not fail when the assignment was removed. Round 1's mutant bypassed the whole branch and did not show it | `13dc4c3c` |
+| R2-3 | P2  | The live-feed walkthrough still overstates version-only rollout support | valid       | `site/how-it-works/live-feeds.md` ties the separate election to a changed worker URL or fetcher module. It says a tscache-only upgrade at a fixed worker URL changes neither, and links to the guide's "Many tabs, one feed"                                                                                                 | Lane D context gap, the same as R1-3: the round 1 fix put the limit in the guide, and the walkthrough was not compared with it                                             | `f55255ca` |
+
+**Tests for R2-1 and R2-2**, all in `reference/shared/test/live.test.ts`. The fake is an XML document: `createElement` makes a plain element that echoes its `href`, and only `createElementNS` with the XHTML namespace makes an anchor that resolves. Before the fix, three tests failed against it (3 failed, 14 passed in that file):
+
+- "tells apart the workers of two document encodings" (R1-2's test, on the new fake);
+- "tells two worker URLs apart in a page" (`/w1.js` and `/w2.js`, one fetcher module, no `base`);
+- "resolves a relative worker URL against an XML document's base" (`worker.js` under `/a/` and `/b/`).
+
+One mutant of `13dc4c3c`: `anchor.href = url;` (`reference/shared/src/live.ts:111`) deleted. The same three tests failed, each with an empty URL in the scope (`["","/f.js"]`): 3 failed and 60 passed. Restored, `bunx vitest run reference/shared/test` passed 8 files, 63 tests. No browser test runs an SVG document.
+
+**Convergence check** (`docs/workflow.md`, Review loop, step 7). Resolving the worker URL drew findings in rounds 1 and 2. The anchor is now made exactly as `constructorUrl` makes it, the form step 158's review arrived at, in place of a variant of it. The version-only upgrade also drew findings in both rounds (R1-3, R2-3), in documents only. The guide, the walkthrough, `reference/README.md` and the `feedScope` comment now all state that limit.
 
 ## Contract-test changes
 
