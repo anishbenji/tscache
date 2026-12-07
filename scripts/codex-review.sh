@@ -80,7 +80,7 @@ if ! $print_only; then
       echo "codex-review --reuse-ci: no reusable CI stamp; run --ci-only on a clean tree first" >&2
       exit 79
     }
-    ci_status=$([[ $s_exit -eq 0 ]] && echo PASS || echo FAIL)
+    ci_status=$([[ "$s_exit" == "0" ]] && echo PASS || echo FAIL)
     tail_text=""
     if [[ -f "$tail_log" && ! -L "$tail_log" ]]; then
       tail_text=$(tail -n 30 "$tail_log")

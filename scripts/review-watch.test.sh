@@ -58,12 +58,21 @@ git config user.name test || exit 1
 git config user.email test@users.noreply.github.com || exit 1
 printf 'stubs/\nprompt.txt\n.reviews/\n' >.gitignore
 git add .gitignore scripts/ || exit 1
+# Plain `git merge-base` (without `--all`) prints the base with the newest committer
+# date, so the step commit is pinned older than new_main below: dropping `--all` from
+# check-ci-stamp.sh then always fails the case "a base sharing a step commit".
+export GIT_COMMITTER_DATE='2020-01-01T00:00:00Z'
 git commit -q -m "chore: seed scratch" || exit 1
+# Two commits on main, so that a base can be older than the fork point.
+git commit -q --allow-empty -m "chore: second main commit" || exit 1
 # One commit ahead of main, as a step branch is: a stamp's base matters only
 # when main..HEAD holds commits.
 git branch main || exit 1
 git commit -q --allow-empty -m "chore: step commit" || exit 1
+unset GIT_COMMITTER_DATE
 main_sha=$(git rev-parse main)
+older_sha=$(git rev-parse main~1)
+orphan_sha=$(git commit-tree -m "chore: unrelated root" 'HEAD^{tree}') || exit 1
 head_sha=$(git rev-parse HEAD)
 git_dir=$(git rev-parse --git-dir)
 node_v=$(node -v 2>/dev/null || echo unknown)
@@ -114,10 +123,12 @@ while IFS='|' read -r name defect; do
   write_stamp "$defect"
   scripts/codex-review.sh 100 --reuse-ci >/dev/null 2>&1 </dev/null
   check "--reuse-ci exits 79 when stamp $name" 79 $?
-  bash scripts/check-ci-stamp.sh >/dev/null 2>&1
+  bash scripts/check-ci-stamp.sh >/dev/null 2>&1 </dev/null
   check "check-ci-stamp rejects when stamp $name" 1 $?
 done <<CASES
 base is HEAD, narrower than main|base=$head_sha
+base is older than the fork point|base=$older_sha
+base is a commit unrelated to HEAD|base=$orphan_sha
 base is missing|-base
 base is empty|base=
 base is a ref name, not a commit id|base=main
@@ -129,7 +140,14 @@ bun version differs|bun=0.0.1
 bun version is missing|-bun
 exit is missing|-exit
 exit is not a number|exit=ok
+exit is zero-padded|exit=00
 CASES
+
+# A CI_BASE still exported makes every re-run write the same narrow stamp, so
+# the rejection has to name it.
+write_stamp "base=$head_sha"
+reason=$(bash scripts/check-ci-stamp.sh 2>&1)
+[[ $reason == *CI_BASE* ]]; check "a base mismatch names CI_BASE" 0 $?
 
 # The pre-push check accepts only a pass; --reuse-ci also takes a FAIL (below).
 write_stamp
@@ -145,7 +163,7 @@ check "check-ci-stamp rejects an unknown option" 2 $?
 # main moving on does not change which commits the branch adds.
 write_stamp
 tree=$(git rev-parse 'HEAD^{tree}')
-new_main=$(GIT_COMMITTER_DATE='2030-01-01T00:00:00Z' git commit-tree -p main -m "chore: main moves" "$tree")
+new_main=$(GIT_COMMITTER_DATE='2020-01-02T00:00:00Z' git commit-tree -p main -m "chore: main moves" "$tree")
 git update-ref refs/heads/main "$new_main" || exit 1
 bash scripts/check-ci-stamp.sh >/dev/null 2>&1
 check "check-ci-stamp accepts a stamp after main advances" 0 $?
@@ -171,8 +189,9 @@ check "check-ci-stamp accepts main's own stamp" 0 $?
 
 # Without a local main nothing shows what the stamp's run covered.
 git update-ref -d refs/heads/main || exit 1
-bash scripts/check-ci-stamp.sh >/dev/null 2>&1
+reason=$(bash scripts/check-ci-stamp.sh 2>&1)
 check "check-ci-stamp rejects without a local main" 1 $?
+[[ $reason == *"no local main ref"* ]]; check "the rejection names the missing main" 0 $?
 git update-ref refs/heads/main "$main_sha" || exit 1
 git update-ref HEAD "$head_sha" || exit 1
 

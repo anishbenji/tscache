@@ -48,7 +48,7 @@ while IFS='=' read -r k v; do
   esac
 done <"$stamp"
 
-[[ "$s_exit" =~ ^[0-9]+$ ]] || reject "stamp has no exit code"
+[[ "$s_exit" =~ ^(0|[1-9][0-9]{0,2})$ ]] || reject "stamp has no valid exit code"
 $any_exit || [[ "$s_exit" == "0" ]] || reject "stamped CI run failed (exit $s_exit)"
 [[ -n "$s_head" && "$s_head" == "$cur_head" ]] ||
   reject "stamp head ($s_head) does not match HEAD ($cur_head)"
@@ -57,19 +57,21 @@ $any_exit || [[ "$s_exit" == "0" ]] || reject "stamped CI run failed (exit $s_ex
 
 # CI runs gitleaks and commitlint over `base..HEAD`, so a run with a narrower
 # base (`CI_BASE=HEAD`) passes without scanning the branch. Merge bases are
-# compared, not the base itself: main moving on leaves the range unchanged.
+# compared, not the base itself: commits main gains that the branch lacks leave
+# the range unchanged.
 # `--all`, because with several merge bases git prints only one by default and
 # two different ranges could look equal. Always against the local main, never
 # $CI_BASE, which would let the caller vouch for its own narrower run.
 # A full commit id only: a ref name would resolve to today's commit, not the
 # one CI used.
 [[ "$s_base" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || reject "stamp base ($s_base) is not a commit id"
+git rev-parse --verify --quiet refs/heads/main >/dev/null || reject "no local main ref"
 want=$(git merge-base --all refs/heads/main HEAD 2>/dev/null | sort) ||
   reject "no merge base between main and HEAD"
 got=$(git merge-base --all "$s_base" HEAD 2>/dev/null | sort) ||
   reject "stamp base ($s_base) is unknown or unrelated to HEAD"
 [[ -n "$want" && "$got" == "$want" ]] ||
-  reject "stamp base ($s_base) does not cover main..HEAD"
+  reject "base mismatch (check CI_BASE): CI scanned $s_base..HEAD, not main..HEAD"
 
 if $any_exit; then
   echo "$s_exit"
