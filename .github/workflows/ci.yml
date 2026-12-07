@@ -120,8 +120,8 @@ jobs:
       # node_modules instead of fetching the latest from the registry.
       - run: bun install --frozen-lockfile
 
-      # Browser tests (Playwright, Chromium only) start at commit-plan step 10.
-      # The browser build is pinned by the locked playwright version.
+      # The browser tests run in Chromium only; its build is pinned by the
+      # locked playwright version.
       - name: Install Chromium for Playwright
         run: bunx playwright install --with-deps chromium
 
@@ -193,8 +193,8 @@ jobs:
       - run: bun scripts/bench.ts compare --base "$CI_BASE" --runtime chromium,bun --gate
 
       # End-to-end scenarios in Chromium, head against base. Report-only: a
-      # failure here never fails this job, which may become a required
-      # check. A wrong result fails the ci job's smoke run instead. The step
+      # failure here never fails this job, which is a required check (since
+      # 2026-11-09). A wrong result fails the ci job's smoke run instead. The step
       # timeout (about ten times a normal run) keeps a hung read inside the
       # job's budget, so continue-on-error still applies. It runs after a
       # gated regression too, so the report stays complete.

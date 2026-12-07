@@ -3,8 +3,10 @@
 // Regression cases: .claude/hooks/guard-bash.test.sh
 //
 // Threat model. A tripwire for the likely *accidents*: typing the forbidden
-// test runner, or reaching for a hook-bypass flag after a hook fails. It
-// checks literal commands only, tokenized like bash: quoting, escapes,
+// test runner, reaching for a hook-bypass flag after a hook fails, or writing
+// the CI stamp files (ci-verified-stamp, ci-verified-tail.log) by hand: a
+// passing stamp, which only `bun run ci` may write, lets pre-push skip its
+// checks (PR #198). It checks literal commands only, tokenized like bash: quoting, escapes,
 // operators, redirections, heredocs, wrappers and their options, keyword and
 // function forms, and static `bash -c` / `eval` / `env -S` bodies.
 //

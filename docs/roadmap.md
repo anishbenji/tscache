@@ -181,9 +181,10 @@ design as decided a record stores the slot index of each instant that names a sl
 zone data places one elsewhere refuses the record and fetches again (N113); an exact check of every slot
 stays specified in the proposal, unbuilt, for a later decision if an application needs it (row G8).
 
-Today the grid is fixed milliseconds (N9), so daily bars stamped at a session open in a daylight-saving
-zone are rejected as `'misaligned'` for half the year, and weekly and monthly bars rely on the recipes
-of `site/concepts/grid.md` (decision 32 A, step 71): dates at 00:00 UTC, and months as ordinals.
+The calendar grid shipped in 0.3.0 (step 129). Before it the grid was fixed milliseconds only (N9), so
+daily bars stamped at a session open in a daylight-saving zone were rejected as `'misaligned'` for half
+the year, and weekly and monthly bars relied on recipes (decision 32 A, step 71): dates at 00:00 UTC,
+and months as ordinals.
 
 ## Deferred features (starter §10)
 

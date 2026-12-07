@@ -4,16 +4,23 @@ One file per commit-plan step, `step-NN.md` (`NN` is the step number: two digits
 
 Project-wide reviews sit beside the step files: [`2026-11-review.md`](2026-11-review.md) (2026-11-10) and its follow-up [`2026-11-review-update.md`](2026-11-review-update.md) (2026-11-11).
 
-PRs #29 and #32–#37 (chores and a docs step, numbered 17–23 a second time) and steps 49–50 (#74 and #75, two dependency bumps) merged before the numbering rule (#100, 2026-11-11) and have no review file.
+PRs #29 and #32–#37 (chores and a docs step, numbered 17–23 a second time) and steps 49–50 (#74 and #75, two dependency bumps) merged before the numbering rule (#100, 2026-11-11) and have no review file. Two later tooling steps also merged without one: PR #197 (step 166, `chore/166-ci-and-review-locks`) and PR #198 (step 167, `chore/167-guard-ci-stamp`), both on 2026-12-01.
 
 Add one table per round; keep earlier rounds unchanged. Number findings across rounds (`R2-1`, `R2-2`, …) so a re-raised finding can point at its original. A rejection states how the finding was validated and cites the doc section that decides it. Raw reviewer output stays in `.reviews/step-NN/` (gitignored).
+
+`settled [p2-settled]` in the status line marks a loop that a director closed without another full Codex round on the last fixes. It needs all of these:
+
+- the last round has no P0 and, after an independent check of its findings, no valid P1;
+- the fixes are bounded: at most 40 changed lines, none in the core engine code (`engine/`, `orchestrator/`, `persist/`, `segment/` and coverage under `packages/tscache/src`);
+- an independent check of the fix diff finds no new P0 or P1;
+- `bun run ci` passes on the fixed head and stamps it.
 
 ## Template
 
 ```markdown
 # Step NN — <name>
 
-Branch: `feat/NN-slug` · Reviewer: GPT-6.2 Sol (<effort>) · Rounds: <n> · Status: <settled | escalated> · Verdict after triage: <merge | blocked>
+Branch: `feat/NN-slug` · Reviewer: GPT-6.2 Sol (<effort>) · Rounds: <n> · Status: <settled | settled [p2-settled] | escalated> · Verdict after triage: <merge | blocked>
 
 ## Round 1 — reviewer verdict: <block | merge after fixes | merge>
 

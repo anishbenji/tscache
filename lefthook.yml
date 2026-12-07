@@ -27,9 +27,9 @@ pre-commit:
           # refuse a commit. Acceptable: the director's bin/check-commits.sh (tsc and Knip on every
           # commit of the branch, merges included, outside the repo) runs before the first review
           # round and before every push.
-          # A run job is enough here: at pre-commit Lefthook 2.2.2 counts deleted files before it skips
+          # A run job is enough here: at pre-commit Lefthook 2.2.4 counts deleted files before it skips
           # one (StagedFilesWithDeleted), so a commit that only deletes files still runs the type check;
-          # Biome ({staged_files} empty) is skipped and the group goes on (reproduced, step 156).
+          # Biome ({staged_files} empty) is skipped and the group goes on (reproduced, step 156; on 2.2.4, step 178).
           # Pre-push has no such fallback: see the comment above pre-push.
           - name: typecheck
             run: bun run typecheck
@@ -45,9 +45,10 @@ source_dir: scripts/
 
 # The address check runs first and alone: it reads git's pre-push stdin
 # (use_stdin), and the piped top level skips the heavy checks when it fails.
-# It is a script job, not a run job: Lefthook 2.2.2 skips a pre-push run job
-# when it finds no push files (an empty commit, a commit that only deletes a
-# file, a branch other than HEAD), never a script job.
+# It is a script job, not a run job: Lefthook (now 2.2.4; observed on 2.2.2)
+# skips a pre-push run job when it finds no push files (an empty commit, a
+# commit that only deletes a file, a branch other than HEAD), never a script
+# job.
 pre-push:
   piped: true
   jobs:

@@ -45,6 +45,14 @@ timing assertions and no retries.
 - Keep commits small, and keep the repository green after each one.
 - Do not bypass the git hooks (`--no-verify`, `LEFTHOOK=0`); if a hook fails,
   fix the cause.
+- Commit with a GitHub noreply address, one ending in
+  `@users.noreply.github.com` (yours is at github.com/settings/emails) or
+  exactly `noreply@github.com`. The pre-push hook
+  (`scripts/check-push-email.ts`) refuses a push with any other author or
+  committer address; [`docs/workflow.md`](docs/workflow.md) says how to fix one.
+- A pull request that changes something a user can see adds an entry under
+  `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md); the rules are in
+  [`docs/releasing.md`](docs/releasing.md#the-changelog).
 - Adding or upgrading a dependency is a decision: open an issue first.
 - Open the pull request against `main` and fill in its template. It merges once
   the `ci` and `bench` checks pass and the maintainer approves.
