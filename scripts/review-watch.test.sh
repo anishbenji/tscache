@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Regression cases for scripts/review-watch.sh, against stand-in review
 # scripts in a scratch repository (step 14 round 8), and for the step
-# numbers both review scripts accept (step 102). Run by scripts/ci.sh.
+# numbers both review scripts accept (step 102) and the CI stamps that
+# check-ci-stamp.sh and --reuse-ci accept (step 176). Run by scripts/ci.sh.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 fail=0
@@ -21,14 +22,15 @@ unset $(git rev-parse --local-env-vars)
 git init -q || exit 1
 [[ $(git rev-parse --show-toplevel) == "$(pwd -P)" ]] || { echo "git is not in the scratch directory" >&2; exit 1; }
 mkdir scripts || exit 1
-cp "$here/review-watch.sh" "$here/codex-review.sh" scripts/ || exit 1
+cp "$here/review-watch.sh" "$here/codex-review.sh" "$here/check-ci-stamp.sh" scripts/ || exit 1
 # codex-review.sh refuses to run on main; an unborn branch is enough.
 git symbolic-ref HEAD refs/heads/chore/100-scratch || exit 1
 # A step number the scripts wrongly accept must not start CI or a Codex
 # review (step 102): these stand-ins come first on PATH and fail loudly.
+# Only `-v` answers: the stamp check compares versions (step 176).
 mkdir stubs || exit 1
 for tool in codex bun; do
-  printf '#!/bin/sh\necho "review-watch.test.sh: %s must not run" >&2\nexit 97\n' "$tool" >"stubs/$tool"
+  printf '#!/bin/sh\n[ "$*" = -v ] && echo 0.0.0-stub && exit 0\necho "review-watch.test.sh: %s must not run" >&2\nexit 97\n' "$tool" >"stubs/$tool"
   chmod +x "stubs/$tool" || exit 1
 done
 PATH="$scratch/stubs:$PATH"
@@ -57,8 +59,31 @@ git config user.email test@users.noreply.github.com || exit 1
 printf 'stubs/\nprompt.txt\n.reviews/\n' >.gitignore
 git add .gitignore scripts/ || exit 1
 git commit -q -m "chore: seed scratch" || exit 1
+# One commit ahead of main, as a step branch is: a stamp's base matters only
+# when main..HEAD holds commits.
+git branch main || exit 1
+git commit -q --allow-empty -m "chore: step commit" || exit 1
+main_sha=$(git rev-parse main)
 head_sha=$(git rev-parse HEAD)
 git_dir=$(git rev-parse --git-dir)
+node_v=$(node -v 2>/dev/null || echo unknown)
+bun_v=$(bun -v)
+# A stamp as scripts/ci.sh writes it, valid unless an argument replaces a
+# line (`base=...`) or drops it (`-base`), so each case has one defect.
+write_stamp() {
+  local line arg key
+  for line in "head=$head_sha" "base=$main_sha" "exit=0" \
+    "finished=2026-12-08T00:00:00Z" "node=$node_v" "bun=$bun_v"; do
+    key=${line%%=*}
+    for arg in "$@"; do
+      case $arg in
+        "$key="*) line=$arg ;;
+        "-$key") line="" ;;
+      esac
+    done
+    [[ -z $line ]] || printf '%s\n' "$line"
+  done >"$git_dir/ci-verified-stamp"
+}
 
 # Reject combining --ci-only and --reuse-ci.
 scripts/codex-review.sh 100 --ci-only --reuse-ci >/dev/null 2>&1
@@ -69,19 +94,90 @@ scripts/codex-review.sh 100 --reuse-ci >/dev/null 2>&1
 check "--reuse-ci exits 79 when stamp is missing" 79 $?
 
 # Dirty tree (untracked file) -> exit 79 even with matching stamp.
-printf 'head=%s\nexit=0\n' "$head_sha" >"$git_dir/ci-verified-stamp"
+write_stamp
 echo "dirty" >untracked.txt
 scripts/codex-review.sh 100 --reuse-ci >/dev/null 2>&1
 check "--reuse-ci exits 79 when tree is dirty" 79 $?
 rm -f untracked.txt
 
 # Stale stamp (wrong HEAD) -> exit 79.
-printf 'head=0000000000000000000000000000000000000000\nexit=0\n' >"$git_dir/ci-verified-stamp"
+write_stamp head=0000000000000000000000000000000000000000
 scripts/codex-review.sh 100 --reuse-ci >/dev/null 2>&1
 check "--reuse-ci exits 79 when stamp HEAD is stale" 79 $?
 
+# Any other line that does not match this checkout -> exit 79, for both
+# readers of the stamp (step 176). `base=HEAD` is what `CI_BASE=HEAD bun run
+# ci` records: a run that scanned none of the branch's commits.
+unknown_sha=1111111111111111111111111111111111111111
+cr=$'\r'
+while IFS='|' read -r name defect; do
+  write_stamp "$defect"
+  scripts/codex-review.sh 100 --reuse-ci >/dev/null 2>&1 </dev/null
+  check "--reuse-ci exits 79 when stamp $name" 79 $?
+  bash scripts/check-ci-stamp.sh >/dev/null 2>&1
+  check "check-ci-stamp rejects when stamp $name" 1 $?
+done <<CASES
+base is HEAD, narrower than main|base=$head_sha
+base is missing|-base
+base is empty|base=
+base is a ref name, not a commit id|base=main
+base is an unknown commit|base=$unknown_sha
+base ends in a carriage return|base=$main_sha$cr
+node version differs|node=v0.0.0
+node version is missing|-node
+bun version differs|bun=0.0.1
+bun version is missing|-bun
+exit is missing|-exit
+exit is not a number|exit=ok
+CASES
+
+# The pre-push check accepts only a pass; --reuse-ci also takes a FAIL (below).
+write_stamp
+bash scripts/check-ci-stamp.sh >/dev/null 2>&1
+check "check-ci-stamp accepts a matching PASS stamp" 0 $?
+write_stamp exit=1
+bash scripts/check-ci-stamp.sh >/dev/null 2>&1
+check "check-ci-stamp rejects a FAIL stamp" 1 $?
+check "--any-exit prints a FAIL stamp's exit code" 1 "$(bash scripts/check-ci-stamp.sh --any-exit 2>/dev/null)"
+bash scripts/check-ci-stamp.sh --any >/dev/null 2>&1
+check "check-ci-stamp rejects an unknown option" 2 $?
+
+# main moving on does not change which commits the branch adds.
+write_stamp
+tree=$(git rev-parse 'HEAD^{tree}')
+new_main=$(GIT_COMMITTER_DATE='2030-01-01T00:00:00Z' git commit-tree -p main -m "chore: main moves" "$tree")
+git update-ref refs/heads/main "$new_main" || exit 1
+bash scripts/check-ci-stamp.sh >/dev/null 2>&1
+check "check-ci-stamp accepts a stamp after main advances" 0 $?
+
+# With several merge bases, plain `git merge-base` prints only one: a base
+# that shares main's tip and also holds the step commit would look equal to
+# main, though the step commit was never scanned.
+merged=$(git commit-tree -p "$head_sha" -p "$new_main" -m "chore: merge main" "$tree")
+sibling=$(git commit-tree -p "$head_sha" -p "$new_main" -m "chore: sibling merge" "$tree")
+git update-ref HEAD "$merged" || exit 1
+write_stamp "head=$merged" "base=$new_main"
+bash scripts/check-ci-stamp.sh >/dev/null 2>&1
+check "check-ci-stamp accepts a branch that merged main" 0 $?
+write_stamp "head=$merged" "base=$sibling"
+bash scripts/check-ci-stamp.sh >/dev/null 2>&1
+check "check-ci-stamp rejects a base sharing a step commit" 1 $?
+
+# On main itself the range is empty for CI and for the check alike.
+git update-ref refs/heads/main "$merged" || exit 1
+write_stamp "head=$merged" "base=$merged"
+bash scripts/check-ci-stamp.sh >/dev/null 2>&1
+check "check-ci-stamp accepts main's own stamp" 0 $?
+
+# Without a local main nothing shows what the stamp's run covered.
+git update-ref -d refs/heads/main || exit 1
+bash scripts/check-ci-stamp.sh >/dev/null 2>&1
+check "check-ci-stamp rejects without a local main" 1 $?
+git update-ref refs/heads/main "$main_sha" || exit 1
+git update-ref HEAD "$head_sha" || exit 1
+
 # Valid PASS stamp + clean tree -> runs codex without running bun, and omits vitest invite.
-printf 'head=%s\nexit=0\n' "$head_sha" >"$git_dir/ci-verified-stamp"
+write_stamp
 printf 'all green\n' >"$git_dir/ci-verified-tail.log"
 cat >stubs/codex <<'STUB'
 #!/bin/sh
@@ -103,7 +199,7 @@ check "--reuse-ci prompt includes verified PASS report" 0 $?
 check "--reuse-ci prompt omits heavy vitest invite" 0 $?
 
 # Valid FAIL stamp -> also reused (reports FAIL to Codex).
-printf 'head=%s\nexit=1\n' "$head_sha" >"$git_dir/ci-verified-stamp"
+write_stamp exit=1
 printf 'boom line\n' >"$git_dir/ci-verified-tail.log"
 scripts/review-watch.sh 100 --reuse-ci >/dev/null 2>&1
 check "--reuse-ci FAIL runs codex with FAIL report" 0 $?
