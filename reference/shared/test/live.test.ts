@@ -373,20 +373,37 @@ describe("feedScope", () => {
     ).toBe(JSON.stringify(["https://", "/f.js"]));
   });
 
+  /**
+   * An XML document, such as an SVG one: only an element made in the XHTML
+   * namespace is an anchor, and any other keeps its `href` as assigned.
+   * `eAcute` is how the document's encoding writes \u00e9 in a query.
+   */
+  const xmlDocument = (baseURI: string, eAcute = "%C3%A9") => ({
+    baseURI,
+    createElement: () => ({ href: "" }),
+    createElementNS: (namespace: string, tag: string) => {
+      if (namespace !== "http://www.w3.org/1999/xhtml" || tag !== "a") {
+        return { href: "" };
+      }
+      let resolved = "";
+      return {
+        set href(value: string) {
+          const { href } = new URL(value, baseURI);
+          resolved = href.replaceAll("%C3%A9", eAcute);
+        },
+        get href() {
+          return resolved;
+        },
+      };
+    },
+  });
+
   it("tells apart the workers of two document encodings", () => {
     // The SharedWorker constructor encodes a query in the document's
     // encoding, as an anchor does: one string names two workers.
     const worker = { workerUrl: "/w.js?build=\u00e9", fetcherModule: "/f.js" };
-    const scopeIn = (encoded: string, base?: string) => {
-      vi.stubGlobal("document", {
-        baseURI: page,
-        createElement: () => ({
-          set href(_: string) {},
-          get href() {
-            return `https://example.com/w.js?build=${encoded}`;
-          },
-        }),
-      });
+    const scopeIn = (eAcute: string, base?: string) => {
+      vi.stubGlobal("document", xmlDocument(page, eAcute));
       return feedScope(worker, base);
     };
     const scopeOf = (encoded: string) =>
@@ -395,6 +412,28 @@ describe("feedScope", () => {
     expect(scopeIn("%C3%A9")).toBe(scopeOf("%C3%A9"));
     // A given base is resolved without the document, always as UTF-8.
     expect(scopeIn("%E9", page)).toBe(scopeOf("%C3%A9"));
+  });
+
+  it("tells two worker URLs apart in a page", () => {
+    vi.stubGlobal("document", xmlDocument(page));
+    const scopes = ["/w1.js", "/w2.js"].map((workerUrl) =>
+      feedScope({ workerUrl, fetcherModule: "/f.js" }),
+    );
+    expect(scopes).toEqual([
+      JSON.stringify(["https://example.com/w1.js", "/f.js"]),
+      JSON.stringify(["https://example.com/w2.js", "/f.js"]),
+    ]);
+  });
+
+  it("resolves a relative worker URL against an XML document's base", () => {
+    const scopes = ["/a/", "/b/"].map((path) => {
+      vi.stubGlobal("document", xmlDocument(`https://example.com${path}`));
+      return feedScope({ workerUrl: "worker.js", fetcherModule: "/f.js" });
+    });
+    expect(scopes).toEqual([
+      JSON.stringify(["https://example.com/a/worker.js", "/f.js"]),
+      JSON.stringify(["https://example.com/b/worker.js", "/f.js"]),
+    ]);
   });
 
   it("is one scope for every page without a worker URL", () => {

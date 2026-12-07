@@ -101,9 +101,13 @@ export function feedScope(
     // An empty URL resolves to the page's own, query included, and would
     // part tabs that differ only in what they show.
     if (url !== "") {
-      if (typeof page?.createElement === "function") {
-        // Only an anchor applies the document's encoding.
-        const anchor = page.createElement("a");
+      if (typeof page?.createElementNS === "function") {
+        // Only an anchor applies the document's encoding, and in an SVG or
+        // other XML document only the XHTML namespace makes one.
+        const anchor = page.createElementNS(
+          "http://www.w3.org/1999/xhtml",
+          "a",
+        ) as HTMLAnchorElement;
         anchor.href = url;
         url = anchor.href;
       } else {
