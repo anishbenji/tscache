@@ -54,8 +54,11 @@ depends on nothing but the server's read, so the browser's hydration render matc
     its last poll with a normal, fetching read, and the cache fetches only what it lacks there: the
     provisional end, the bar forming now and the one that closed since.
 
-  One tab per browser holds the feed, elected with a Web Lock, and brings each new bar into the
-  cache. With a SharedWorker every tab hears of it from the cache's `cacheChanged` event and reads it
+  One tab holds the feed, elected with a Web Lock, and brings each new bar into the cache. The
+  election is among the tabs of one worker generation, those that pass the same worker URL and
+  fetcher module: a deploy that changes either has a SharedWorker of its own while tabs of the
+  old one are open, so it has a feed of its own too (`feedScope` in `shared/src/live.ts`; pass
+  `startSession` the same two values as `createClient`). With a SharedWorker every tab hears of it from the cache's `cacheChanged` event and reads it
   back from the cache alone, without a fetch; a tab with a cache of its own (a dedicated worker, or
   in-process) hears of it on a BroadcastChannel and puts it into its own cache
   (`shared/src/live.ts`). When that tab closes, another takes the feed over. Each
@@ -118,6 +121,22 @@ Then replace what belongs to the demo:
   if a push goes missing.
 - All tabs of a browser are assumed to get the same hosting mode, so the feed's holder and its
   readers agree on whether one cache serves them all.
+- The feed's scope is the worker URL and the fetcher module. tscache also starts a new SharedWorker
+  for another version of the library, which the scope cannot see. With an unhashed worker URL kept
+  across a tscache upgrade, and an unchanged fetcher URL, tabs of both versions share one feed but
+  not one cache, and a tab on the worker that the holder does not fill shows no live bars until it
+  holds the feed. Vite's hashed worker URL avoids that; with a fixed one, put the version in its
+  path, or in its query where [no chunk imports the worker file](../site/guides/workers.md#vite).
+- Ship the switch from an unscoped feed name (a copy of `shared/src/live.ts` from before
+  `feedScope`) to a scoped one together with a new worker (a tscache upgrade, or a changed worker or
+  fetcher URL); otherwise old tabs on the same worker keep a second feed into the same cache until
+  they close.
+- In a page, `feedScope` encodes the worker URL's query in the document's encoding, as the browser
+  does for the worker. Called with an explicit `base`, or outside a DOM, it uses `new URL`, which
+  encodes the query as UTF-8. The scope is resolved once, when the session starts, from the URL
+  string passed: where a Trusted Types default policy rewrites the worker URL, pass `feedScope` the
+  URL the policy returns.
+- While tabs of two feed scopes are open, the backend serves one feed for each.
 - With polling, a tab on a cache of its own (a dedicated worker, or in-process) reads each poll's
   span itself, so the backend answers one fetch per such tab per poll; on a SharedWorker it
   answers one per poll.

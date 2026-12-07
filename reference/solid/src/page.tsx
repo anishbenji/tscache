@@ -8,7 +8,7 @@ import { startSession } from "@reference/shared/session";
 import { hydrate, render } from "@solidjs/web";
 import type { ServerRead } from "@tscache/integrations/shared/hydration";
 import { App } from "./App";
-import { openClient } from "./client";
+import { openClient, worker } from "./client";
 
 /**
  * Renders the page into `element`, or hydrates the server's markup there
@@ -22,7 +22,7 @@ export function startPage(
   served?: ServerRead,
 ): () => Promise<void> {
   const feed = feedKindOf(location.search);
-  const session = startSession({ open: openClient, served, feed });
+  const session = startSession({ open: openClient, worker, served, feed });
   const app = () => (
     <App
       session={session}

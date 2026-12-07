@@ -16,6 +16,21 @@ may break the API, a patch release never does.
   `error instanceof HostingError` instead of comparing `error.name`
   ([Errors](https://anishbenji.github.io/tscache/usage/errors)).
 
+### Fixed
+
+- In the reference clients, a tab of a new deploy now gets live bars while
+  tabs of the old deploy are still open. A deploy that starts a new worker has
+  its own SharedWorker, but all tabs of the origin shared one live feed, which
+  filled only the worker of the tab holding it. Tabs now share a feed only with
+  tabs that pass the same worker URL and fetcher module. If you copied
+  `reference/shared/src/live.ts`, copy this change too, and if you call
+  `liveFeed` directly, pass it
+  `scope: feedScope({ workerUrl, fetcherModule })`, which is now required. Ship
+  the switch from the unscoped feed name to the scoped one together with a new
+  worker (a tscache upgrade, or a changed worker or fetcher URL); otherwise old
+  tabs on the same worker keep a second feed into the same cache until they
+  close. The package itself is unchanged.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
