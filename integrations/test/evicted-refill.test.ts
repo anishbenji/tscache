@@ -45,6 +45,24 @@ function frames(): { frame: Frame; run(): void; count(): number } {
   };
 }
 
+/** `ranges`, with each read of a bound counted: a cost no clock measures. */
+function counted(ranges: Range[]): { ranges: Range[]; reads(): number } {
+  let reads = 0;
+  return {
+    ranges: ranges.map(({ start, end }) => ({
+      get start() {
+        reads++;
+        return start;
+      },
+      get end() {
+        reads++;
+        return end;
+      },
+    })),
+    reads: () => reads,
+  };
+}
+
 describe("ViewReads and evicted ranges", () => {
   const shown: Range = { start: 100, end: 200 };
   const page: Range = { start: 100, end: 130 };
@@ -83,8 +101,11 @@ describe("ViewReads and evicted ranges", () => {
       frame: clock.frame,
     });
     opened.push(views);
-    async function read(mode?: ReadMode): Promise<void> {
-      await views.read(handle, range, owner, mode).answer;
+    async function read(
+      mode?: ReadMode,
+      cache: CacheHandle | Promise<CacheHandle> = handle,
+    ): Promise<void> {
+      await views.read(cache, range, owner, mode).answer;
     }
     /** Runs frames until none is queued: what the view does by itself. */
     async function settle(): Promise<void> {
@@ -108,6 +129,7 @@ describe("ViewReads and evicted ranges", () => {
     return {
       read,
       reads,
+      handle,
       clock,
       views,
       settle,
@@ -353,6 +375,176 @@ describe("ViewReads and evicted ranges", () => {
     await v.settle();
     expect(v.reads).toEqual(["fetch", "cache"]);
     expect(v.clock.count()).toBe(0);
+  });
+
+  it("an older answer leaves the refill to a show() still waiting for its handle", async () => {
+    const v = scripted();
+    await v.read("fetch");
+    v.missing(page);
+    v.emit({ evicted: [page] });
+    const older = v.read("cache");
+    let connected: (handle: CacheHandle) => void = () => {};
+    const show = v.read(
+      "fetch",
+      new Promise<CacheHandle>((resolve) => {
+        connected = resolve;
+      }),
+    );
+    await older;
+    expect(v.reads).toEqual(["fetch", "cache"]);
+    expect(v.clock.count()).toBe(0);
+
+    connected(v.handle);
+    await show;
+    v.emit({ evicted: [page] });
+    v.emit({ written: [tail] });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "fetch", "cache", "fetch"]);
+  });
+
+  it.each<{
+    name: string;
+    evicted: Range;
+    written: Range[];
+    missing: Range;
+    refills: boolean;
+  }>([
+    {
+      name: "all of it, then withdrawn",
+      evicted: page,
+      written: [page],
+      missing: page,
+      refills: false,
+    },
+    {
+      name: "its middle, then withdrawn",
+      evicted: shown,
+      written: [{ start: 140, end: 160 }],
+      missing: { start: 140, end: 160 },
+      refills: false,
+    },
+    {
+      name: "its middle, the bar before it still evicted",
+      evicted: shown,
+      written: [{ start: 140, end: 160 }],
+      missing: { start: 130, end: 130 },
+      refills: true,
+    },
+    {
+      name: "its middle, the bar after it still evicted",
+      evicted: shown,
+      written: [{ start: 140, end: 160 }],
+      missing: { start: 170, end: 170 },
+      refills: true,
+    },
+    {
+      // No bar lies between 130 and 140, so nothing evicted is left there.
+      name: "its middle and the piece before, then withdrawn",
+      evicted: shown,
+      written: [{ start: 140, end: 160 }, page],
+      missing: { start: 100, end: 160 },
+      refills: false,
+    },
+    {
+      name: "its middle and the piece after, then withdrawn",
+      evicted: shown,
+      written: [
+        { start: 140, end: 160 },
+        { start: 170, end: 200 },
+      ],
+      missing: { start: 140, end: 200 },
+      refills: false,
+    },
+  ])(
+    "another reader writes back $name: refills $refills",
+    async ({ evicted, written, missing, refills }) => {
+      const v = scripted();
+      await v.read("fetch");
+      v.emit({ evicted: [evicted] });
+      for (const part of written) v.emit({ written: [part] });
+      await v.settle();
+      expect(v.reads).toEqual(["fetch", "cache"]);
+
+      v.missing(missing);
+      v.emit({ written: [tail], removed: [missing] });
+      await v.settle();
+      expect(v.reads).toEqual([
+        "fetch",
+        "cache",
+        "cache",
+        ...(refills ? ["fetch"] : []),
+      ]);
+    },
+  );
+
+  it("a part written and then evicted by one call is evicted", async () => {
+    // The budget is enforced after the write (N99).
+    const v = scripted();
+    await v.read("fetch");
+    v.missing(page);
+    v.emit({ written: [page], evicted: [page] });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
+  });
+
+  it("notes and matches thousands of separate parts in linear work", async () => {
+    const parts = 2_500;
+    const v = scripted();
+    v.move({ start: 0, end: parts * 20 });
+    await v.read("fetch");
+    /** Every other bar: `offset` 0 for the evicted ones, 10 for the rest. */
+    const bars = (offset: number) =>
+      Array.from({ length: parts }, (_, i) => ({
+        start: i * 20 + offset,
+        end: i * 20 + offset,
+      }));
+    const last = { start: parts * 20, end: parts * 20 };
+
+    const evicted = counted(bars(0));
+    v.emit({ evicted: evicted.ranges });
+    expect(evicted.reads()).toBeLessThan(parts * 20);
+
+    const others = counted(bars(10));
+    v.missing(...others.ranges);
+    v.emit({ written: [last] });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache"]);
+    expect(others.reads()).toBeLessThan(parts * 20);
+
+    // All but one are written back; the one left is still found.
+    const kept = 1_234;
+    v.emit({ written: bars(0).filter((_, i) => i !== kept) });
+    v.missing(...bars(0).filter((_, i) => i !== kept));
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "cache"]);
+    v.missing(...bars(0));
+    v.emit({ written: [last] });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "cache", "cache", "fetch"]);
+  });
+
+  it("joins overlapping evictions, none of which contains another", async () => {
+    const events = 2_500;
+    const v = scripted();
+    v.move({ start: 0, end: 100_000 });
+    await v.read("fetch");
+    for (let i = 0; i < events; i++) {
+      v.emit({ evicted: [{ start: i * 10, end: i * 10 + 1_000 }] });
+    }
+    const end = (events - 1) * 10 + 1_000;
+
+    // A miss past them is compared with the one joined part, not with each.
+    const past = counted([{ start: end + 10, end: end + 10 }]);
+    v.missing(...past.ranges);
+    v.emit({ written: [{ start: 100_000, end: 100_000 }] });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache"]);
+    expect(past.reads()).toBeLessThan(20);
+
+    v.missing({ start: end, end });
+    v.emit({ written: [{ start: 100_000, end: 100_000 }] });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "cache", "fetch"]);
   });
 });
 

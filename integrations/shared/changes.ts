@@ -29,8 +29,84 @@ function overlaps(a: Range, b: Range): boolean {
   return a.start <= b.end && b.start <= a.end;
 }
 
-function contains(outer: Range, inner: Range): boolean {
-  return outer.start <= inner.start && inner.end <= outer.end;
+// The three functions below take lists that are ascending and disjoint, as
+// an event's ranges and an answer's misses are, and walk them side by side:
+// fragmented coverage can put thousands of ranges in one event, and every
+// view hears it on the page's main thread (step 173, security lane S1.1).
+
+/** Whether a range of `a` overlaps one of `b`. */
+function meet(a: readonly Range[], b: readonly Range[]): boolean {
+  let at = 0;
+  for (const range of a) {
+    while (at < b.length && (b[at] as Range).end < range.start) at++;
+    const next = b[at];
+    if (next === undefined) return false;
+    if (next.start <= range.end) return true;
+  }
+  return false;
+}
+
+/** The ranges of `a` and `b` as one such list, overlapping ones joined. */
+function union(a: readonly Range[], b: readonly Range[]): Range[] {
+  const joined: Range[] = [];
+  const add = ({ start, end }: Range) => {
+    const last = joined.at(-1);
+    if (last === undefined || last.end < start) joined.push({ start, end });
+    else last.end = Math.max(last.end, end);
+  };
+  let at = 0;
+  for (const range of b) {
+    const { start } = range;
+    for (; at < a.length && (a[at] as Range).start <= start; at++) {
+      add(a[at] as Range);
+    }
+    add(range);
+  }
+  for (; at < a.length; at++) add(a[at] as Range);
+  return joined;
+}
+
+/**
+ * What `cuts` leaves of `list`. The pieces end on grid points: an end 1 ms
+ * beside a cut could leave a piece that holds no bar and still overlaps a
+ * miss around it.
+ */
+function subtract(
+  list: readonly Range[],
+  cuts: readonly Range[],
+  interval: number | CalendarInterval,
+): Range[] {
+  const left: Range[] = [];
+  let at = 0;
+  for (const { start, end } of list) {
+    while (at < cuts.length && (cuts[at] as Range).end < start) at++;
+    let cursor = start;
+    // A cut that reaches past this range stays for the next one.
+    for (let i = at; i < cuts.length && cursor <= end; i++) {
+      const cut = cuts[i] as Range;
+      if (cut.start > end) break;
+      if (cut.start > cursor) {
+        left.push({ start: cursor, end: slotBefore(cut.start, interval) });
+      }
+      cursor = slotAfter(cut.end, interval);
+    }
+    if (cursor <= end) left.push({ start: cursor, end });
+  }
+  return left;
+}
+
+/** The grid point before `t`, a grid point itself, whatever the offset is. */
+function slotBefore(t: number, interval: number | CalendarInterval): number {
+  return typeof interval === "number"
+    ? t - interval
+    : slotStart(t - 1, interval);
+}
+
+/** The grid point after `t`, a grid point itself, whatever the offset is. */
+function slotAfter(t: number, interval: number | CalendarInterval): number {
+  return typeof interval === "number"
+    ? t + interval
+    : nextSlotStart(t, interval);
 }
 
 /** A cache's grid, as its config names it: a fixed or a calendar interval. */
@@ -212,12 +288,6 @@ export function keepFailures(
   next: GetResult,
   interval: number | CalendarInterval,
 ): GetResult {
-  // The grid point before one, and the grid point after one. A miss is
-  // aligned to the grid, whatever the cache's alignmentOffset is.
-  const before = (t: number) =>
-    typeof interval === "number" ? t - interval : slotStart(t - 1, interval);
-  const after = (t: number) =>
-    typeof interval === "number" ? t + interval : nextSlotStart(t, interval);
   const labelled = (previous?.misses ?? []).filter(
     (miss) => miss.reason !== "uncached",
   );
@@ -236,11 +306,11 @@ export function keepFailures(
       if (start > cursor) {
         misses.push({
           ...miss,
-          range: { start: cursor, end: before(start) },
+          range: { start: cursor, end: slotBefore(start, interval) },
         });
       }
       misses.push({ ...label, range: { start, end } });
-      cursor = after(end);
+      cursor = slotAfter(end, interval);
     }
     if (cursor <= miss.range.end) {
       misses.push({ ...miss, range: { start: cursor, end: miss.range.end } });
@@ -395,7 +465,9 @@ export interface ViewReadsOptions {
  *    the same range shown again). Without that bound, views that do not fit
  *    the memory budget together, or one that does not fit it alone, would
  *    evict and fetch in turn for ever. A miss with another cause, a new
- *    dataset version above all, is not fetched (N84).
+ *    dataset version above all, is not fetched (N84); nor is one in a part
+ *    written again since its eviction, as the cache itself forgets that
+ *    eviction (N104).
  *
  * The adapter's part is only framework glue: calling `read` from its
  * reactivity, applying latest-wins, and calling `dispose` on teardown.
@@ -412,7 +484,11 @@ export class ViewReads {
   readonly #hold: ChangeHold;
   /** The answer of the latest read started, once it resolved. */
   #landed: Promise<GetResult> | undefined;
-  /** Evicted parts of the view that no fetching read has asked for since. */
+  /**
+   * Evicted parts of the view that no fetching read has asked for and no
+   * write has touched since: ascending and disjoint, so a hidden tab, which
+   * reads nothing, holds no more of them than there are bars.
+   */
   #evicted: Range[] = [];
   /** Whether the fetch for evicted parts is used up (6). */
   #refilled = false;
@@ -499,32 +575,30 @@ export class ViewReads {
     this.#watch.dispose();
   }
 
-  #noteEvicted({ cleared, evicted = [] }: Changed): void {
+  #noteEvicted({ written, cleared, evicted = [] }: Changed): void {
+    const { interval, alignmentOffset } = this.#options;
     // What a clear removed is missing because of the clear, whatever was
     // evicted before it: N84 leaves it to the next ordinary read.
     if (cleared) this.#evicted = [];
+    // Before this event's own evictions: the budget is enforced after the
+    // write (N99), so a part in both lists is gone.
+    if (meet(this.#evicted, written)) {
+      this.#evicted = subtract(this.#evicted, written, interval);
+    }
     const range = this.#options.shown();
     if (this.#refilled || range === undefined) return;
-    const { interval, alignmentOffset } = this.#options;
     const shown = snapRange(range, interval, alignmentOffset);
-    for (const part of evicted) {
-      if (!overlaps(part, shown)) continue;
-      // A page evicted again replaces its earlier entry, so the list stays
-      // short however long a hidden tab goes without a read.
-      this.#evicted = this.#evicted.filter((old) => !contains(part, old));
-      this.#evicted.push(part);
-    }
+    const parts = evicted.filter((part) => overlaps(part, shown));
+    if (parts.length > 0) this.#evicted = union(this.#evicted, parts);
   }
 
   /** Fetches the view once if `result` misses a part that was evicted. */
   #refill({ misses }: GetResult): void {
     if (this.#disposed || this.#refilled) return;
-    const missing = misses.some(
-      (miss) =>
-        miss.reason === "uncached" &&
-        this.#evicted.some((part) => overlaps(part, miss.range)),
-    );
-    if (!missing) return;
+    const uncached = misses
+      .filter((miss) => miss.reason === "uncached")
+      .map((miss) => miss.range);
+    if (!meet(uncached, this.#evicted)) return;
     this.#refilled = true;
     this.#watch.schedule("fetch");
   }

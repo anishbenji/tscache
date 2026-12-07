@@ -44,7 +44,8 @@ promise to the framework's reactivity. The lifecycle is the same everywhere, so 
   shows only until that fetch lands. It does so at most once until the view next makes a fetching read
   of its own (a new range, a new client, `show()` again), so views that do not fit the budget never
   fetch in a loop: a later eviction then leaves its gap until that read. Misses with another cause,
-  such as a new dataset version, are not fetched (N84).
+  such as a new dataset version, or a removal after the evicted part was written again, are not
+  fetched (N84).
   Adapters only call `read` from their reactivity and apply latest-wins. In React, whose reads start
   while rendering, each client, cache and range a component shows is a view with a `ViewReads` of its
   own, which reads again only while the component shows it (`react/series.tsx`).
