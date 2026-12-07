@@ -44,8 +44,8 @@ promise to the framework's reactivity. The lifecycle is the same everywhere, so 
   shows only until that fetch lands. It does so at most once until the view next makes a fetching read
   of its own (a new range, a new client, `show()` again), so views that do not fit the budget never
   fetch in a loop: a later eviction then leaves its gap until that read. Misses with another cause,
-  such as a new dataset version, or a removal after the evicted part was written again, are not
-  fetched (N84).
+  such as a new dataset version, or a write that also withdrew the part after its eviction, do not
+  lead to that fetch (N84).
   Adapters only call `read` from their reactivity and apply latest-wins. In React, whose reads start
   while rendering, each client, cache and range a component shows is a view with a `ViewReads` of its
   own, which reads again only while the component shows it (`react/series.tsx`).
@@ -103,7 +103,8 @@ Limits every variant shares:
   the cache.
 - Reading a range again (after `updateAuth`, say) means asking for it again: the vanilla series reads
   on each `show`, and its `refresh` reads from the cache alone (after a put of pushed data, say), with
-  at most the one fetch for evicted bars described above after it; the
+  at most the one fetch for evicted bars described above after it. A `refresh` of another range
+  waits while a fetching read is in flight, and is read once that read settles. The
   Solid, Vue, Svelte and Angular adapters read again when given a new range object. React's
   `useSeries` compares the range by value, so it reads again only when the range, the cache or the
   client changes; going back to an earlier range is such a change.

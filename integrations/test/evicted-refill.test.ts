@@ -244,6 +244,74 @@ describe("ViewReads and evicted ranges", () => {
     expect(v.reads).toEqual(["fetch", "cache"]);
   });
 
+  /** A view whose refill waits for its frame. */
+  async function refillQueued() {
+    const v = scripted();
+    await v.read("fetch");
+    v.missing(page);
+    v.emit({ evicted: [page] });
+    v.emit({ written: [tail] });
+    v.clock.run();
+    await until(() => v.clock.count() === 1);
+    expect(v.reads).toEqual(["fetch", "cache"]);
+    return v;
+  }
+
+  it("a version clear withdraws a refill still waiting for its frame (N84)", async () => {
+    const v = await refillQueued();
+    v.emit({ written: [tail], cleared: true });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "cache"]);
+
+    // The withdrawn refill fetched nothing, so the one fetch is still there.
+    v.reads.length = 0;
+    for (let i = 0; i < 2; i++) {
+      v.emit({ evicted: [page] });
+      v.emit({ written: [tail] });
+      await v.settle();
+    }
+    expect(v.reads).toEqual(["cache", "fetch", "cache"]);
+  });
+
+  it.each<{ name: string; events: Partial<Changed>[] }>([
+    { name: "a clear that wrote nothing", events: [{ cleared: true }] },
+    {
+      name: "a removal before the version clear",
+      events: [{ removed: [tail] }, { written: [tail], cleared: true }],
+    },
+    {
+      name: "a removal after the version clear",
+      events: [{ written: [tail], cleared: true }, { removed: [tail] }],
+    },
+  ])(
+    "the frame of a withdrawn refill still fetches for $name (N84)",
+    async ({ events }) => {
+      const v = await refillQueued();
+      for (const event of events) v.emit(event);
+      await v.settle();
+      expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
+    },
+  );
+
+  it("a cache-only read leaves a refill waiting for its frame in place", async () => {
+    const v = await refillQueued();
+    v.missing();
+    await v.read("cache");
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "cache", "fetch"]);
+  });
+
+  it("a write that withdraws the evicted part does not fetch it", async () => {
+    // As a put that sets the first watermark: it removes what lies past it.
+    const v = scripted();
+    await v.read("fetch");
+    v.emit({ evicted: [page] });
+    v.missing(page);
+    v.emit({ written: [tail], removed: [page] });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache"]);
+  });
+
   it("fetches at most once until the view is shown again", async () => {
     const v = scripted();
     await v.read("fetch");
@@ -466,7 +534,8 @@ describe("ViewReads and evicted ranges", () => {
       expect(v.reads).toEqual(["fetch", "cache"]);
 
       v.missing(missing);
-      v.emit({ written: [tail], removed: [missing] });
+      // A part still evicted is missing without a removal.
+      v.emit({ written: [tail], removed: refills ? [] : [missing] });
       await v.settle();
       expect(v.reads).toEqual([
         "fetch",
@@ -568,10 +637,21 @@ describe("a vanilla series under a real memory budget", () => {
   }
   const fetched = (): Fetched[] =>
     (globalThis as unknown as { __evicted: Fetched[] }).__evicted;
+  /** Holds every fetch from now on, until the function it returns is called. */
+  function holdFetches(): () => void {
+    let release: () => void = () => {};
+    (globalThis as unknown as { __held: Promise<void> }).__held = new Promise(
+      (resolve) => {
+        release = resolve;
+      },
+    );
+    return () => release();
+  }
   const fetcher = `data:text/javascript,${encodeURIComponent(`
     export default {
       async fetch({ cacheId, range }) {
         globalThis.__evicted.push({ cacheId, range });
+        await globalThis.__held;
         const timestamps = [];
         for (let t = range.start; t <= range.end; t++) timestamps.push(t);
         return { timestamps, fields: { value: timestamps } };
@@ -581,6 +661,7 @@ describe("a vanilla series under a real memory budget", () => {
 
   async function charted(pages: number) {
     (globalThis as unknown as { __evicted: Fetched[] }).__evicted = [];
+    holdFetches()();
     let client: TscacheClient | undefined;
     const connection = connect(async () => {
       client = await createClient({
@@ -667,5 +748,76 @@ describe("a vanilla series under a real memory budget", () => {
     }
     expect(c.evictions.length).toBeGreaterThan(0);
     expect(c.fetches()).toBe(2);
+  });
+
+  /** A view whose refill is in flight, held until `release` is called. */
+  async function refilling() {
+    const c = await charted(4);
+    c.chart.show(shown);
+    await until(() => c.answers.length === 1);
+    await c.settle();
+    const other = await c.client.cache(cacheConfig("other"));
+    await other.get({ start: 0, end: 7 });
+    expect(c.evictions).toEqual([{ start: 0, end: 3 }]);
+
+    const release = holdFetches();
+    await c.cache.put({ timestamps: [11], fields: { value: [99] } });
+    const drawn = c.answers.length;
+    c.clock.run();
+    await until(() => c.answers.length > drawn && c.clock.count() === 1);
+    c.clock.run();
+    await until(() => c.fetches() === 2);
+    const before = c.answers.length;
+    return {
+      ...c,
+      /** What was rendered since the refill started. */
+      rendered: () => c.answers.slice(before),
+      /** Lets the refill land, then waits for all the view reads after it. */
+      async land() {
+        release();
+        // Asked after the refill, so answered after it.
+        await c.cache.get(shown);
+        // The view opens its cache, then reads it. The same two calls on the
+        // same port end after a read the view had started: one for a show(),
+        // one for a refresh() after that, one for the frame's read.
+        for (let i = 0; i < 3; i++) {
+          c.clock.run();
+          const cache = await c.client.cache(cacheConfig("view"));
+          await cache.get(shown, { cacheOnly: true });
+        }
+        expect(c.clock.count()).toBe(0);
+      },
+    };
+  }
+
+  it("a refresh() during the refill is read once the refill lands", async () => {
+    const c = await refilling();
+    // The last batch before the market closes: no later one repeats it.
+    await c.cache.put({ timestamps: [12], fields: { value: [12] } });
+    const wider = { start: shown.start, end: shown.end + 1 };
+    c.chart.refresh(wider);
+    await c.land();
+    expect(c.rendered()[0]?.range).toEqual(shown);
+    expect(c.answers.at(-1)?.range).toEqual(wider);
+    expect(Array.from(c.last().timestamps)).toEqual(times(0, 12));
+    expect(c.fetches()).toBe(2);
+  });
+
+  it("a show() after it takes the place of a refresh() that waits", async () => {
+    const c = await refilling();
+    c.chart.refresh({ start: shown.start, end: shown.end + 1 });
+    const next = { start: 4, end: 11 };
+    c.chart.show(next);
+    await c.land();
+    expect(c.rendered().length).toBeGreaterThan(0);
+    for (const { range } of c.rendered()) expect(range).toEqual(next);
+  });
+
+  it("dispose() drops a refresh() that waits", async () => {
+    const c = await refilling();
+    c.chart.refresh({ start: shown.start, end: shown.end + 1 });
+    c.chart.dispose();
+    await c.land();
+    expect(c.rendered()).toEqual([]);
   });
 });

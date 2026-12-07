@@ -30,10 +30,14 @@ export interface Series {
   /**
    * Reads `range` (by default the range on screen) from the cache alone,
    * without fetching: after a put of pushed data, say. It becomes the range
-   * on screen. Skipped while a show()'s read is still in flight, whose
-   * answer replaces this one anyway. When the answer misses bars the memory
-   * budget evicted, a fetch follows in the next frame, at most once until
-   * the next show() (shared/changes.ts).
+   * on screen. While a fetching read is in flight (a show(), or a fetch
+   * after a change), a call for the range being read does nothing more, and
+   * one for another range waits until that read settles. Only the latest
+   * call waits, and a show() takes its place. If the client is replaced
+   * meanwhile, the new client reads the waiting range, with a fetch. When
+   * the answer misses bars the memory budget evicted, a fetch follows in
+   * the next frame, at most once until the next show() or client
+   * (shared/changes.ts).
    */
   refresh(range?: Range): void;
   /**
@@ -50,8 +54,10 @@ export function series(
 ): Series {
   let range: Range | undefined;
   let latest = 0;
-  /** The request number of the show() read in flight, or 0. */
+  /** The request number of the fetching read in flight, or 0. */
   let showing = 0;
+  /** The range of a refresh() that waits for that read. */
+  let pendingRefresh: Range | undefined;
   let disposed = false;
   // Holds a change during a fetching read, keeps failure labels, and
   // releases after the answer landed (shared/changes.ts).
@@ -92,26 +98,42 @@ export function series(
         },
       )
       .finally(() => {
-        if (showing === request) showing = 0;
+        if (showing !== request) return;
+        showing = 0;
+        if (pendingRefresh !== undefined) refresh();
       });
   }
 
-  function refresh(next = range): void {
-    if (showing !== 0 || next === undefined) return;
+  function refresh(next = pendingRefresh ?? range): void {
+    if (next === undefined) return;
+    if (showing !== 0) {
+      // The read in flight, and the change it holds, show its own range.
+      const same = next.start === range?.start && next.end === range.end;
+      pendingRefresh = same ? undefined : next;
+      return;
+    }
+    pendingRefresh = undefined;
     range = next;
     read("cache");
   }
 
-  // A new client (the first, or one replacing a lost worker) reads again.
-  const unsubscribe = connection.subscribe(() => read("fetch"));
+  // A new client (the first, or one replacing a lost worker) reads again,
+  // and what a refresh() was waiting to read is part of that.
+  const unsubscribe = connection.subscribe(() => {
+    range = pendingRefresh ?? range;
+    pendingRefresh = undefined;
+    read("fetch");
+  });
   return {
     show(next) {
+      pendingRefresh = undefined;
       range = next;
       read("fetch");
     },
     refresh,
     dispose() {
       disposed = true;
+      pendingRefresh = undefined;
       unsubscribe();
       views.dispose();
       latest++;

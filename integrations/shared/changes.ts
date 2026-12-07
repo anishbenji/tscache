@@ -196,6 +196,11 @@ export class ChangeWatch {
   #unsubscribe: () => void = () => {};
   /** The frame's read so far, while one is scheduled. */
   #pending: Reread | undefined;
+  /**
+   * Whether that read is to fetch evicted parts too. Apart from `#pending`,
+   * so withdrawing it leaves a fetch that a removal asked for.
+   */
+  #refill = false;
   #cancel: () => void = () => {};
 
   constructor(options: ChangeWatchOptions) {
@@ -234,16 +239,17 @@ export class ChangeWatch {
   /**
    * The view started a read of its own (a new range, a refresh), after the
    * events so far arrived: that read shows them, so a cache-only read the
-   * frame would make is dropped, and a fetching one too when this read
-   * fetches. Port messages arrive in order, so nothing the dropped read
+   * frame would make is dropped, and a fetching one (a refill too) when this
+   * read fetches. Port messages arrive in order, so nothing the dropped read
    * would show is missing from this one.
    */
   started(fetching: boolean): void {
     if (this.#pending === undefined) return;
-    if (this.#pending === "fetch" && !fetching) return;
+    if ((this.#pending === "fetch" || this.#refill) && !fetching) return;
     this.#cancel();
     this.#cancel = () => {};
     this.#pending = undefined;
+    this.#refill = false;
   }
 
   /** Stops listening; a read scheduled for the frame is dropped. */
@@ -253,6 +259,23 @@ export class ChangeWatch {
     this.#cache = undefined;
     this.#cancel();
     this.#pending = undefined;
+    this.#refill = false;
+  }
+
+  /** Has the next frame's read fetch, unless `withdrawRefill` comes first. */
+  scheduleRefill(): void {
+    this.#refill = true;
+    this.schedule("cache");
+  }
+
+  /**
+   * Takes back a refill whose frame has not run; returns whether there was
+   * one. The frame still reads: as its events ask, or the cache alone.
+   */
+  withdrawRefill(): boolean {
+    const queued = this.#refill;
+    this.#refill = false;
+    return queued;
   }
 
   /** Schedules a read of `how` for the next frame, as an event would. */
@@ -263,8 +286,9 @@ export class ChangeWatch {
     }
     this.#pending = how;
     this.#cancel = this.#frame(() => {
-      const read = this.#pending;
+      const read = this.#refill ? "fetch" : this.#pending;
       this.#pending = undefined;
+      this.#refill = false;
       this.#cancel = () => {};
       if (read !== undefined) this.#options.reread(read);
     });
@@ -465,9 +489,10 @@ export interface ViewReadsOptions {
  *    the same range shown again). Without that bound, views that do not fit
  *    the memory budget together, or one that does not fit it alone, would
  *    evict and fetch in turn for ever. A miss with another cause, a new
- *    dataset version above all, is not fetched (N84); nor is one in a part
- *    written again since its eviction, as the cache itself forgets that
- *    eviction (N104).
+ *    dataset version above all, is not fetched (N84): a clear also takes
+ *    back a fetch still waiting for its frame, which then does not count.
+ *    Nor is a miss fetched in a part written or withdrawn since its
+ *    eviction, as the cache itself forgets that eviction (N104).
  *
  * The adapter's part is only framework glue: calling `read` from its
  * reactivity, applying latest-wins, and calling `dispose` on teardown.
@@ -485,8 +510,8 @@ export class ViewReads {
   /** The answer of the latest read started, once it resolved. */
   #landed: Promise<GetResult> | undefined;
   /**
-   * Evicted parts of the view that no fetching read has asked for and no
-   * write has touched since: ascending and disjoint, so a hidden tab, which
+   * Evicted parts of the view that no fetching read has asked for and that
+   * were not written or withdrawn since: ascending and disjoint, so a hidden tab, which
    * reads nothing, holds no more of them than there are bars.
    */
   #evicted: Range[] = [];
@@ -575,15 +600,22 @@ export class ViewReads {
     this.#watch.dispose();
   }
 
-  #noteEvicted({ written, cleared, evicted = [] }: Changed): void {
+  #noteEvicted({ written, removed, cleared, evicted = [] }: Changed): void {
     const { interval, alignmentOffset } = this.#options;
     // What a clear removed is missing because of the clear, whatever was
     // evicted before it: N84 leaves it to the next ordinary read.
-    if (cleared) this.#evicted = [];
+    if (cleared) {
+      this.#evicted = [];
+      // A refill still waiting would fetch those misses. It has fetched
+      // nothing yet, so the view keeps its one fetch.
+      if (this.#watch.withdrawRefill()) this.#refilled = false;
+    }
     // Before this event's own evictions: the budget is enforced after the
     // write (N99), so a part in both lists is gone.
-    if (meet(this.#evicted, written)) {
-      this.#evicted = subtract(this.#evicted, written, interval);
+    for (const gone of [written, removed]) {
+      if (meet(this.#evicted, gone)) {
+        this.#evicted = subtract(this.#evicted, gone, interval);
+      }
     }
     const range = this.#options.shown();
     if (this.#refilled || range === undefined) return;
@@ -600,7 +632,7 @@ export class ViewReads {
       .map((miss) => miss.range);
     if (!meet(uncached, this.#evicted)) return;
     this.#refilled = true;
-    this.#watch.schedule("fetch");
+    this.#watch.scheduleRefill();
   }
 
   #ask(how: Reread): void {

@@ -16,6 +16,10 @@ may break the API, a patch release never does.
   do not fit the budget do not fetch in a loop; bars evicted after that stay
   missing until then. The integrations are source to copy: take the new
   `integrations/shared/changes.ts` to get the fix.
+- In the vanilla integration, `refresh(range)` no longer drops a new range
+  while the chart is fetching, which could leave the last live bar off the
+  chart. The range is now read from the cache once that fetch ends. Take the
+  new `integrations/vanilla/series.ts` to get the fix.
 
 ## [0.3.0] - 2026-12-03
 

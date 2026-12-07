@@ -151,6 +151,56 @@ describe("series", () => {
     expect(answers).toHaveLength(1);
   });
 
+  it.each<{ name: string; asked: (Range | undefined)[]; read: Range[] }>([
+    {
+      name: "the latest of several",
+      asked: [
+        { start: 0, end: 110 },
+        { start: 0, end: 120 },
+      ],
+      read: [{ start: 0, end: 120 }],
+    },
+    {
+      name: "the one before a refresh() without a range",
+      asked: [{ start: 0, end: 110 }, undefined],
+      read: [{ start: 0, end: 110 }],
+    },
+    {
+      name: "none when the latest is the range in flight",
+      asked: [
+        { start: 0, end: 110 },
+        { start: 0, end: 100 },
+      ],
+      read: [],
+    },
+  ])(
+    "reads a refresh() of another range after the show() in flight: $name",
+    async ({ asked, read }) => {
+      const { connection } = await connected();
+      const { chart, answers } = recorder(connection);
+      chart.show(a);
+      for (const range of asked) chart.refresh(range);
+      await until(() => answers.length > read.length);
+      // clock-ok: an absence check; a slow machine can only hide a late answer, not fail the test.
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(answers.map((answer) => answer.range)).toEqual([a, ...read]);
+    },
+  );
+
+  it("a new client reads the range of a refresh() that waited on the lost one", async () => {
+    const { connection, clients } = await connected();
+    const { chart, answers, failures } = recorder(connection);
+    chart.show(a);
+    const wider = { start: 0, end: 110 };
+    chart.refresh(wider);
+    clients[0]?.lose();
+    await until(() => clients.length === 2 && answers.length > 0);
+    // clock-ok: an absence check; a slow machine can only hide a late answer, not fail the test.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(answers.map((answer) => answer.range)).toEqual([wider]);
+    expect(failures).toEqual([]);
+  });
+
   it("reads nothing once disposed, whoever calls show() or refresh()", async () => {
     const { connection } = await connected();
     const { chart, answers } = recorder(connection);
