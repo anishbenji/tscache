@@ -262,6 +262,11 @@ export class ChangeWatch {
     this.#refill = false;
   }
 
+  /** Whether a refill waits for its frame, so it can still be taken back. */
+  get refillWaiting(): boolean {
+    return this.#refill;
+  }
+
   /** Has the next frame's read fetch, unless `withdrawRefill` comes first. */
   scheduleRefill(): void {
     this.#refill = true;
@@ -494,10 +499,11 @@ export interface ViewReadsOptions {
  *    and evictions after it are not refilled until the view's next fetching
  *    read, since that fetch would ask for what the clear emptied too.
  *    Nor is a miss fetched in a part written or withdrawn since its
- *    eviction, as the cache itself forgets that eviction (N104). A
- *    cache-only read of another range takes back a waiting fetch as well,
- *    and keeps only the evictions over the new range: its own answer says
- *    whether one is missing there.
+ *    eviction, as the cache itself forgets that eviction (N104): that too
+ *    takes back a waiting fetch. So does a cache-only read of another range,
+ *    which keeps only the evictions over the new range. After either, the
+ *    next cache-only answer says whether an evicted part is still missing,
+ *    so evictions are noted while a fetch waits.
  *
  * The adapter's part is only framework glue: calling `read` from its
  * reactivity, applying latest-wins, and calling `dispose` on teardown.
@@ -615,11 +621,17 @@ export class ViewReads {
 
   /** A cache-only read moves the view to `range`, whose answer decides anew. */
   #moved(range: Range): void {
+    const { interval, alignmentOffset } = this.#options;
+    let shown: Range;
+    try {
+      shown = snapRange(range, interval, alignmentOffset);
+    } catch {
+      // An invalid range: `get` rejects with the same error, which the adapter
+      // reports. Thrown here, it would leave `read` before there is a promise.
+      return;
+    }
     // Queued for the range before, it would fetch this one whatever it misses.
     if (this.#watch.withdrawRefill()) this.#refilled = false;
-    if (this.#evicted.length === 0) return;
-    const { interval, alignmentOffset } = this.#options;
-    const shown = snapRange(range, interval, alignmentOffset);
     this.#evicted = this.#evicted.filter((part) => overlaps(part, shown));
   }
 
@@ -639,13 +651,21 @@ export class ViewReads {
     if (this.#afterClear) return;
     // Before this event's own evictions: the budget is enforced after the
     // write (N99), so a part in both lists is gone.
+    let cut = false;
     for (const gone of [written, removed]) {
       if (meet(this.#evicted, gone)) {
         this.#evicted = subtract(this.#evicted, gone, interval);
+        cut = true;
       }
     }
+    // A refill still waiting may have been for that part alone. Its frame
+    // stays: a cache-only answer there queues it again if another is missing.
+    if (cut && this.#watch.withdrawRefill()) this.#refilled = false;
     const range = this.#options.shown();
-    if (this.#refilled || range === undefined) return;
+    // A waiting refill can still be taken back, and the answer that then
+    // decides needs the evictions since it was queued.
+    const used = this.#refilled && !this.#watch.refillWaiting;
+    if (used || range === undefined) return;
     const shown = snapRange(range, interval, alignmentOffset);
     const parts = evicted.filter((part) => overlaps(part, shown));
     if (parts.length > 0) this.#evicted = union(this.#evicted, parts);

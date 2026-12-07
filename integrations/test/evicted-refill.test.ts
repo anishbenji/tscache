@@ -4,6 +4,7 @@ import {
   type ClientEvents,
   createClient,
   type GetResult,
+  InvalidRangeError,
   type Range,
   type TscacheClient,
 } from "@anishbenji/tscache";
@@ -276,11 +277,11 @@ describe("ViewReads and evicted ranges", () => {
   );
 
   /** A view whose refill waits for its frame. */
-  async function refillQueued() {
+  async function refillQueued(parts: Range[] = [page]) {
     const v = scripted();
     await v.read("fetch");
-    v.missing(page);
-    v.emit({ evicted: [page] });
+    v.missing(...parts);
+    v.emit({ evicted: parts });
     v.emit({ written: [tail] });
     v.clock.run();
     await until(() => v.clock.count() === 1);
@@ -352,6 +353,70 @@ describe("ViewReads and evicted ranges", () => {
     v.emit({ written: [{ start: 400, end: 400 }] });
     await v.settle();
     expect(v.reads).toEqual(["cache", "fetch"]);
+  });
+
+  it("a cache-only move refills a part evicted while the refill it takes back waited", async () => {
+    const v = await refillQueued();
+    const next = { start: 150, end: 200 };
+    v.emit({ evicted: [next] });
+    v.move(next);
+    v.missing(next);
+    await v.read("cache");
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "cache", "fetch"]);
+  });
+
+  it.each<{ name: string; event: Partial<Changed>; missing: Range[] }>([
+    {
+      name: "withdrawn",
+      event: { written: [tail], removed: [page] },
+      missing: [page],
+    },
+    { name: "written back", event: { written: [page] }, missing: [] },
+  ])(
+    "a refill still waiting for its frame is taken back when its part is $name",
+    async ({ event, missing }) => {
+      const v = await refillQueued();
+      v.missing(...missing);
+      v.emit(event);
+      await v.settle();
+      expect(v.reads).toEqual(["fetch", "cache", "cache"]);
+    },
+  );
+
+  it("a write beside the evicted part leaves the waiting refill in place", async () => {
+    // Or a live feed that writes in every frame would put it off for ever.
+    const v = await refillQueued();
+    v.emit({ written: [tail] });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
+  });
+
+  it("a refill taken back for one part is queued again for another still missing", async () => {
+    const other = { start: 150, end: 170 };
+    const v = await refillQueued([page, other]);
+    v.emit({ written: [tail], removed: [page] });
+    v.clock.run();
+    await until(() => v.clock.count() === 1);
+    expect(v.reads).toEqual(["fetch", "cache", "cache"]);
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "cache", "fetch"]);
+  });
+
+  it("a cache-only move to an invalid range rejects and leaves the refill waiting", async () => {
+    const v = await refillQueued();
+    const invalid = { start: 200, end: 100 };
+    const rejecting = {
+      ...v.handle,
+      get: () => Promise.reject(new InvalidRangeError("start > end")),
+    } as CacheHandle;
+    v.move(invalid);
+    const { answer } = v.views.read(rejecting, invalid, "client", "cache");
+    await expect(answer).rejects.toBeInstanceOf(InvalidRangeError);
+
+    v.move(shown);
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
   });
 
   it("a cache-only read of a wider range queues the refill again", async () => {
@@ -871,6 +936,37 @@ describe("a vanilla series under a real memory budget", () => {
     await c.settle();
     expect(c.last().misses).toEqual([{ range: view, reason: "uncached" }]);
     expect(c.fetches()).toBe(before);
+  });
+
+  it("refresh() of an invalid range after an eviction reaches fail()", async () => {
+    const c = await charted(4);
+    c.chart.show(shown);
+    await until(() => c.answers.length === 1);
+    await c.settle();
+    const other = await c.client.cache(cacheConfig("other"));
+    await other.get({ start: 0, end: 7 });
+    expect(c.evictions).toEqual([{ start: 0, end: 3 }]);
+
+    expect(() => c.chart.refresh({ start: 200, end: 100 })).not.toThrow();
+    await until(() => failures.length === 1);
+    expect(failures.splice(0)).toEqual([expect.any(InvalidRangeError)]);
+  });
+
+  it("a waiting refresh() of an invalid range reaches fail() after an eviction in flight", async () => {
+    // Smaller than the view: the show()'s own write evicts part of it, and
+    // that event arrives before the show()'s answer.
+    const c = await charted(2);
+    const release = holdFetches();
+    c.chart.show(shown);
+    await until(() => c.fetches() === 1);
+    c.chart.refresh({ start: 200, end: 100 });
+    expect(failures).toEqual([]);
+
+    release();
+    await until(() => c.answers.length === 1);
+    expect(c.evictions.length).toBeGreaterThan(0);
+    await until(() => failures.length === 1);
+    expect(failures.splice(0)).toEqual([expect.any(InvalidRangeError)]);
   });
 
   /** A view whose refill is in flight, held until `release` is called. */
