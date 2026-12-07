@@ -1,6 +1,6 @@
 # Step 174 — Scope the reference live feed to its worker generation
 
-Branch: `fix/174-reference-feed-generation-scope` · Reviewer: pending · Rounds: 0 · Status: awaiting round 1 · Verdict after triage: pending
+Branch: `fix/174-reference-feed-generation-scope` · Reviewer: Codex (gpt-6.2-sol) · Rounds: 1 · Status: round 1 fixed, awaiting round 2 · Verdict after triage: pending
 
 ## Scope
 
@@ -9,7 +9,7 @@ Finding E9 of the code walkthrough: the reference clients' live feed assumed one
 - `reference/shared/src/live.ts`: `feedScope` builds a scope from the worker URL and the fetcher module; `liveFeed` requires a `scope` and adds it to the lock's and the channel's name.
 - `reference/shared/src/session.ts`: `startSession` requires `worker` (the two values `open` passes to `createClient`), so a client that forgets it does not compile. It computes the scope before it opens a client or adds a listener.
 - `reference/vanilla`, `reference/react`, `reference/solid`: pass it. There is no Vue reference client.
-- Documents: `reference/README.md`, `site/guides/live-feeds.md`, `site/how-it-works/live-feeds.md`, `CHANGELOG.md`, and the two sizes in `docs/INDEX.md` (`CHANGELOG.md` 64,768 bytes, `site/` 325,715 bytes).
+- Documents: `reference/README.md`, `site/guides/live-feeds.md`, `site/how-it-works/live-feeds.md`, `CHANGELOG.md`, and the two sizes in `docs/INDEX.md` (`CHANGELOG.md` 65,037 bytes, `site/` 325,997 bytes).
 
 Nothing under `packages/` changes.
 
@@ -23,12 +23,12 @@ Nothing under `packages/` changes.
 
 ## Remaining limits
 
-Both are in `reference/README.md`, Limits.
+All are in `reference/README.md`, Limits.
 
 - The worker's name also holds `LIB_VERSION`, which the package does not export. With an unhashed worker URL kept across a tscache upgrade and an unchanged fetcher URL, tabs of both versions share one scope but not one worker.
-- While tabs of two deploys are open, the backend serves one feed for each.
-
-Tabs still running a deploy from before this change use the unscoped name, which no scoped name equals, so the first deploy with it is fixed too.
+- While tabs of two worker generations are open, the backend serves one feed for each.
+- Tabs still running a deploy from before this change use the unscoped name, which no scoped name equals. The first deploy with it is therefore fixed only when the rollout starts a new worker. An app-code-only rollout joins the running worker, and until the old tabs close, the old and the new holder both put into its cache (R1-1).
+- `feedScope` with an explicit `base`, or outside a DOM, encodes the worker URL's query as UTF-8, whatever the document's encoding (R1-2). `startSession` passes no `base`.
 
 ## Tests
 
@@ -87,6 +87,24 @@ After the pre-review fixes, with `E2E_EXAMPLES` naming the three reference clien
 run 1, head 8313dd66: P0 0, P1 0, P2 0
 
 Claude Opus 5.5, `Verdict: no findings`. The raw output is kept locally, in the director's `reviews/step-174/security-1.md`. It read `8313dd66`, before the fixes above.
+
+## Round 1 (Codex, gpt-6.2-sol)
+
+Head `4fe1bc0d`: 0 P0, 2 P1, 1 P2. Verdict: merge after fixes.
+
+**Finding check 1 (Claude Fable 5.2)**, the director's `reviews/step-174/check-1.md`: 2 valid, 1 partly, 0 invalid, 0 decision. It read the code and ran nothing.
+
+Miss classes follow `review-settle.md` §3: the lane that should have caught the finding, and why.
+
+| #    | Sev | Finding                                                       | Check       | Resolution                                                                                                                                                                                                                                                                                                                         | Miss class                                                                                                                                    | Commit                 |
+| ---- | --- | ------------------------------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| R1-1 | P1  | The first scoped rollout can start two feeds into one worker  | valid       | Documented, no code change: `CHANGELOG.md` and `reference/README.md` (Limits) ask to ship the switch together with a new worker, and Remaining limits above no longer says the first deploy is always fixed                                                                                                                        | Lane D lens gap: the claim "the first deploy with it is fixed too" was not checked against an app-code-only deploy (`site/guides/workers.md`) | `48d7f8ed`             |
+| R1-2 | P1  | Worker URL normalization can merge feeds for separate workers | partly (P3) | `feedScope` resolves the worker URL through an anchor element, which applies the document's encoding, unless it is given a `base` or there is no DOM. Its TSDoc and `reference/README.md` state the UTF-8 case                                                                                                                     | Lane C context gap: the diff was read without `constructorUrl` in `hosting.ts`, which records the document encoding (step 158)                | `6edcda5a`             |
+| R1-3 | P2  | The live-feed guide omits the fixed-URL upgrade case          | valid       | `site/guides/live-feeds.md` says the worker's name includes the tscache version, and to put the version in a fixed worker URL's query. It and `site/how-it-works/live-feeds.md` now speak of a deploy that starts a new worker; the same wording is corrected in `CHANGELOG.md`, `reference/README.md` and the header of `live.ts` | Lane D context gap: the limit was in `reference/README.md`, and the guide was not compared with it                                            | `48d7f8ed`, `6edcda5a` |
+
+**Why R1-1 has no bridge to the old lock.** Scoped holders could also queue on the unscoped lock, so that an old tab and a new one never both hold a feed. Every generation would then wait on that one lock, and a new worker's tabs would get no live bars until the old tabs closed, which is E9 again. A page cannot tell whether an old tab is on its own worker or on another, so it cannot take the old lock only where that is right.
+
+**Test for R1-2.** "tells apart the workers of two document encodings" (`reference/shared/test/live.test.ts`) stubs `document.createElement` with an anchor whose `href` is encoded as `%E9`, then as `%C3%A9`. It expects each scope to hold its anchor's URL, and an explicit `base` to give `%C3%A9` whatever the anchor says. It does not run a browser in a second encoding. It failed before the fix, and again with one mutant of `6edcda5a`, the anchor branch bypassed (`if (false && typeof page?.createElement === "function")`): expected `build=%E9`, received `build=%C3%A9`, 1 failed and 60 passed. Restored, `bunx vitest run reference/shared/test` passed 8 files, 61 tests.
 
 ## Contract-test changes
 
