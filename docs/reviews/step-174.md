@@ -1,6 +1,6 @@
 # Step 174 — Scope the reference live feed to its worker generation
 
-Branch: `fix/174-reference-feed-generation-scope` · Reviewer: Codex (gpt-6.2-sol) · Rounds: 2 · Status: round 2 fixed, awaiting round 3 · Verdict after triage: pending
+Branch: `fix/174-reference-feed-generation-scope` · Reviewer: Codex (gpt-6.2-sol) · Rounds: 3 · Status: settled [p2-settled] after Codex round 3 (0 P0, 0 valid P1) · Verdict after triage: merge
 
 ## Scope
 
@@ -26,7 +26,7 @@ Nothing under `packages/` changes.
 All are in `reference/README.md`, Limits.
 
 - The worker's name also holds `LIB_VERSION`, which the package does not export. With an unhashed worker URL kept across a tscache upgrade and an unchanged fetcher URL, tabs of both versions share one scope but not one worker.
-- While tabs of two worker generations are open, the backend serves one feed for each.
+- While tabs of two feed scopes are open, the backend serves one feed for each.
 - Tabs still running a deploy from before this change use the unscoped name, which no scoped name equals. The first deploy with it is therefore fixed only when the rollout starts a new worker. An app-code-only rollout joins the running worker, and until the old tabs close, the old and the new holder both put into its cache (R1-1).
 - `feedScope` with an explicit `base`, or outside a DOM, encodes the worker URL's query as UTF-8, whatever the document's encoding (R1-2). `startSession` passes no `base`.
 
@@ -129,6 +129,15 @@ The lanes above read `8313dd66`. The anchor, its test and the walkthrough senten
 One mutant of `13dc4c3c`: `anchor.href = url;` (`reference/shared/src/live.ts:111`) deleted. The same three tests failed, each with an empty URL in the scope (`["","/f.js"]`): 3 failed and 60 passed. Restored, `bunx vitest run reference/shared/test` passed 8 files, 63 tests. No browser test runs an SVG document.
 
 **Convergence check** (`docs/workflow.md`, Review loop, step 7). Resolving the worker URL drew findings in rounds 1 and 2. The anchor is now made exactly as `constructorUrl` makes it, the form step 158's review arrived at, in place of a variant of it. The version-only upgrade also drew findings in both rounds (R1-3, R2-3), in documents only. The guide, the walkthrough, `reference/README.md` and the `feedScope` comment now all state that limit.
+
+## Round 3 triage
+
+Codex on `f2633c56`: 0 P0, 0 valid P1 after the check. Wording only, no runtime change. Settled (`[p2-settled]`).
+
+- R3-1 (P1, partly, P3), a Trusted Types policy can rewrite the worker URL: limit documented in `live.ts` and `reference/README.md`.
+- R3-2 (P1, invalid), a relative worker URL can change mid-open: changing `<base>` in a running page is not a rollout. The R3-1 sentence says the scope is resolved when the session starts.
+- R3-3 (P2, partly, P3), a holder promised for every new worker: all four places now tie it to the feed scope.
+- R3-4 (P2, valid, P3), a version query can load a Vite worker twice: the guide and the README now say path, or query where no chunk imports the worker file.
 
 ## Contract-test changes
 

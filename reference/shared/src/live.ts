@@ -6,8 +6,8 @@
 // worker generation: when it closes, the lock passes to a waiting tab, which
 // starts the source again. During a deploy that starts a new worker, tabs of
 // the old and the new one run two SharedWorkers on one origin (N125), and a
-// put into one never reaches the other, so each generation has a lock, a
-// channel and a holder of its own (feedScope).
+// put into one never reaches the other, so each feed scope (worker URL and
+// fetcher module: feedScope) has a lock, a channel and a holder of its own.
 // The holder brings each new bar into the cache. With a SharedWorker every
 // tab reads the one cache the holder filled, and the cache's cacheChanged
 // event tells every tab, the holder's own included, where new bars landed
@@ -86,6 +86,10 @@ export interface WorkerIdentity {
  * SharedWorker constructor encodes it. With a `base`, or without a DOM,
  * `new URL` encodes it as UTF-8, which can differ from the worker's URL
  * when the page is in another encoding and the query is not ASCII.
+ *
+ * A session resolves its scope once, when it starts, from the URL string it
+ * is given: where a Trusted Types default policy rewrites the worker URL,
+ * pass the URL the policy returns.
  */
 export function feedScope(
   { workerUrl = "", fetcherModule = "" }: WorkerIdentity,

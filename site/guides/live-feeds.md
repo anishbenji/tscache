@@ -39,9 +39,10 @@ puts it into its own cache. When the holder closes, the lock passes to another t
 old deploy are open, a deploy that starts a new worker has
 [a SharedWorker of its own](/guides/workers#one-sharedworker-per-generation), and a put into one never
 reaches the other: name the lock and the channel after the worker URL and the fetcher module, as the
-reference clients do, so a deploy that starts a new worker elects its own holder. The SharedWorker's
+reference clients do, so a deploy that changes either elects its own holder. The SharedWorker's
 name also includes the tscache version, which page code cannot read: with a fixed (unhashed) worker
-URL, put the version in its query string, so a tscache-only upgrade gets its own feed. Each time a feed
+URL, put the version in its path, or in its query where
+[no chunk imports the worker file](/guides/workers#vite), so a tscache-only upgrade gets its own feed. Each time a feed
 opens again (the channel tells every tab), a tab that follows the market reads its newest bars with a
 fetch, which mends what the feed missed while it was down.
 
