@@ -6,10 +6,10 @@ Branch: `fix/174-reference-feed-generation-scope` · Reviewer: pending · Rounds
 
 Finding E9 of the code walkthrough: the reference clients' live feed assumed one SharedWorker per origin. Its Web Lock and `BroadcastChannel` were both named `tscache-reference:feed:<cache id>`, and a tab on a SharedWorker skips the batches it hears, because the holder's put already reached the cache they share. Since N125 and N126, tabs of an old and a new deploy run two SharedWorkers. A new-deploy tab then queued behind the old tabs, skipped batches that had gone into the other worker, and showed no live bars until the old tabs closed.
 
-- `reference/shared/src/live.ts`: `feedScope` builds a scope from the worker URL and the fetcher module; `liveFeed` takes an optional `scope` and adds it to the lock's and the channel's name. Without one the name is the old one.
-- `reference/shared/src/session.ts`: `startSession` requires `worker` (the two values `open` passes to `createClient`), so a client that forgets it does not compile.
+- `reference/shared/src/live.ts`: `feedScope` builds a scope from the worker URL and the fetcher module; `liveFeed` requires a `scope` and adds it to the lock's and the channel's name.
+- `reference/shared/src/session.ts`: `startSession` requires `worker` (the two values `open` passes to `createClient`), so a client that forgets it does not compile. It computes the scope before it opens a client or adds a listener.
 - `reference/vanilla`, `reference/react`, `reference/solid`: pass it. There is no Vue reference client.
-- Documents: `reference/README.md`, `site/guides/live-feeds.md`, `site/how-it-works/live-feeds.md`, `CHANGELOG.md`, and the two sizes in `docs/INDEX.md` (`CHANGELOG.md` 64,646 bytes, `site/` 325,715 bytes).
+- Documents: `reference/README.md`, `site/guides/live-feeds.md`, `site/how-it-works/live-feeds.md`, `CHANGELOG.md`, and the two sizes in `docs/INDEX.md` (`CHANGELOG.md` 64,768 bytes, `site/` 325,715 bytes).
 
 Nothing under `packages/` changes.
 
@@ -18,6 +18,7 @@ Nothing under `packages/` changes.
 - **The worker URL is resolved, the fetcher module is not.** The brief suggested resolving both. A browser finds a SharedWorker by its resolved URL and its name, and tscache puts the module into the name as the string it was given (N126, `generationKey` in `packages/tscache/src/client/hosting.ts`). Two spellings of one module therefore start two workers, a case E9 names; resolving them would give both one scope and keep the bug.
 - **JSON as the encoding.** `JSON.stringify([url, module])` quotes both parts, so no two pairs give one string.
 - **A worker URL that does not parse is kept as given.** `createClient` falls back to in-process for it, so `feedScope` must not throw and stop the page.
+- **A missing or empty worker URL is not resolved.** An in-process client needs none. Resolved, the empty string is the page's own URL, query included, so `/?feed=ws` and `/?chart=uplot` would get two scopes.
 - **Every hosting mode is scoped.** Tabs on a dedicated worker or in-process still share one feed within a deploy, and fill their own caches from the channel.
 
 ## Remaining limits
@@ -33,7 +34,7 @@ Tabs still running a deploy from before this change use the unscoped name, which
 
 Written before the fix, in `reference/shared/test/live.test.ts` and the new `session.test.ts`. Before the fix all nine failed: the three `liveFeed` tests timed out waiting for the second generation's holder, the five `feedScope` tests had no function to call, and the session test also needed `feedScope`.
 
-Mutants, each applied alone and then restored:
+Mutants of `8313dd66`, each applied alone and then restored:
 
 | Mutant                                                          | Failing tests                                                              |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------- |
@@ -42,7 +43,16 @@ Mutants, each applied alone and then restored:
 | `session.ts`: `scope` left out of the `liveFeed` call           | "asks for the live feed of its page's worker generation"                   |
 | `live.ts`: the scope as `${url}:${module}` in place of the JSON | "never joins two pairs whose parts run together the same"                  |
 
-Not tested in a browser: two deploys of a reference client side by side. `e2e/reference/clients.spec.ts` covers one deploy in several tabs.
+The pre-review fixes added two unit tests, an exact assertion in a third, and one browser test. Their mutants, applied and restored the same way:
+
+| Mutant                                                             | Failing tests                                                                                                  |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `live.ts`: the empty worker URL resolved like any other            | "is one scope for every page without a worker URL"                                                             |
+| `live.ts`: `url = ""` in the `catch`                               | "keeps a worker URL that does not parse as given"                                                              |
+| `session.ts`: the scope computed just before `startFeed`           | "leaves no client or listener behind when it cannot tell its scope"                                            |
+| `live.ts`: the scope left out of the lock's and the channel's name | the browser test, on all three clients: one feed lock held where two are expected, the new deploy's tab queued |
+
+**Two deploys in a browser.** `e2e/reference/clients.spec.ts`, "a tab of another deploy gets live bars while the first deploy's tab is open (step 174)", runs on each client. Both tabs are pages of one `BrowserContext`. For the second one only, Playwright adds a query to the fetcher URL in the built script, as a deploy that changed the fetcher would change that URL; no production code knows of the test. The test checks that the second tab fetched its own history (a worker of its own), that two feed locks are held, the first tab's among them, that the backend serves two streams, and that both tabs keep drawing. It varies the fetcher URL, not the worker URL: with a query on the worker's URL, the chunk the worker loads lazily would import the worker's script a second time. Scopes that differ in the worker URL are covered by the `feedScope` unit tests.
 
 ## Sweep
 
@@ -56,12 +66,27 @@ Not tested in a browser: two deploys of a reference client side by side. `e2e/re
 
 | Command                                                                            | Result                                                     |
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `bunx vitest run reference/shared/test`                                            | 8 files, 58 tests passed                                   |
+| `bunx vitest run reference/shared/test`                                            | 8 files, 60 tests passed                                   |
 | `bun run build`, then `tsc` on each of `reference/react`, `solid` and `vanilla`    | exit 0                                                     |
 | `bun run typecheck`, `bun run check`, `bun run knip`, `bun scripts/test-clocks.ts` | exit 0                                                     |
 | `bun run docs:check`                                                               | exit 0; 250 anchors in 43 pages resolve, 12 diagrams parse |
 
-The full `bun run ci` runs on the commit that adds this file; its result is in the step's report.
+After the pre-review fixes, with `E2E_EXAMPLES` naming the three reference clients: `bunx playwright test e2e/reference --project=examples` passed 72 tests, and the new test passed 15 of 15 with `--repeat-each 5 --workers 1`. The build, `docs:check` and per-client `tsc` rows are from `8313dd66`; the full `bun run ci` repeats them on the branch's head, and its result is in the step's report.
+
+## Pre-review (Claude), not the gate
+
+- **Pre-review 1 (Claude Fable 5.2), head `8313dd66`:** 0 P0, 1 P1, 3 P2, all four fixed:
+  - PR1-1 P1 (no multi-tab browser test of two generations side by side): added, see Two deploys in a browser.
+  - PR1-2 P2 (`scope` was optional on `liveFeed`, so a copy of `live.ts` could leave it out and keep E9): required, and the unscoped name is gone. The three older `liveFeed` tests pass one, and `CHANGELOG.md` tells direct callers to.
+  - PR1-3 P2 (an empty worker URL resolved to the page's URL, so in-process tabs with different queries got different scopes; a throw in `feedScope` would have left a connected client and its listeners): `workerUrl` is optional, missing or empty stays unresolved, and `startSession` computes the scope first.
+  - PR1-4 P2 (the unparsable-URL test compared a value with itself): it asserts the exact scope.
+- **Neon lanes C and D, head `8313dd66`:** no findings (merge).
+
+## Security lane (Claude), run 1
+
+run 1, head 8313dd66: P0 0, P1 0, P2 0
+
+Claude Opus 5.5, `Verdict: no findings`. The raw output is kept locally, in the director's `reviews/step-174/security-1.md`. It read `8313dd66`, before the fixes above.
 
 ## Contract-test changes
 
