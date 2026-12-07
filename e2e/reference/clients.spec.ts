@@ -39,6 +39,38 @@ async function openTab(context: BrowserContext, path = "/"): Promise<Page> {
   return page;
 }
 
+/**
+ * Makes `page` a tab of another deploy, one that changed only the fetcher:
+ * the fetcher URL the build put into the page's script gets a query, which
+ * the server ignores. The URL is part of a SharedWorker's name (N126), so
+ * the page starts a worker of its own. Returns how many URLs it changed.
+ */
+async function asOtherDeploy(page: Page): Promise<() => number> {
+  let changed = 0;
+  await page.route("**/assets/*.js", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(
+      /(["'`])(\/assets\/fetcher-[\w-]+\.js)\1/g,
+      (_match, quote: string, url: string) => {
+        changed++;
+        return `${quote}${url}?deploy=2${quote}`;
+      },
+    );
+    await route.fulfill({ response, body });
+  });
+  return () => changed;
+}
+
+/** The names of the live feed's locks that tabs of the origin hold. */
+function heldFeeds(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const { held = [] } = await navigator.locks.query();
+    return held
+      .map(({ name = "" }) => name)
+      .filter((name) => name.startsWith("tscache-reference:feed:"));
+  });
+}
+
 /** Waits until the page draws again: a pushed bar, or another answer. */
 async function nextDraw(page: Page): Promise<void> {
   const drawn = page.getByTestId("drawn");
@@ -247,6 +279,33 @@ for (const app of [
       await expect.poll(async () => (await stats(b)).streams).toBe(1);
       await nextDraw(b);
       await nextDraw(b);
+    });
+
+    test("a tab of another deploy gets live bars while the first deploy's tab is open (step 174)", async ({
+      context,
+    }) => {
+      const a = await openTab(context);
+      await expect(a.getByTestId("mode")).toHaveText("shared");
+      await expect.poll(() => heldFeeds(a)).toHaveLength(1);
+      const [first] = await heldFeeds(a);
+
+      const b = await context.newPage();
+      const changed = await asOtherDeploy(b);
+      await recordNotices(b);
+      await b.goto("/");
+      await expect(b.getByTestId("connection")).toHaveText("live");
+      await expect(b.getByTestId("mode")).toHaveText("shared");
+      expect(changed()).toBe(1);
+      // A worker of its own: the first one already holds this history.
+      await waitHistory(b, 0);
+
+      // Each deploy's tab holds a feed; neither waits for the other's.
+      await expect.poll(() => heldFeeds(b)).toHaveLength(2);
+      const held = await heldFeeds(b);
+      expect(held).toContain(first);
+      expect(new Set(held).size).toBe(2);
+      await expect.poll(async () => (await stats(b)).streams).toBe(2);
+      for (const tab of [b, a, b, a]) await nextDraw(tab);
     });
 
     for (const chart of ["lightweight", "uplot"] as const) {
