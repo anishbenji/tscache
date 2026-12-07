@@ -75,8 +75,8 @@ if ! $print_only; then
   mkdir -p "$out_dir"
   if $reuse_ci; then
     tail_log="$(git rev-parse --git-dir)/ci-verified-tail.log"
-    cur_head=$(git rev-parse HEAD)
-    s_exit=$(bash scripts/check-ci-stamp.sh --any-exit) || {
+    verified=$(bash scripts/check-ci-stamp.sh --any-exit) &&
+      read -r s_exit cur_head <<<"$verified" && [[ -n "$cur_head" ]] || {
       echo "codex-review --reuse-ci: no reusable CI stamp; run --ci-only on a clean tree first" >&2
       exit 79
     }

@@ -7,7 +7,7 @@
 #                                         `checks` group then skips its re-runs
 #                                         (`push-email` always runs)
 #   scripts/check-ci-stamp.sh --any-exit  accept a failed run too, and print its
-#                                         exit code; `codex-review.sh --reuse-ci`
+#                                         exit code and head; `codex-review.sh --reuse-ci`
 #                                         reports a FAIL to the reviewer
 #
 # A stamp matches when the head, the Node and Bun versions and the range of
@@ -74,7 +74,7 @@ got=$(git merge-base --all "$s_base" HEAD 2>/dev/null | sort) ||
   reject "base mismatch (check CI_BASE): CI scanned $s_base..HEAD, not main..HEAD"
 
 if $any_exit; then
-  echo "$s_exit"
+  printf '%s %s\n' "$s_exit" "$cur_head"
 else
   echo "pre-push: skipping redundant checks (clean HEAD ${cur_head:0:8} verified by scripts/ci.sh)" >&2
 fi

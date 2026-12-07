@@ -26,6 +26,8 @@ base="${CI_BASE:-main}"
 # Fallow's audit compares against the same base. Left unset, it compares a
 # pushed branch against its upstream and audits only unpushed commits.
 export FALLOW_AUDIT_BASE="${FALLOW_AUDIT_BASE:-$base}"
+# Resolved once, so the stamp names the commit the checks used even if the ref moves.
+base_sha=$(git rev-parse --verify --quiet "${base}^{commit}" || true)
 
 git_dir=$(git rev-parse --git-dir)
 stamp_file="$git_dir/ci-verified-stamp"
@@ -69,16 +71,15 @@ if [[ "$phase" == "all" ]]; then
     if (( rc == 0 && ci_completed != 1 )); then
       rc=1
     fi
-    local end_head end_clean base_sha tmp_stamp tmp_tail
+    local end_head end_clean tmp_stamp tmp_tail
     end_head=$(git rev-parse HEAD 2>/dev/null || true)
     end_clean=$(git status --porcelain --untracked-files=all 2>/dev/null || echo "dirty")
     if [[ -n "$start_head" && "$start_head" == "$end_head" && -z "$start_clean" && -z "$end_clean" ]]; then
-      base_sha=$(git rev-parse "$base" 2>/dev/null || echo "$base")
       tmp_tail=$(mktemp "$git_dir/.ci-verified-tail.XXXXXX")
       tmp_stamp=$(mktemp "$git_dir/.ci-verified-stamp.XXXXXX")
       tail -n 30 "$ci_capture" >"$tmp_tail" 2>/dev/null || true
       printf 'head=%s\nbase=%s\nexit=%d\nfinished=%s\nnode=%s\nbun=%s\n' \
-        "$end_head" "$base_sha" "$rc" "$(date -u +%FT%TZ)" \
+        "$end_head" "${base_sha:-$base}" "$rc" "$(date -u +%FT%TZ)" \
         "$(node -v 2>/dev/null || echo unknown)" \
         "$(bun -v 2>/dev/null || echo unknown)" >"$tmp_stamp"
       mv -f "$tmp_tail" "$tail_file"
@@ -137,9 +138,10 @@ run_static() {
   # `-m` includes merge diffs, so a secret added while resolving a merge is
   # scanned too. Skipped when HEAD is the base itself (a run on main): the
   # range holds no commits, and commitlint rejects an empty one.
-  if [ "$(git rev-parse "$base")" != "$(git rev-parse HEAD)" ]; then
-    gitleaks git --log-opts="-m ${base}..HEAD" --redact --no-banner .
-    bunx commitlint --from "$base" --to HEAD
+  [ -n "$base_sha" ] || { echo "ci: unknown base $base" >&2; exit 1; }
+  if [ "$base_sha" != "$(git rev-parse HEAD)" ]; then
+    gitleaks git --log-opts="-m ${base_sha}..HEAD" --redact --no-banner .
+    bunx commitlint --from "$base_sha" --to HEAD
   fi
   # Tests read no wall clock, time nothing and sleep for nothing, and
   # Playwright never retries (docs/testing.md).

@@ -1,6 +1,6 @@
 # Step 176 — Check the base and runtime versions of a reused CI stamp
 
-Branch: `chore/176-ci-stamp-base-check` · Reviewer: Codex (`gpt-6.2-sol`) · Rounds: 0 · Status: awaiting round 1 · Verdict after triage: pending · Merge: by the user only (protected path: `scripts/codex-review.sh`)
+Branch: `chore/176-ci-stamp-base-check` · Reviewer: Codex (`gpt-6.2-sol`) · Rounds: 1 · Status: settled [p2-settled] · Verdict after triage: merge · Merge: by the user only (protected path: `scripts/codex-review.sh`)
 
 ## Scope
 
@@ -10,7 +10,7 @@ Branch: `chore/176-ci-stamp-base-check` · Reviewer: Codex (`gpt-6.2-sol`) · Ro
 
 - `scripts/check-ci-stamp.sh` is now the only validator. It also checks `base`, and prints the reason for a rejection on stderr.
 - `scripts/codex-review.sh --reuse-ci` calls it with `--any-exit` instead of parsing the stamp. A stamp it rejects still exits 79. A matching stamp of a failed run is still handed to the reviewer as FAIL; the pre-push check still requires `exit=0`.
-- `scripts/ci.sh` and `lefthook.yml` are unchanged.
+- `scripts/ci.sh` resolves `CI_BASE` once, before the checks (R1-1). `lefthook.yml` is unchanged.
 - Changelog: none (internal).
 
 ## How the base is checked
@@ -66,6 +66,13 @@ Mutants of `scripts/check-ci-stamp.sh`, each run on a copy with the 66 cases:
 ## Neon lanes C and D, not the gate
 
 - Gemini 4 Neon, head `96ea95d0`: `No findings (merge)`.
+
+## Round 1 triage
+
+- Head `99cf5844`: 0 P0, 0 valid P1. Settled on round 1 (`[p2-settled]`).
+  - R1-1 (partly, P2): fixed. `scripts/ci.sh` resolves `CI_BASE` once; the checks and the stamp use that commit, and an unknown base fails.
+  - R1-2 (partly, P3): fixed. `--any-exit` prints the exit code and the verified head, and `codex-review.sh` reports that head.
+  - R1-3 (partly, P2): fixed. A criss-cross case with `main` at the sibling merge fails if `--all` is dropped from the `main` side only (67 cases).
 
 ## Contract-test changes
 

@@ -156,7 +156,7 @@ check "check-ci-stamp accepts a matching PASS stamp" 0 $?
 write_stamp exit=1
 bash scripts/check-ci-stamp.sh >/dev/null 2>&1
 check "check-ci-stamp rejects a FAIL stamp" 1 $?
-check "--any-exit prints a FAIL stamp's exit code" 1 "$(bash scripts/check-ci-stamp.sh --any-exit 2>/dev/null)"
+check "--any-exit prints a FAIL stamp's exit code and head" "1 $head_sha" "$(bash scripts/check-ci-stamp.sh --any-exit 2>/dev/null)"
 bash scripts/check-ci-stamp.sh --any >/dev/null 2>&1
 check "check-ci-stamp rejects an unknown option" 2 $?
 
@@ -180,6 +180,10 @@ check "check-ci-stamp accepts a branch that merged main" 0 $?
 write_stamp "head=$merged" "base=$sibling"
 bash scripts/check-ci-stamp.sh >/dev/null 2>&1
 check "check-ci-stamp rejects a base sharing a step commit" 1 $?
+git update-ref refs/heads/main "$sibling" || exit 1
+write_stamp "head=$merged" "base=$sibling"
+bash scripts/check-ci-stamp.sh >/dev/null 2>&1
+check "check-ci-stamp accepts a criss-cross main with two merge bases" 0 $?
 
 # On main itself the range is empty for CI and for the check alike.
 git update-ref refs/heads/main "$merged" || exit 1
