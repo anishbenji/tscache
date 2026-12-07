@@ -1,6 +1,6 @@
 # Step 177 — `decodeSnapshot` on unreadable input, and a clear-only loader that throws
 
-Branch: `fix/177-decode-snapshot-and-clear-only` · Reviewer: Codex · Rounds: 1 · Status: round 1 fixed, awaiting round 2 · Verdict after triage: pending · Merge: by the user only (protected path: `packages/tscache/src/snapshot.ts`)
+Branch: `fix/177-decode-snapshot-and-clear-only` · Reviewer: Codex · Rounds: 2 · Status: settled [p2-settled] · Verdict after triage: merge · Merge: by the user only (protected path: `packages/tscache/src/snapshot.ts`)
 
 ## Scope
 
@@ -67,6 +67,10 @@ Head `723201df`: 0 P0, 1 P1, 0 P2, 0 nits.
 | R1-1 | P1  | `decodeSnapshot` passes on an error from another call, with the text or `cause` a getter gave it | accepted | fixed in this commit: the catch uses `ownErrors.delete(error)`, and the fallback error is no longer made with `fail` |
 
 `delete` alone left half of it open: `fail` also made the fallback error, which left the inner call still in `ownErrors`. This file had listed the finding as a known limit; that section is removed.
+
+## Round 2 triage
+
+Head `0b41d9cb`: Codex verified that R1-1 is fixed and had 0 code findings. It flagged only the merge conflict with `main` (`a24de127`) in `CHANGELOG.md` and `docs/INDEX.md`, resolved in the commit that merges `main`: the changelog keeps the entries of both sides, and the index has the re-measured sizes.
 
 ## Contract-test changes
 

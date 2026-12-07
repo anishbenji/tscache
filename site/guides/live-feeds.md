@@ -31,11 +31,18 @@ fetches only what it lacks there, which is the provisional end and any bar close
 ## Many tabs, one feed
 
 Every tab with its own feed multiplies the backend's connections. The reference clients elect one tab
-per browser with a Web Lock to hold the feed: it puts each bar into the cache. With a SharedWorker every
+with a Web Lock to hold the feed: it puts each bar into the cache. With a SharedWorker every
 tab, the holder included, hears the put as `cacheChanged` and reads the bar back from the same cache
 with `cacheOnly`, without a fetch. With a dedicated worker or in-process, each tab has a cache of its
 own and hears only its own changes, so the holder passes each bar on a `BroadcastChannel` and every tab
-puts it into its own cache. When the holder closes, the lock passes to another tab. Each time a feed
+puts it into its own cache. When the holder closes, the lock passes to another tab. While tabs of an
+old deploy are open, a deploy that starts a new worker has
+[a SharedWorker of its own](/guides/workers#one-sharedworker-per-generation), and a put into one never
+reaches the other: name the lock and the channel after the worker URL and the fetcher module, as the
+reference clients do, so a deploy that changes either elects its own holder. The SharedWorker's
+name also includes the tscache version, which page code cannot read: with a fixed (unhashed) worker
+URL, put the version in its path, or in its query where
+[no chunk imports the worker file](/guides/workers#vite), so a tscache-only upgrade gets its own feed. Each time a feed
 opens again (the channel tells every tab), a tab that follows the market reads its newest bars with a
 fetch, which mends what the feed missed while it was down.
 

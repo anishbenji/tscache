@@ -108,6 +108,7 @@ export function startPage(
         workerUrl,
         fetcher: { module: fetcherModule, context: await fetcherContext() },
       }),
+    worker: { workerUrl, fetcherModule },
     served,
     feed: feedKindOf(location.search),
   });

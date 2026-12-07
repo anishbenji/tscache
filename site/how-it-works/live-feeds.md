@@ -3,8 +3,8 @@
 New bars reach a cache through `put` or a fetching `get`, and `cacheChanged` tells every listening tab
 where the cache changed. The reference clients add a live feed on top of it, in
 [`reference/shared/src/live.ts`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/live.ts).
-This flow is that application code, not part of the package. One tab per browser holds the feed,
-elected with a Web Lock, and the bars it brings go into the shared cache. The
+This flow is that application code, not part of the package. Among the tabs of one deploy, one
+holds the feed, elected with a Web Lock, and the bars it brings go into the shared cache. The
 [live feeds guide](/guides/live-feeds) covers the cache side of pushing and polling.
 
 ```mermaid
@@ -15,7 +15,7 @@ sequenceDiagram
   participant C as Channel
   participant X as SSE endpoint
   participant W as Shared cache
-  T1->>L: request tscache-reference:feed:cacheId
+  T1->>L: request the feed lock of this worker generation
   T2->>L: request the same lock
   L-->>T1: granted: Tab 1 holds the feed
   T1->>X: new EventSource(url)
@@ -40,8 +40,12 @@ sequenceDiagram
 ```
 
 1. **The election.** Every tab's `liveFeed` opens a `BroadcastChannel` and requests a Web Lock, both
-   named `tscache-reference:feed:<cache id>`. The tab granted the lock runs the source (Server-Sent
-   Events, a WebSocket or polling) for as long as it holds it. The others wait in the lock's queue.
+   named `tscache-reference:feed:<cache id>:<scope>`. The scope is the page's resolved worker URL and its
+   fetcher module, so a deploy that changes either one elects a holder of its own. A tscache-only
+   upgrade at a fixed worker URL changes neither, though it starts a second SharedWorker: see
+   [Many tabs, one feed](/guides/live-feeds#many-tabs-one-feed). The tab granted the lock runs the
+   source (Server-Sent Events, a WebSocket or polling) for as long as it holds it. The others wait in
+   the lock's queue.
 2. **The opening.** Each time the holder's source opens (the first connection, a reconnect, or a new
    holder), the holder calls `onOpened` and then tells the other tabs. Bars may have been missed while
    no source was open, so each tab that follows the market reads up to the forming bar with a fetching
@@ -64,6 +68,7 @@ sequenceDiagram
 Drawn from:
 
 - [`reference/shared/src/live.ts#liveFeed`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/live.ts)
+- [`reference/shared/src/live.ts#feedScope`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/live.ts)
 - [`reference/shared/src/live.ts#eventSource`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/live.ts)
 - [`reference/shared/src/live.ts#webSocket`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/live.ts)
 - [`reference/shared/src/live.ts#polling`](https://github.com/anishbenji/tscache/blob/main/reference/shared/src/live.ts)
