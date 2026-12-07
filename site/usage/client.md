@@ -20,8 +20,9 @@ Without `fetcher`, the cache holds only what you `put`.
 
 `createClient` rejects with `ProtocolMismatchError` when the worker script speaks another protocol
 version (a stale cached script, [after a deploy](/guides/workers#a-stale-worker-script)), which never
-falls back, and with `TscacheError` when the fetcher module fails to load or has no default export with
-a `fetch` function.
+falls back, with `TscacheError` when the fetcher module fails to load or has no default export with a
+`fetch` function, and with `HostingError` when the chain reaches `'in-process'` and the engine's chunk
+fails to load ([Errors](/usage/errors)).
 
 The fetcher module's URL and the tscache version name the SharedWorker: tabs that agree on both, and on
 the worker URL, share one worker, and a deploy that changes any of them starts a worker of its own
