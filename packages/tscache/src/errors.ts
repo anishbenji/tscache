@@ -47,9 +47,10 @@ export type ConfigErrorCode = "fetcher-conflict";
 
 /**
  * A configuration the library refuses: an invalid CacheConfig, or a cache()
- * config conflict across tabs (N4); an invalid client or engine option, such
- * as `memoryBudget`; or a second fetcher module for a worker that already
- * runs one (`code` `'fetcher-conflict'`, N141).
+ * config conflict across tabs (N4); a calendar interval on a worker too old
+ * to support it (N119); an invalid client or engine option, such as
+ * `memoryBudget`; or a second fetcher module for a worker that already runs
+ * one (`code` `'fetcher-conflict'`, N141).
  */
 export class ConfigError extends TscacheError {
   override name: string = nameFor(this, ConfigError, "ConfigError");

@@ -74,8 +74,8 @@ after it, and its work is bounded: for a very fragmented calendar cache only the
 applied. The bound is reached at about 7,280 stored pages that each hold one coverage range with one run
 of bars, or at up to about 10,900 such ranges when many share a page; only ranges that hold no bar can
 approach 14,500. The older pages are not kept for a later load: the load is followed by a full rewrite
-of the cache's records, which deletes the skipped pages from IndexedDB too, and their ranges are fetched
-again when they are read.
+of the cache's records, which deletes the skipped pages from IndexedDB too (if the worker closes or the
+write fails first, they can stay on disk), and their ranges are fetched again when they are read.
 
 ## Failures
 

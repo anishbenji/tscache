@@ -1,6 +1,6 @@
 # Step 179 — Correct drift in the site, the READMEs and the code comments
 
-Branch: `docs/179-site-and-code-comment-drift` · Reviewer: pending · Rounds: 0 · Status: built, not reviewed · Merge: by the user only (protected paths: `packages/tscache/src/entries/worker.ts`, `packages/tscache/src/errors.ts`, `packages/tscache/src/engine/snapshot.ts`)
+Branch: `docs/179-site-and-code-comment-drift` · Reviewer: pending · Rounds: 0 · Status: internal lanes settled, awaiting round 1 · Merge: by the user only (protected paths: `packages/tscache/src/entries/worker.ts`, `packages/tscache/src/errors.ts`, `packages/tscache/src/engine/snapshot.ts`)
 
 ## Scope
 
@@ -46,5 +46,25 @@ The lookup budget is 524,288 (`grid.ts`), and `chargeOf` (`engine/snapshot.ts`) 
 
 ## Checks
 
-- **Comment-only `.ts` edits:** each of the ten changed `.ts` files, transpiled by Bun with comments removed, gives the same output as on `main`.
+- **Comment-only `.ts` edits:** each of the ten changed `.ts` files, transpiled by Bun with comments removed, gives the same output as on `main`. Re-checked after the merge of `main` (`41ce63c0`) and the fixes below.
 - `docs/INDEX.md` sizes re-measured: `CHANGELOG.md`, `site/`, `docs/guides/worker-setup.md`.
+
+## Pre-review (Claude), not the gate
+
+- `179-pre-r1` (Claude Opus 5.5, `medium`), head `bcb34eee`: 0 P0, 0 P1, 3 P2 and 3 nits, all fixed in the commit that adds this section:
+  - PR1-1 (P2): `docs/guides/worker-setup.md` said server code gets an `/@fs/` path in dev. It gets the file's absolute path (`devModule` in `src/vite/fetcher-url.ts`).
+  - PR1-2 (P2): the `ConfigError` comment in `src/errors.ts` left out a calendar interval on a worker too old to support it (N119).
+  - PR1-3 (P2): in the `clearAll` comment in `src/client/client.ts`, "Such a worker's late relay" read as the 0.1.0 or 0.2.0 worker, which never relays. It now names the workers the clear reached.
+  - PR1-4 (nit): `site/usage/engine.md` called `memoryBudget` an upper bound. It is a soft budget, which pinned pages can exceed.
+  - PR1-5 (nit): `docs/guides/worker-setup.md` gave `tscache-read` to every integration. Angular uses `TransferState`.
+  - PR1-6 (nit): a comment paragraph in `src/persist/hosted.ts` is rewrapped.
+
+## Security lane (Claude), run 1
+
+- `179-sec-1` (Claude Opus 5.5, `high`), head `bcb34eee`: `Verdict: no findings`, with 2 nits, both fixed in the same commit. The report is in the director's reports folder, `reviews/step-179/security-1.md`.
+  - S1.1 (nit): the unclear "Such a worker's late relay". Fixed with PR1-3.
+  - S1.2 (nit): `site/guides/persistence.md` stated the deletion of skipped pages without its condition. If the worker closes or the write fails first, they can stay on disk.
+
+## Neon lane, not the gate
+
+- `179-neon-r1` (Gemini 4 Neon), head `bcb34eee`: `No findings (merge)`. It verified independently that all ten changed `.ts` files transpile identically to `main`.

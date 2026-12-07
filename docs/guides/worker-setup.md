@@ -236,8 +236,8 @@ Two things differ from the browser:
 - The module URL must be one the server can `import()`. Vite renders an
   emitted chunk's URL as a path under `base`, which only a browser can load,
   so `fetcherUrl()` gives server code a file URL in a server build instead.
-  In dev, server code gets an `/@fs/` path, which Vite's module runner
-  resolves; the plugin adds `@anishbenji/tscache` to `ssr.noExternal`, so
+  In dev, server code gets the file's absolute path, which Vite's module
+  runner resolves; the plugin adds `@anishbenji/tscache` to `ssr.noExternal`, so
   the library's `import()` of the fetcher goes through that runner rather
   than plain Node.
   Nothing to configure.
@@ -282,9 +282,10 @@ The SSR examples (`examples/react-ssr`, `examples/solid-ssr`) and the
 integration snippets (`integrations/`) show the whole flow. Each uses a
 script element of its own, and the three carry different shapes that do not
 interoperate: `tscache-snapshot` above holds the encoded snapshot alone,
-`tscache-read` (`integrations/`) the read's columns with its snapshot, and
-`tscache-hydration` (the SSR examples) the range with its snapshot. Copy the
-server half and the browser half from the same place.
+`tscache-read` (`integrations/`, except Angular, which uses `TransferState`)
+the read's columns with its snapshot, and `tscache-hydration` (the SSR
+examples) the range with its snapshot. Copy the server half and the browser
+half from the same place.
 
 ## Notes
 

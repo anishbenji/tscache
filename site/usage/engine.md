@@ -6,9 +6,10 @@ persistence; in a page, use `createClient`, which runs this engine in a worker f
 
 <<< @/snippets/engine.ts#engine{ts}
 
-`new Engine({ memoryBudget })` takes one option, the upper bound in bytes on what the engine's caches
+`new Engine({ memoryBudget })` takes one option, a soft budget in bytes for what the engine's caches
 hold: a positive safe integer, else `ConfigError`. Above it the least recently used pages that nothing
-pins are evicted ([Memory](/guides/patterns#memory)). Without it nothing is evicted.
+pins are evicted; pinned pages, such as those holding a provisional bar, can keep the engine above the
+budget ([Memory](/guides/patterns#memory)). Without it nothing is evicted.
 
 | Method                                                                         | Does                                                                               |
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
