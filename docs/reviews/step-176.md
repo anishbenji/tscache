@@ -69,10 +69,10 @@ Mutants of `scripts/check-ci-stamp.sh`, each run on a copy with the 66 cases:
 
 ## Round 1 triage
 
-- Head `99cf5844`: 0 P0, 0 valid P1. Settled on round 1 (`[p2-settled]`).
-  - R1-1 (partly, P2): fixed. `scripts/ci.sh` resolves `CI_BASE` once; the checks and the stamp use that commit, and an unknown base fails.
-  - R1-2 (partly, P3): fixed. `--any-exit` prints the exit code and the verified head, and `codex-review.sh` reports that head.
-  - R1-3 (partly, P2): fixed. A criss-cross case with `main` at the sibling merge fails if `--all` is dropped from the `main` side only (67 cases).
+- Head `99cf5844`. Codex: 0 P0, 3 P1, verdict merge after fixes. Check: 0 valid, 3 partly (P2, P3, P2). Settled on round 1 (`[p2-settled]`).
+  - R1-1 (Codex P1; check partly, P2: it needs a narrowed `CI_BASE` whose ref a concurrent actor moves mid-run, scoped out under Limits): fixed. `scripts/ci.sh` resolves `CI_BASE` once; gitleaks, commitlint and the stamp use that commit, and an unknown base fails.
+  - R1-2 (Codex P1; check partly, P3: it needs a concurrent actor moving `HEAD` during the check, scoped out under Limits): fixed. `--any-exit` prints the exit code and the verified head, and `codex-review.sh` reports that head.
+  - R1-3 (Codex P1; check partly, P2: a mutant-coverage gap, not untested behaviour): fixed. A criss-cross case with `main` at the sibling merge fails if `--all` is dropped from the `main` side only (67 cases).
 
 ## Contract-test changes
 
