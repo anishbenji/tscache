@@ -54,8 +54,11 @@ depends on nothing but the server's read, so the browser's hydration render matc
     its last poll with a normal, fetching read, and the cache fetches only what it lacks there: the
     provisional end, the bar forming now and the one that closed since.
 
-  One tab per browser holds the feed, elected with a Web Lock, and brings each new bar into the
-  cache. With a SharedWorker every tab hears of it from the cache's `cacheChanged` event and reads it
+  One tab holds the feed, elected with a Web Lock, and brings each new bar into the cache. The
+  election is among the tabs of one worker generation, those that pass the same worker URL and
+  fetcher module: while tabs of an old and a new deploy are open, each deploy has a SharedWorker of
+  its own, so each has a feed of its own too (`feedScope` in `shared/src/live.ts`; pass
+  `startSession` the same two values as `createClient`). With a SharedWorker every tab hears of it from the cache's `cacheChanged` event and reads it
   back from the cache alone, without a fetch; a tab with a cache of its own (a dedicated worker, or
   in-process) hears of it on a BroadcastChannel and puts it into its own cache
   (`shared/src/live.ts`). When that tab closes, another takes the feed over. Each
@@ -118,6 +121,13 @@ Then replace what belongs to the demo:
   if a push goes missing.
 - All tabs of a browser are assumed to get the same hosting mode, so the feed's holder and its
   readers agree on whether one cache serves them all.
+- The feed's scope is the worker URL and the fetcher module. tscache also starts a new SharedWorker
+  for another version of the library, which the scope cannot see. With an unhashed worker URL kept
+  across a tscache upgrade, and an unchanged fetcher URL, tabs of both versions share one feed but
+  not one cache, and a tab on the worker that the holder does not fill shows no live bars until it
+  holds the feed. Vite's hashed worker URL avoids that; with a fixed one, put the version in its
+  query.
+- While tabs of two deploys are open, the backend serves one feed for each.
 - With polling, a tab on a cache of its own (a dedicated worker, or in-process) reads each poll's
   span itself, so the backend answers one fetch per such tab per poll; on a SharedWorker it
   answers one per poll.

@@ -7,6 +7,16 @@ may break the API, a patch release never does.
 
 ## [Unreleased]
 
+### Fixed
+
+- In the reference clients, a tab of a new deploy now gets live bars while
+  tabs of the old deploy are still open. Each deploy has its own SharedWorker,
+  but all tabs of the origin shared one live feed, which filled only the
+  worker of the tab holding it. Tabs now share a feed only with tabs that pass
+  the same worker URL and fetcher module. If you copied
+  `reference/shared/src/live.ts`, copy this change too; the package itself is
+  unchanged.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
