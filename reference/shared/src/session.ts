@@ -60,7 +60,15 @@ import {
   storedFeed,
   storeFeed,
 } from "./feed";
-import { eventSource, liveFeed, polling, type Source, webSocket } from "./live";
+import {
+  eventSource,
+  feedScope,
+  liveFeed,
+  polling,
+  type Source,
+  type WorkerIdentity,
+  webSocket,
+} from "./live";
 import {
   feedUrl,
   formingBar,
@@ -173,6 +181,11 @@ export interface SessionOptions {
   /** Creates a client; runs again for each client replacing a lost one. */
   open(): Promise<TscacheClient>;
   /**
+   * The worker URL and fetcher module `open` passes to createClient: the
+   * live feed is shared with the tabs on that worker, and no others.
+   */
+  worker: WorkerIdentity;
+  /**
    * The server's read, when the server rendered the page: the cache starts
    * from it, and the state shows it until the client's first answer.
    */
@@ -226,7 +239,12 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function startSession({ open, served, feed }: SessionOptions): Session {
+export function startSession({
+  open,
+  worker,
+  served,
+  feed,
+}: SessionOptions): Session {
   const now = Date.now();
   const opening = openingRange(served?.range.end ?? now);
   /** The range the series reads: what is on screen, and a screen each side. */
@@ -397,10 +415,13 @@ export function startSession({ open, served, feed }: SessionOptions): Session {
     }
   }
 
+  const scope = feedScope(worker);
+
   function startFeed(kind: FeedKind): () => void {
     return liveFeed({
       connection,
       config: market,
+      scope,
       source: sourceOf(kind),
       onBatch(span) {
         if (span.end < asked.start) return;

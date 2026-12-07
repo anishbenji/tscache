@@ -2,8 +2,12 @@
 // arrive, by one of three sources: Server-Sent Events, a WebSocket, or
 // polling.
 //
-// One tab per browser holds the feed, elected with a Web Lock: when it
-// closes, the lock passes to a waiting tab, which starts the source again.
+// One tab holds the feed, elected with a Web Lock among the tabs of one
+// worker generation: when it closes, the lock passes to a waiting tab, which
+// starts the source again. During a deploy, tabs of the old and the new one
+// run two SharedWorkers on one origin (N125), and a put into one never
+// reaches the other, so each generation has a lock, a channel and a holder
+// of its own (feedScope).
 // The holder brings each new bar into the cache. With a SharedWorker every
 // tab reads the one cache the holder filled, and the cache's cacheChanged
 // event tells every tab, the holder's own included, where new bars landed
@@ -60,9 +64,48 @@ export interface Holder {
  */
 export type Source = (holder: Holder) => () => void;
 
+/** What tells a page's SharedWorker from another's: its createClient options. */
+export interface WorkerIdentity {
+  /** The `workerUrl` the page passes to createClient. */
+  workerUrl: string | URL;
+  /** The `fetcher.module` it passes, when it passes a fetcher. */
+  fetcherModule?: string | URL | undefined;
+}
+
+/**
+ * The feed scope of a page's worker generation, equal for two pages when
+ * their workers are one, as far as a page can tell. A browser finds a
+ * SharedWorker by its resolved URL and its name, and tscache puts the
+ * fetcher module into the name as the string it was given (N126): so the
+ * worker URL is resolved here, and the module is not, since two spellings
+ * of one module start two workers. The name also holds the library's
+ * version, which the package does not export; a hashed worker URL changes
+ * with it.
+ */
+export function feedScope(
+  { workerUrl, fetcherModule = "" }: WorkerIdentity,
+  base: string = document.baseURI,
+): string {
+  let url = String(workerUrl);
+  try {
+    url = new URL(url, base).href;
+  } catch {
+    // A URL that does not parse starts no worker, and the client falls back
+    // to in-process: the feed must not throw where the client goes on.
+  }
+  // JSON quotes both parts, so no two pairs give one string.
+  return JSON.stringify([url, String(fetcherModule)]);
+}
+
 export interface LiveFeedOptions {
   connection: Connection;
   config: CacheConfig;
+  /**
+   * The worker generation whose tabs share this feed (feedScope). Leave it
+   * out only if every tab of the origin is sure to reach one worker: a tab
+   * on another worker would wait for a feed that never fills its cache.
+   */
+  scope?: string | undefined;
   /** What the holder runs. */
   source: Source;
   /**
@@ -134,11 +177,13 @@ function hullOf(written: readonly Range[]): Range | undefined {
 export function liveFeed({
   connection,
   config,
+  scope,
   source,
   onBatch,
   onOpened,
 }: LiveFeedOptions): () => void {
-  const name = `tscache-reference:feed:${config.id}`;
+  const feed = `tscache-reference:feed:${config.id}`;
+  const name = scope === undefined ? feed : `${feed}:${scope}`;
   const channel = new BroadcastChannel(name);
   const stop = new AbortController();
   /** Messages are applied one at a time, in the order they came. */
@@ -169,7 +214,7 @@ export function liveFeed({
     const applied = queue.then(async () => {
       const state = connection.state;
       if (state.status !== "connected") return false;
-      // One cache for every tab: its cacheChanged redraws them all.
+      // One cache for every tab of the scope: its cacheChanged redraws them.
       const shared = evented(state.client);
       if (shared && !held) return true;
       let complete = true;
