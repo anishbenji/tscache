@@ -1,14 +1,14 @@
 # Step 173 — integrations fetch evicted bars back after a cache-only re-read
 
-Branch: `fix/173-integrations-evicted-refetch` · Reviewer: Codex (pending) · Rounds: 0 · Status: awaiting review
+Branch: `fix/173-integrations-evicted-refetch` · Reviewer: Codex (gpt-6.2-sol) · Rounds: 1 · Status: round 1 fixed, awaiting round 2
 
 ## Scope
 
 Fixes discrepancy 4 of the walkthrough's integrations chapter (E4). With a `memoryBudget`, a view keeps its copy of an evicted range (N99). A later write in its range leads to a cache-only re-read (N84), whose answer misses the evicted part, and nothing fetched that part until the view moved.
 
 - `integrations/shared/changes.ts`: `ViewReads` notes the evicted parts of the range it shows (`#noteEvicted`). When a cache-only answer has an `uncached` miss over one of them, it schedules one fetching read through the frame (`#refill`).
-- `integrations/vanilla/series.ts`: the TSDoc of `refresh()` names that fetch. No code change.
-- `integrations/test/evicted-refill.test.ts`: new. The rules run against a scripted cache handle; E4 and the bound also run against an in-process client with a real `memoryBudget`.
+- `integrations/vanilla/series.ts`: the TSDoc of `refresh()` names that fetch. Since round 1 (R1-3), a `refresh()` of another range waits for the fetching read in flight instead of being dropped.
+- `integrations/test/evicted-refill.test.ts`: new. The rules run against a scripted cache handle; E4 and the bound also run against an in-process client with a real `memoryBudget`, as does a `refresh()` during the refill. `integrations/test/vanilla.test.ts`: four tests of the waiting `refresh()`.
 - `integrations/README.md`, `CHANGELOG.md` (Unreleased, Fixed) and the sizes in `docs/INDEX.md`.
 - `docs/decisions/N84-reading-after-a-change.md`: the amendment of 2026-12-07 (DC1 below).
 
@@ -16,17 +16,17 @@ Nothing under `packages/tscache/src` changes.
 
 ## Rules
 
-| Case                                                                                                                       | Behaviour                                                             |
-| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| An `evicted`-only event                                                                                                    | no read (N99)                                                         |
-| A cache-only answer misses a noted part                                                                                    | one fetching read in the next frame                                   |
-| More evictions and writes after that fetch                                                                                 | cache-only reads only, until the bound is re-armed                    |
-| The application's own fetching read (`show()`, a new range or range object, a new client)                                  | forgets the noted parts and re-arms the bound                         |
-| A fetch a change asked for (a removal, or the refill itself)                                                               | forgets the noted parts, does not re-arm                              |
-| A cache-only read of another range (`refresh(range)`)                                                                      | keeps the noted parts, does not re-arm                                |
-| An event with `cleared`                                                                                                    | forgets parts evicted before it, so a version clear's misses stay     |
-| An event whose `written` covers a noted part, or some of it                                                                | forgets what was written (N104), then notes the event's own evictions |
-| A miss outside the noted parts, or labelled `fetch-failed` or `auth-pending`; an eviction beside the view; a disposed view | no fetch                                                              |
+| Case                                                                                                                       | Behaviour                                                                                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An `evicted`-only event                                                                                                    | no read (N99)                                                                                                                                                                                 |
+| A cache-only answer misses a noted part                                                                                    | one fetching read in the next frame                                                                                                                                                           |
+| More evictions and writes after that fetch                                                                                 | cache-only reads only, until the bound is re-armed                                                                                                                                            |
+| The application's own fetching read (`show()`, a new range or range object, a new client)                                  | forgets the noted parts and re-arms the bound                                                                                                                                                 |
+| A fetch a change asked for (a removal, or the refill itself)                                                               | forgets the noted parts, does not re-arm                                                                                                                                                      |
+| A cache-only read of another range (`refresh(range)`)                                                                      | keeps the noted parts, does not re-arm                                                                                                                                                        |
+| An event with `cleared`                                                                                                    | forgets parts evicted before it, so a version clear's misses stay; takes back a refill whose frame has not run, which re-arms the bound; a fetch that a removal asked for in that frame stays |
+| An event whose `written` or `removed` covers a noted part, or some of it                                                   | forgets what was written or withdrawn (N104), then notes the event's own evictions                                                                                                            |
+| A miss outside the noted parts, or labelled `fetch-failed` or `auth-pending`; an eviction beside the view; a disposed view | no fetch                                                                                                                                                                                      |
 
 `refresh(range)` does not re-arm because the reference session widens its range through `bars.refresh(asked)` on each live batch (`reference/shared/src/session.ts`, `onBatch`). Re-arming there would allow one fetch per live bar under a small budget, and forgetting the noted parts there would leave E4 unfixed for that path.
 
@@ -53,6 +53,15 @@ The fixes after the pre-review and security lane 1 added ten tests. Run against 
 - `meet` does not advance its second list: 5 fail.
 - `subtract` cuts 1 ms beside a write instead of on the grid: 2 fail. With only the end before a cut moved off the grid, all pass: that piece still holds a bar, and the next cut steps over the rest, so no answer differs.
 
+The round 1 fixes (`56f62d62`) added nine tests to that file, now 40, and four to `integrations/test/vanilla.test.ts`, now 14. Run against `37a3756f`'s `changes.ts` and `series.ts`, the two files gave 6 failed, 48 passed. The three named in round 1 failed with `["fetch", "cache", "fetch"]` for R1-1 and for R1-2, and with the old range on screen for R1-3; the other three are in `vanilla.test.ts`. The remaining seven new tests state what already held. Eleven mutants, each run against both files and then restored, ten of which failed at least one test:
+
+- `for (const gone of [written, removed])` in `#noteEvicted` cut to `[written]`: "a write that withdraws the evicted part does not fetch it" fails, and only that test.
+- `if (this.#watch.withdrawRefill()) this.#refilled = false;` removed, or only its re-arming: "a version clear withdraws a refill still waiting for its frame (N84)" fails.
+- The refill scheduled as a plain `"fetch"`: the same test fails.
+- `started` lets a cache-only read drop a waiting refill: "a cache-only read leaves a refill waiting for its frame in place" fails.
+- In `series.ts`, the waiting range not read when the fetch settles (3 fail), kept by `show()` (1), dropped with the client (1), dropped by a `refresh()` without a range (3), or kept for the range in flight (2).
+- `pendingRefresh = undefined` removed from `dispose()`: all pass, because `read` already does nothing once disposed. The line only releases the range.
+
 ## Noted parts
 
 Events carry milliseconds on the cache's grid, not slot numbers, so `subtract` ends its pieces on grid points (`slotBefore`, `slotAfter`, taken out of `keepFailures`). With ends 1 ms beside a cut, writing 140–160 and then 100–130 of an evicted 100–200 would leave 131–139, which holds no bar but overlaps a miss over 100–160. `union` joins ranges that overlap and leaves neighbours apart: the answers are the same, and joining them would need a calendar lookup per range. The list holds at most one range per bar.
@@ -61,12 +70,13 @@ Events carry milliseconds on the cache's grid, not slot numbers, so `subtract` e
 
 - The gap is on screen from the cache-only answer until the refill lands.
 - A view that does not fit the budget alone makes one more fetch after each `show()`, and its gap can return after that.
-- The vanilla series skips `refresh()` while a fetching read is in flight (`showing`), so a live bar past the end of the range can show one batch late during the refill, as it already can during `show()` or a removal's fetch.
+- In the vanilla series, a `refresh()` of another range made while a fetching read is in flight (`showing`: a `show()`, a removal's fetch, the refill) is read from the cache once that read settles, so a live bar past the end of the range shows only then. Only the latest such range is kept; a `show()` takes its place, and a replacement client reads it with a fetch.
+- Only an event with `cleared` takes back a waiting refill. When the part is written or withdrawn between the cache-only answer and the refill's frame, the refill still runs, within the bound. Once its frame has run, the refill counts as made, and a later clear does not stop it.
 - `docs/architecture.md` §2.7, `site/concepts/events.md` and `site/guides/patterns.md` still give N84's rule without the refill. It is the rule for applications; the amendment and `integrations/README.md` describe what the integrations add.
 
 ## Contract-test changes
 
-None.
+None: no Codex-authored test changed. One test of this step did, for R1-2. In the table "another reader writes back …", the two cases whose part is "still evicted" (`refills: true`) also listed that part in the last event's `removed`, which now means withdrawn. That event lists `removed` only in the cases named "then withdrawn"; every expected result is unchanged.
 
 ## Decision concerns
 
@@ -86,3 +96,20 @@ None.
 Claude Opus 5.5, head `e745c934`: 0 P0, 0 P1, 1 P2. The report is kept outside the repository (`reviews/step-173/security-1.md` in the director's reports).
 
 - S1.1 P2 (`#noteEvicted` was quadratic in an event's evicted ranges, overlapping ranges that do not contain each other were all kept, and `#refill` compared every miss with every noted range): fixed in the commit after `e745c934`. The noted parts are one ascending, disjoint list; `union`, `subtract` and `meet` each walk two lists once. The tests count reads of the ranges' bounds, not time.
+
+## Round 1 (Codex, gpt-6.2-sol)
+
+Head `37a3756f`, reviewer verdict: block (1 P0, 2 P1, 1 P2). Claude Fable 5.2 then checked each finding by tracing the code, without running tests (`reviews/step-173/check-1.md` in the director's reports): 1 valid, 2 partly, 1 invalid, 0 decision.
+
+| #    | Sev               | Finding                                                    | Decision | Resolution                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---- | ----------------- | ---------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R1-1 | P0, checked as P1 | A queued eviction refill survives a dataset version change | accepted | fixed in `56f62d62`: `ChangeWatch` keeps the refill apart from a removal's fetch, and a `cleared` event takes it back and re-arms the bound, since no fetch was made. Not P0: the bound held, nothing looped and no data was wrong                                                                                                                                                                                       |
+| R1-2 | P1                | A watermark withdrawal can be mistaken for an eviction     | accepted | fixed in `56f62d62`: `#noteEvicted` subtracts `removed` as well as `written`, before it notes the event's own evictions; N84's amendment says "written or withdrawn"                                                                                                                                                                                                                                                     |
+| R1-3 | P1, checked as P2 | An automatic refill can drop the last live bar             | accepted | fixed in `56f62d62`: `refresh()` keeps the latest other range while a fetching read is in flight and reads it once that read settles. This covers every fetching read, not only the refill                                                                                                                                                                                                                               |
+| R1-4 | P2                | Separate eviction events still cause quadratic copying     | rejected | Validated by tracing `union` and `#noteEvicted`. Each event costs work linear in `#evicted`, in its own task; S1.1 was one event blocking the main thread, and that stays fixed. The list is bounded by the evicted ranges in view, and noting stops once `#refilled` is set. Eviction order is least recently used (N92), not ascending, so an append fast path would rarely apply. It matches no item of checklist §11 |
+
+Why the review before the gate missed the accepted ones (`review-settle.md` §3):
+
+- **R1-1:** lanes A and C. A race in the window between scheduling a frame and running it; the step's own test delivered the clear before any read.
+- **R1-2:** lanes A and C. `removed` is the sibling of `written` in the same event, and PR1-2's fix handled only `written`.
+- **R1-3:** not missed but graded too low. The pre-review raised it as PR1-3 (P3) and it was deferred to Limits; the gate promoted it. The Limits text assumed a later batch, which the last one before a market close does not have.
