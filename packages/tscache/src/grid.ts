@@ -1,8 +1,10 @@
 /**
- * ms↔slot conversion — the single fencepost site (docs/architecture.md §4.1,
- * N1, N9, N118). Every other module does range math on integer slot indices,
- * so an off-by-one can only be introduced, and only needs to be reviewed,
- * here.
+ * ms↔slot conversion, whose single site this is (docs/architecture.md §4.1,
+ * N1, N9, N118): an off-by-one between a timestamp and its slot can only be
+ * introduced here. Every other module does range math on integer slot
+ * indices, whose inclusive ends need ±1 arithmetic of their own, to be
+ * reviewed where it is: in `coverage.ts`, `engine/merge.ts`,
+ * `segment/dense.ts` and `segment/payload.ts` among others.
  *
  * Two kinds of grid, told apart by `calendar`:
  *
@@ -32,7 +34,10 @@ interface FixedGrid {
   calendar?: undefined;
 }
 
-/** A calendar grid, made by `createCalendarGrid`; shared by every cache of its descriptor. */
+/**
+ * A calendar grid, made by `createCalendarGrid`; shared by every cache of
+ * its descriptor within one context (an engine has one of its own).
+ */
 export interface CalendarGrid {
   /** The resolved, frozen descriptor. */
   readonly interval: ResolvedCalendarInterval;
@@ -1209,7 +1214,9 @@ export function snapOut(r: Range, g: Grid): SlotRange {
  * Snaps a put's authority range inward: the grid points lying inside it, or
  * undefined when there is none (N13). Never wider than the input, so a put
  * cannot claim a slot its caller did not name, and every slot returned has a
- * timestamp of the domain.
+ * timestamp of the domain. Throws InvalidRangeError for an invalid range,
+ * and on a calendar grid also when an end lies outside the grid's domain
+ * (the years 1 to 9999).
  */
 export function snapIn(r: Range, g: Grid): SlotRange | undefined {
   assertRange(r);
@@ -1257,7 +1264,9 @@ export function slotAtOrAfter(t: number, g: Grid): number {
 /**
  * The slot that contains `t`, for a caller outside the engine (the grid
  * entry, §2.10): `t` is checked as a watermark is, and the slot must have
- * a start to return. Throws InvalidRangeError otherwise.
+ * a start to return. Throws InvalidRangeError otherwise: on a calendar grid
+ * `floorSlot` has already rejected a `t` outside the domain, so the message
+ * below is a fixed grid's, for a slot that starts beyond ±(2^53 − 1).
  */
 export function slotContaining(t: number, g: Grid): number {
   assertTimestamp(t, "timestamp");

@@ -176,8 +176,9 @@ export function cacheGridOf(engine: Engine, cacheId: string): Grid {
 
 /**
  * Subscribes to the changes and mutations of every cache of the engine,
- * present and future (§4.10.4). For the persister only: no package entry
- * exports this.
+ * present and future (§4.10.4). For persistence (`persist/persister.ts`,
+ * `persist/hosted.ts`) and the RPC server (`rpc/server.ts`) only: no package
+ * entry exports this.
  */
 export function observeCaches(engine: Engine, observer: CacheObserver): void {
   addObserver(engine, observer);

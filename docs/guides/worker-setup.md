@@ -144,6 +144,14 @@ const client = await createClient({
 For TypeScript, declare the import once:
 `declare module "*?fetcher" { const url: string; export default url; }`.
 
+In a build, the chunk's URL carries a content hash, so a changed fetcher
+starts a new SharedWorker. In `vite dev` the URL is a fixed path
+(`/@fs/<path>`, under `base`): after an edit, a reloaded tab joins a
+SharedWorker that is still running, with the fetcher it loaded before. In
+Chromium that includes the 30 seconds or so the worker outlives its last tab
+(`extendedLifetime`). Stop the worker (`chrome://inspect/#workers`), or close
+its tabs and wait for it to end, to run the edited fetcher.
+
 Without a bundler, write the fetcher as a plain ES module and import
 `AuthInvalidError` from your served copy of `dist/fetcher.js`
 (`import { AuthInvalidError } from "/vendor/tscache/fetcher.js"`).
@@ -271,7 +279,12 @@ Escape every `<` in the JSON, as above, so no string in it can close the
 script element.
 
 The SSR examples (`examples/react-ssr`, `examples/solid-ssr`) and the
-integration snippets (`integrations/`) show the whole flow.
+integration snippets (`integrations/`) show the whole flow. Each uses a
+script element of its own, and the three carry different shapes that do not
+interoperate: `tscache-snapshot` above holds the encoded snapshot alone,
+`tscache-read` (`integrations/`) the read's columns with its snapshot, and
+`tscache-hydration` (the SSR examples) the range with its snapshot. Copy the
+server half and the browser half from the same place.
 
 ## Notes
 

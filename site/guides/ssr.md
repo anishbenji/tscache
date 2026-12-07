@@ -81,8 +81,10 @@ and changes nothing; treat that as "not seeded" and let the cache fetch.
   the snapshot fall in the season where they agree, the snapshot applies, and the browser shows those
   bars at its own start of their slots, as it would after fetching them itself.
 - **Very fragmented snapshots are refused.** The check's work is bounded before it starts: a snapshot
-  with more than about 14,500 separate coverage ranges is refused. A snapshot of bars has one coverage
-  range per uninterrupted stretch.
+  with more than about 10,900 separate coverage ranges that each hold a run of bars is refused (about
+  14,500 when the ranges hold no bars). A snapshot of bars has one coverage range per uninterrupted
+  stretch. Stored pages are bounded together, at a lower count
+  ([Persistence](/guides/persistence)).
 
 `encodeSnapshot` and `decodeSnapshot` carry a calendar cache's snapshot as they carry any other.
 

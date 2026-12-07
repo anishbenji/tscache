@@ -1,4 +1,4 @@
-# Angular 22.2
+# Angular 22.3
 
 `tscache.ts` is the adapter an app copies. `provideTscache(open, options?)`
 gives the root service `Tscache` its `open`. The service connects once, in

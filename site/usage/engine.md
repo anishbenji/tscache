@@ -6,6 +6,10 @@ persistence; in a page, use `createClient`, which runs this engine in a worker f
 
 <<< @/snippets/engine.ts#engine{ts}
 
+`new Engine({ memoryBudget })` takes one option, the upper bound in bytes on what the engine's caches
+hold: a positive safe integer, else `ConfigError`. Above it the least recently used pages that nothing
+pins are evicted ([Memory](/guides/patterns#memory)). Without it nothing is evicted.
+
 | Method                                                                         | Does                                                                               |
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
 | `cache(config)`                                                                | get-or-create; returns the resolved config the cache was created with              |
@@ -17,6 +21,7 @@ persistence; in a page, use `createClient`, which runs this engine in a worker f
 | `invalidate(id, range)`, `clear(id)`, `clearAll()`, `setFinalizedUntil(id, t)` | as on the handle                                                                   |
 | `snapshot(id, range)`                                                          | a snapshot of the range, without a read                                            |
 | `hydrate(id, snapshot)`                                                        | as `CacheHandle.hydrate`                                                           |
+| `memoryStats()`                                                                | as `client.memoryStats()`, for this engine's caches; returns `MemoryStats`         |
 | `on(event, fn)`, `off(event, fn)`                                              | the one engine event, `cacheCleared`                                               |
 
 Every method that takes an id throws `UnknownCacheError` for an id without a cache, except `has`. The
