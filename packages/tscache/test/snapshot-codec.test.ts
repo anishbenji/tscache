@@ -427,4 +427,40 @@ describe("decodeSnapshot values that throw — step 177", () => {
       expect(error.cause).toBeUndefined();
     },
   );
+
+  // Both ways an inner call can end: one of its checks, or its fallback.
+  it.each([
+    { name: "a failed check", bad: () => null },
+    {
+      name: "an unreadable value",
+      bad: () => {
+        const { proxy, revoke } = Proxy.revocable({}, {});
+        revoke();
+        return proxy;
+      },
+    },
+  ])(
+    "A3 replaces the error of a nested decodeSnapshot call, changed and rethrown by a getter, after $name",
+    ({ bad }) => {
+      let inner: TscacheError | undefined;
+      const input: EncodedSnapshot = {
+        ...encodedFixture(),
+        get version(): string {
+          inner = thrown(() => decodeSnapshot(bad() as EncodedSnapshot));
+          inner.message = secret;
+          inner.cause = new Error(secret);
+          throw inner;
+        },
+      };
+
+      const error = thrown(() => decodeSnapshot(input));
+      expect(inner).toBeInstanceOf(TscacheError);
+      expect(error).not.toBe(inner);
+      expect(error.message).toBe(
+        "invalid encoded snapshot: a value could not be read",
+      );
+      expect(error.message).not.toContain(secret);
+      expect(error.cause).toBeUndefined();
+    },
+  );
 });
