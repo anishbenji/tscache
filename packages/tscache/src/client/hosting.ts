@@ -14,7 +14,12 @@ import {
 } from "../rpc/protocol";
 import type { HostingMode } from "../types";
 
-/** A hosting could not be established; the chain may step down (N25). */
+/**
+ * A hosting could not be established (N25). `createClient` steps down to the
+ * next hosting and reports it as `modeFallback`; it rejects with this error
+ * only when the last one, in-process, fails because its chunk cannot be
+ * loaded.
+ */
 export class HostingError extends TscacheError {
   override name: string = nameFor(this, HostingError, "HostingError");
 }

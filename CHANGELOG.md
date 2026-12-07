@@ -7,6 +7,14 @@ may break the API, a patch release never does.
 
 ## [Unreleased]
 
+### Added
+
+- **`HostingError` is exported** from `@anishbenji/tscache`. `createClient`
+  rejects with it when no worker can start and the in-process engine fails to
+  load, so an application can now match that failure with
+  `error instanceof HostingError` instead of comparing `error.name`
+  ([Errors](https://anishbenji.github.io/tscache/usage/errors)).
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
