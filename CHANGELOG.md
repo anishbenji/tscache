@@ -27,6 +27,19 @@ may break the API, a patch release never does.
   returning a rejected promise. Like any other failed load, it now ends the
   attempt to empty the stored data, and the in-memory caches are cleared as
   before.
+- In the framework integrations, a chart no longer keeps a gap where the
+  memory budget evicted bars it was showing. After the next live bar or other
+  write in its range, the chart fetches the evicted bars again. It does this
+  at most once until the chart's next fetching read of its own (a new range or
+  a new client; in the vanilla integration `show()`, not `refresh()`), so
+  charts that do not fit the budget do not fetch in a loop; bars evicted after
+  that stay missing until then, as do bars evicted after a new dataset version
+  cleared the cache. The integrations are source to copy: take the new
+  `integrations/shared/changes.ts` to get the fix.
+- In the vanilla integration, `refresh(range)` no longer drops a new range
+  while the chart is fetching, which could leave the last live bar off the
+  chart. The range is now read from the cache once that fetch ends. Take the
+  new `integrations/vanilla/series.ts` to get the fix.
 - In the reference clients, a tab of a new deploy now gets live bars while
   tabs of the old deploy are still open. A deploy that starts a new worker has
   its own SharedWorker, but all tabs of the origin shared one live feed, which
