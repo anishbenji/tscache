@@ -1,8 +1,8 @@
 # Step 178 — Releasing and workflow doc drift
 
-Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: pending · Rounds: 0 · Status: built, not yet reviewed · Merge: by the user only (protected paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, `AGENTS.md`, `CLAUDE.md`)
+Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: pending · Rounds: 0 · Status: built, not yet reviewed · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
 
-Changelog: none (internal)
+Changelog: documentation
 
 ## Scope
 
@@ -33,10 +33,19 @@ Part 1 of 3 of the doc-drift fixes from the repository walkthrough: the engineer
 - **`[p2-settled]` (F6):** the conditions follow the director's brief (P2-only settlement, 2026-12-01), including its exclusion of core engine code.
 - **Lefthook 2.2.4 (F12):** in a scratch repository, a commit that only deletes a file still runs a plain pre-commit `run` job and skips one that uses `{staged_files}`. The pre-push skip of `run` jobs was not reproduced on 2.2.4, so its comment says it was observed on 2.2.2.
 
+## Pre-review fixes
+
+Before round 1, two pre-review lanes (a fresh Claude session and Gemini 4 Neon) raised seven small findings, all fixed: `[p2-settled]` reconciled with steps 5 and 6 of the review loop; a changelog entry for `site/contributing.md`; `review-watch.sh` in `AGENTS.md`; the Verification section and the path list in this file; two stale comments in `ci.yml`; the stamp files in the guard's row of `docs/workflow.md`; a repeated sentence in `docs/releasing.md`.
+
+## Verification
+
+- `bun run ci` passed on the build commit `49127499` (stamp `exit=0`, finished 2026-12-07T22:10:04Z), and `bash scripts/check-ci-stamp.sh` exited 0 there. Both run again on every later head before it is reviewed or pushed; the stamp, not this file, records that result.
+- Comment-only check against the base `81bd91e6`: every changed line of `.claude/hooks/guard-bash.ts` and `packages/tscache/test/persist-orders.ts` is a comment (`git diff -U0`), and both transpile to the same output as before (`Bun.Transpiler`); `.github/workflows/ci.yml` and `lefthook.yml` parse to the same data (`Bun.YAML.parse`).
+
 ## Contract-test changes
 
 None. `packages/tscache/test/persist-orders.ts` changes in a comment only.
 
 ## Decision concerns
 
-- `docs/releasing.md` counts a change to the documentation site as user-visible, and `site/contributing.md` is a site page. The step's brief sets `Changelog: none (internal)`, so no entry was added; the director or the user may prefer one under Documentation.
+None open. The build commit followed its brief's `Changelog: none (internal)` although `site/contributing.md` is a site page, which `docs/releasing.md` counts as user-visible; the pre-review fixes added the entry under Documentation.

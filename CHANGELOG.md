@@ -16,6 +16,11 @@ may break the API, a patch release never does.
   `error instanceof HostingError` instead of comparing `error.name`
   ([Errors](https://anishbenji.github.io/tscache/usage/errors)).
 
+### Documentation
+
+- [Contributing](https://anishbenji.github.io/tscache/contributing) now covers
+  the changelog entry and the GitHub noreply commit address a pull request needs.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

@@ -8,12 +8,14 @@ PRs #29 and #32–#37 (chores and a docs step, numbered 17–23 a second time) a
 
 Add one table per round; keep earlier rounds unchanged. Number findings across rounds (`R2-1`, `R2-2`, …) so a re-raised finding can point at its original. A rejection states how the finding was validated and cites the doc section that decides it. Raw reviewer output stays in `.reviews/step-NN/` (gitignored).
 
-`settled [p2-settled]` in the status line marks a loop that a director closed without another full Codex round on the last fixes. It needs all of these:
+`settled [p2-settled]` in the status line marks a loop that a director closed without another full Codex round on the last fixes. It is the bounded exception to step 5 of the review loop (`docs/workflow.md`), and needs all of these:
 
 - the last round has no P0 and, after an independent check of its findings, no valid P1;
 - the fixes are bounded: at most 40 changed lines, none in the core engine code (`engine/`, `orchestrator/`, `persist/`, `segment/` and coverage under `packages/tscache/src`);
 - an independent check of the fix diff finds no new P0 or P1;
 - `bun run ci` passes on the fixed head and stamps it.
+
+Outside that cap the loop's own rules apply: a round that reported a P1 is re-reviewed (step 5), and a round with only P2s and below still settles under step 6, as plain `settled`.
 
 ## Template
 

@@ -266,10 +266,9 @@ checks, which would otherwise fail every dry run whose version is not above the 
 job makes the same check against `npm view @anishbenji/tscache versions` instead, ignoring
 prereleases: a dry run reports a version that is not above the highest published one as a warning,
 and a tag run fails on it before CI. So between two releases a dry run on `main` passes with that
-warning until the next release preparation bumps the version. Today `main` says `0.3.0`, which is
-also `latest`, so a dry run on `main` passes with that warning. A dry run also warns, but does not fail, when
-`docs/releases/<version>.md` is missing, and when the commit is not on `main`. Staged versions are
-not public, so neither check sees a pending stage; `npm stage list` does (see [Current
+warning until the next release preparation bumps the version. A dry run also warns, but does not
+fail, when `docs/releases/<version>.md` is missing, and when the commit is not on `main`. Staged
+versions are not public, so neither check sees a pending stage; `npm stage list` does (see [Current
 state](#current-state-8-december-2026)).
 
 A job that fails while installing system packages (for example apt mirrors returning 503 while
