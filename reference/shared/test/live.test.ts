@@ -314,6 +314,10 @@ describe("liveFeed beside another worker generation's", () => {
 });
 
 describe("feedScope", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   const page = "https://example.com/app/";
   const scope = (workerUrl: string | URL, fetcherModule?: string | URL) =>
     feedScope({ workerUrl, fetcherModule }, page);
@@ -367,6 +371,30 @@ describe("feedScope", () => {
     expect(
       feedScope({ workerUrl: "https://", fetcherModule: "/f.js" }, "not-a-url"),
     ).toBe(JSON.stringify(["https://", "/f.js"]));
+  });
+
+  it("tells apart the workers of two document encodings", () => {
+    // The SharedWorker constructor encodes a query in the document's
+    // encoding, as an anchor does: one string names two workers.
+    const worker = { workerUrl: "/w.js?build=\u00e9", fetcherModule: "/f.js" };
+    const scopeIn = (encoded: string, base?: string) => {
+      vi.stubGlobal("document", {
+        baseURI: page,
+        createElement: () => ({
+          set href(_: string) {},
+          get href() {
+            return `https://example.com/w.js?build=${encoded}`;
+          },
+        }),
+      });
+      return feedScope(worker, base);
+    };
+    const scopeOf = (encoded: string) =>
+      JSON.stringify([`https://example.com/w.js?build=${encoded}`, "/f.js"]);
+    expect(scopeIn("%E9")).toBe(scopeOf("%E9"));
+    expect(scopeIn("%C3%A9")).toBe(scopeOf("%C3%A9"));
+    // A given base is resolved without the document, always as UTF-8.
+    expect(scopeIn("%E9", page)).toBe(scopeOf("%C3%A9"));
   });
 
   it("is one scope for every page without a worker URL", () => {

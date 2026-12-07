@@ -4,10 +4,10 @@
 //
 // One tab holds the feed, elected with a Web Lock among the tabs of one
 // worker generation: when it closes, the lock passes to a waiting tab, which
-// starts the source again. During a deploy, tabs of the old and the new one
-// run two SharedWorkers on one origin (N125), and a put into one never
-// reaches the other, so each generation has a lock, a channel and a holder
-// of its own (feedScope).
+// starts the source again. During a deploy that starts a new worker, tabs of
+// the old and the new one run two SharedWorkers on one origin (N125), and a
+// put into one never reaches the other, so each generation has a lock, a
+// channel and a holder of its own (feedScope).
 // The holder brings each new bar into the cache. With a SharedWorker every
 // tab reads the one cache the holder filled, and the cache's cacheChanged
 // event tells every tab, the holder's own included, where new bars landed
@@ -81,16 +81,35 @@ export interface WorkerIdentity {
  * of one module start two workers. The name also holds the library's
  * version, which the package does not export; a hashed worker URL changes
  * with it.
+ *
+ * In a page the URL's query is encoded in the document's encoding, as the
+ * SharedWorker constructor encodes it. With a `base`, or without a DOM,
+ * `new URL` encodes it as UTF-8, which can differ from the worker's URL
+ * when the page is in another encoding and the query is not ASCII.
  */
 export function feedScope(
   { workerUrl = "", fetcherModule = "" }: WorkerIdentity,
-  base: string = document.baseURI,
+  base?: string,
 ): string {
   let url = String(workerUrl);
+  const page =
+    base === undefined && typeof document !== "undefined"
+      ? document
+      : undefined;
+  const from = page === undefined ? base : page.baseURI;
   try {
     // An empty URL resolves to the page's own, query included, and would
     // part tabs that differ only in what they show.
-    if (url !== "") url = new URL(url, base).href;
+    if (url !== "") {
+      if (typeof page?.createElement === "function") {
+        // Only an anchor applies the document's encoding.
+        const anchor = page.createElement("a");
+        anchor.href = url;
+        url = anchor.href;
+      } else {
+        url = new URL(url, from).href;
+      }
+    }
   } catch {
     // A URL that does not parse starts no worker, and the client falls back
     // to in-process: the feed must not throw where the client goes on.
