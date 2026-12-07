@@ -10,6 +10,7 @@
 export type { CacheHandle } from "../client/cache";
 export type { TscacheClient } from "../client/client";
 export { createClient } from "../client/client";
+export { HostingError } from "../client/hosting";
 
 export type { ConfigErrorCode, PutErrorCode } from "../errors";
 export {

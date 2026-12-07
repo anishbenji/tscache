@@ -30,8 +30,9 @@ each hosting in turn.
   recorded and later emitted as a `modeFallback` event (`from`, `to`, `reason`).
 - **Any other error rejects `createClient`**, whichever hosting raised it: a `ProtocolMismatchError`, or
   the `TscacheError` an `init-err` carries back when the fetcher module fails to load.
-- **The last hosting has nowhere to step down to.** When the in-process hosting fails, for example
-  because its chunk cannot be loaded, `createClient` rejects with its `HostingError`.
+- **The last hosting has nowhere to step down to.** When the in-process hosting fails
+  because its chunk cannot be loaded, `createClient` rejects with its `HostingError`, which
+  `@anishbenji/tscache` exports ([Errors](/usage/errors)).
 
 The `modeFallback` events are emitted on the next macrotask after `createClient` resolves, so a listener
 added right after `await createClient(...)` still receives them. `client.mode` names the hosting that

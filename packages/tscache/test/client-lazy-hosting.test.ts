@@ -185,4 +185,30 @@ describe("a chunk that fails to load fails the hosting", () => {
       /in-process hosting could not be loaded/,
     );
   });
+
+  it.each([
+    ["the in-process pin", { mode: "in-process" }],
+    ["an exhausted chain", { workerUrl: "/w.js" }],
+  ] as const)(
+    "%s rejects with the HostingError the main entry exports",
+    async (_, options) => {
+      vi.stubGlobal("SharedWorker", undefined);
+      vi.stubGlobal("Worker", undefined);
+      loads.failure = new TypeError(
+        "Failed to fetch dynamically imported module",
+      );
+      // One import for the function and the classes: instanceof holds only
+      // within one module registry, and beforeEach starts a new one.
+      const { createClient, HostingError, TscacheError } = await import(
+        "../src/entries/index"
+      );
+      const rejected = await createClient(options).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(rejected).toBeInstanceOf(HostingError);
+      expect(rejected).toBeInstanceOf(TscacheError);
+      expect((rejected as Error).name).toBe("HostingError");
+    },
+  );
 });
