@@ -4,7 +4,7 @@
 #   scripts/codex-review.sh <NN>                         review (prompt C)
 #   scripts/codex-review.sh <NN> --adversarial "<focus>" adversarial review (prompt D)
 #   scripts/codex-review.sh <NN> --ci-only               run CI and write HEAD-bound stamp only
-#   scripts/codex-review.sh <NN> --reuse-ci              reuse HEAD-bound CI stamp (exit 79 if stale/dirty)
+#   scripts/codex-review.sh <NN> --reuse-ci              reuse the CI stamp (exit 79 if check-ci-stamp.sh rejects it)
 #   scripts/codex-review.sh <NN> [...] --print-prompt    print the prompt only
 #
 # NN is the step number: two digits (07, 42), or three or more without a
@@ -74,31 +74,13 @@ ci_report="(not run: --print-prompt)"
 if ! $print_only; then
   mkdir -p "$out_dir"
   if $reuse_ci; then
-    git_dir=$(git rev-parse --git-dir)
-    stamp="$git_dir/ci-verified-stamp"
-    tail_log="$git_dir/ci-verified-tail.log"
-    dirty=$(git status --porcelain --untracked-files=all)
-    if [[ -n "$dirty" ]]; then
-      echo "codex-review --reuse-ci: working tree is not clean; re-run CI" >&2
+    tail_log="$(git rev-parse --git-dir)/ci-verified-tail.log"
+    verified=$(bash scripts/check-ci-stamp.sh --any-exit) &&
+      read -r s_exit cur_head <<<"$verified" && [[ -n "$cur_head" ]] || {
+      echo "codex-review --reuse-ci: no reusable CI stamp; run --ci-only on a clean tree first" >&2
       exit 79
-    fi
-    if [[ ! -f "$stamp" || -L "$stamp" ]]; then
-      echo "codex-review --reuse-ci: missing $stamp; run --ci-only first" >&2
-      exit 79
-    fi
-    cur_head=$(git rev-parse HEAD)
-    s_head="" s_exit=""
-    while IFS='=' read -r k v; do
-      case "$k" in
-        head) s_head=$v ;;
-        exit) s_exit=$v ;;
-      esac
-    done <"$stamp"
-    if [[ -z "$s_head" || "$s_head" != "$cur_head" || ! "$s_exit" =~ ^[0-9]+$ ]]; then
-      echo "codex-review --reuse-ci: stamp head ($s_head) does not match HEAD ($cur_head)" >&2
-      exit 79
-    fi
-    ci_status=$([[ $s_exit -eq 0 ]] && echo PASS || echo FAIL)
+    }
+    ci_status=$([[ "$s_exit" == "0" ]] && echo PASS || echo FAIL)
     tail_text=""
     if [[ -f "$tail_log" && ! -L "$tail_log" ]]; then
       tail_text=$(tail -n 30 "$tail_log")
