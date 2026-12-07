@@ -46,6 +46,18 @@ function frames(): { frame: Frame; run(): void; count(): number } {
   };
 }
 
+/** One macrotask: every microtask queued before it has run. */
+function turn(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(0);
+  });
+}
+
 /** `ranges`, with each read of a bound counted: a cost no clock measures. */
 function counted(ranges: Range[]): { ranges: Range[]; reads(): number } {
   let reads = 0;
@@ -111,15 +123,6 @@ describe("ViewReads and evicted ranges", () => {
     /** Runs frames until none is queued: what the view does by itself. */
     async function settle(): Promise<void> {
       // Each answer here resolves in microtasks, so one macrotask ends them.
-      const turn = () =>
-        new Promise<void>((resolve) => {
-          const { port1, port2 } = new MessageChannel();
-          port1.onmessage = () => {
-            port1.close();
-            resolve();
-          };
-          port2.postMessage(0);
-        });
       await turn();
       for (let i = 0; clock.count() > 0; i++) {
         if (i === 20) throw new Error("the view reads in a loop");
@@ -277,11 +280,11 @@ describe("ViewReads and evicted ranges", () => {
   );
 
   /** A view whose refill waits for its frame. */
-  async function refillQueued(parts: Range[] = [page]) {
+  async function refillQueued(parts: Range[] = [page], evicted = parts) {
     const v = scripted();
     await v.read("fetch");
     v.missing(...parts);
-    v.emit({ evicted: parts });
+    v.emit({ evicted });
     v.emit({ written: [tail] });
     v.clock.run();
     await until(() => v.clock.count() === 1);
@@ -392,6 +395,44 @@ describe("ViewReads and evicted ranges", () => {
     expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
   });
 
+  it.each<{ side: string; missing: Range; evicted: Range; written: Range }>([
+    {
+      side: "before",
+      missing: page,
+      evicted: { start: 0, end: 130 },
+      written: { start: 0, end: 90 },
+    },
+    {
+      side: "after",
+      missing: { start: 170, end: 200 },
+      evicted: { start: 170, end: 300 },
+      written: { start: 210, end: 300 },
+    },
+  ])(
+    "a write $side the view leaves the refill of an eviction that reaches there in place",
+    async ({ missing, evicted, written }) => {
+      const v = await refillQueued([missing], [evicted]);
+      v.emit({ written: [written] });
+      await v.settle();
+      expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
+    },
+  );
+
+  it("a write to what a narrowing cache-only move left leaves the refill in place", async () => {
+    const v = scripted();
+    await v.read("fetch");
+    v.emit({ evicted: [shown] });
+    const narrow = { start: 130, end: 170 };
+    v.move(narrow);
+    v.missing(narrow);
+    await v.read("cache");
+    await until(() => v.clock.count() === 1);
+    v.emit({ written: [{ start: 100, end: 120 }] });
+    v.emit({ written: [{ start: 180, end: 200 }] });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
+  });
+
   it("a refill taken back for one part is queued again for another still missing", async () => {
     const other = { start: 150, end: 170 };
     const v = await refillQueued([page, other]);
@@ -403,7 +444,7 @@ describe("ViewReads and evicted ranges", () => {
     expect(v.reads).toEqual(["fetch", "cache", "cache", "fetch"]);
   });
 
-  it("a cache-only move to an invalid range rejects and leaves the refill waiting", async () => {
+  it("a cache-only move to an invalid range rejects and leaves the refill to the next valid one", async () => {
     const v = await refillQueued();
     const invalid = { start: 200, end: 100 };
     const rejecting = {
@@ -413,10 +454,13 @@ describe("ViewReads and evicted ranges", () => {
     v.move(invalid);
     const { answer } = v.views.read(rejecting, invalid, "client", "cache");
     await expect(answer).rejects.toBeInstanceOf(InvalidRangeError);
+    // A frame left here would read the invalid range again.
+    expect(v.clock.count()).toBe(0);
 
     v.move(shown);
+    await v.read("cache");
     await v.settle();
-    expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
+    expect(v.reads).toEqual(["fetch", "cache", "cache", "fetch"]);
   });
 
   it("a cache-only read of a wider range queues the refill again", async () => {
@@ -969,8 +1013,8 @@ describe("a vanilla series under a real memory budget", () => {
     expect(failures.splice(0)).toEqual([expect.any(InvalidRangeError)]);
   });
 
-  /** A view whose refill is in flight, held until `release` is called. */
-  async function refilling() {
+  /** A view whose refill waits for its frame. */
+  async function refillQueued() {
     const c = await charted(4);
     c.chart.show(shown);
     await until(() => c.answers.length === 1);
@@ -979,11 +1023,39 @@ describe("a vanilla series under a real memory budget", () => {
     await other.get({ start: 0, end: 7 });
     expect(c.evictions).toEqual([{ start: 0, end: 3 }]);
 
-    const release = holdFetches();
     await c.cache.put({ timestamps: [11], fields: { value: [99] } });
     const drawn = c.answers.length;
     c.clock.run();
     await until(() => c.answers.length > drawn && c.clock.count() === 1);
+    expect(c.fetches()).toBe(1);
+    return c;
+  }
+
+  it("refresh() of an invalid range fails once and keeps the waiting refill for a valid one", async () => {
+    const c = await refillQueued();
+    c.chart.refresh({ start: 200, end: 100 });
+    await until(() => failures.length === 1);
+    c.clock.run();
+    // The same two calls as a read of the view, so they are answered after
+    // one that the frame had started; the turn lets its failure be reported.
+    const cache = await c.client.cache(cacheConfig("view"));
+    await cache.get(shown, { cacheOnly: true });
+    await turn();
+    expect(failures.splice(0)).toEqual([expect.any(InvalidRangeError)]);
+    expect(c.fetches()).toBe(1);
+
+    const drawn = c.answers.length;
+    c.chart.refresh(shown);
+    await until(() => c.answers.length > drawn && c.clock.count() === 1);
+    await c.settle();
+    expect(c.last().misses).toEqual([]);
+    expect(c.fetches()).toBe(2);
+  });
+
+  /** A view whose refill is in flight, held until `release` is called. */
+  async function refilling() {
+    const c = await refillQueued();
+    const release = holdFetches();
     c.clock.run();
     await until(() => c.fetches() === 2);
     const before = c.answers.length;

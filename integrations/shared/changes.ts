@@ -29,6 +29,16 @@ function overlaps(a: Range, b: Range): boolean {
   return a.start <= b.end && b.start <= a.end;
 }
 
+/** What of `list` lies in `within`: on the grid where both are. */
+function clip(list: readonly Range[], within: Range): Range[] {
+  return list
+    .filter((part) => overlaps(part, within))
+    .map(({ start, end }) => ({
+      start: Math.max(start, within.start),
+      end: Math.min(end, within.end),
+    }));
+}
+
 // The three functions below take lists that are ascending and disjoint, as
 // an event's ranges and an answer's misses are, and walk them side by side:
 // fragmented coverage can put thousands of ranges in one event, and every
@@ -628,11 +638,14 @@ export class ViewReads {
     } catch {
       // An invalid range: `get` rejects with the same error, which the adapter
       // reports. Thrown here, it would leave `read` before there is a promise.
+      // A refill left waiting would read the invalid range again, fail again
+      // and use up the one fetch; the noted parts stay for the next valid range.
+      if (this.#watch.withdrawRefill()) this.#refilled = false;
       return;
     }
     // Queued for the range before, it would fetch this one whatever it misses.
     if (this.#watch.withdrawRefill()) this.#refilled = false;
-    this.#evicted = this.#evicted.filter((part) => overlaps(part, shown));
+    this.#evicted = clip(this.#evicted, shown);
   }
 
   #noteEvicted({ written, removed, cleared, evicted = [] }: Changed): void {
@@ -667,7 +680,8 @@ export class ViewReads {
     const used = this.#refilled && !this.#watch.refillWaiting;
     if (used || range === undefined) return;
     const shown = snapRange(range, interval, alignmentOffset);
-    const parts = evicted.filter((part) => overlaps(part, shown));
+    // Cut to the view, or a write beside it would take back a waiting refill.
+    const parts = clip(evicted, shown);
     if (parts.length > 0) this.#evicted = union(this.#evicted, parts);
   }
 
