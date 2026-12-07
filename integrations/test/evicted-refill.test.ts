@@ -409,7 +409,7 @@ describe("ViewReads and evicted ranges", () => {
     const rejecting = {
       ...v.handle,
       get: () => Promise.reject(new InvalidRangeError("start > end")),
-    } as CacheHandle;
+    } as unknown as CacheHandle;
     v.move(invalid);
     const { answer } = v.views.read(rejecting, invalid, "client", "cache");
     await expect(answer).rejects.toBeInstanceOf(InvalidRangeError);
