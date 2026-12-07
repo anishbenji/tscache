@@ -1,6 +1,6 @@
 # Step 173 — integrations fetch evicted bars back after a cache-only re-read
 
-Branch: `fix/173-integrations-evicted-refetch` · Reviewer: Codex (gpt-6.2-sol) · Rounds: 4 · Status: round 4 fixed, awaiting round 5
+Branch: `fix/173-integrations-evicted-refetch` · Reviewer: Codex (gpt-6.2-sol) · Rounds: 5 · Status: settled [p2-settled] · Verdict after triage: merge
 
 ## Scope
 
@@ -206,4 +206,14 @@ Why the review before the gate missed them (`review-settle.md` §3):
 
 Convergence (`docs/workflow.md`, Review loop, 7): the refill drew findings in a fourth round running. Both fixes complete the rule of decision 186 rather than add a case: a move to another range takes the refill back, now an invalid one too, and only what cuts a part of the view does. They follow the director's brief for round 4; a further decision on the area is the director's, and none is recorded here.
 
-Outside these findings, and read from the code, not tested: a fetch that a removal asked for, still waiting for its frame, is not taken back by a `refresh()` of an invalid range, so that frame reads the invalid range and `fail` hears it a second time. Not changed here.
+Outside these findings, and read from the code, not tested: a fetch that a removal asked for, still waiting for its frame, is not taken back by a `refresh()` of an invalid range, so that frame reads the invalid range and `fail` hears it a second time; likewise, an invalid `refresh()` whose frame runs before `connection.cache()` resolves can issue one extra rejecting cache-only read, though `fail()` still runs once (R5-2). Not changed here.
+
+## Round 5 triage
+
+Codex on `2992d6f5`: 0 P0, 1 P1, 3 P2, 1 nit, verdict merge after fixes. Check (Fable 5.2, `check-5.md`): 1 valid P3, 2 partly P3, 1 invalid, 1 decision nit. Settled [p2-settled].
+
+- **R5-1** (P1, checked as P3): no calendar refill test. Added one over the 23-hour New York slot of 7–8 March.
+- **R5-2** (P2, checked as P3): an invalid `refresh()` can read twice. Documented beside the note above, not changed.
+- **R5-3** (P2, invalid): separate evictions copy the range list. Already settled as R1-4; no new fact.
+- **R5-4** (P2, checked as P3): the changelog overstated when refills resume. Tightened.
+- **Nit** (decision): `8ee61fdf` fails the integrations type check until `b830d315`. Recorded; history left intact.

@@ -82,7 +82,7 @@ describe("ViewReads and evicted ranges", () => {
   const tail: Range = { start: 200, end: 200 };
 
   /** A view of a cache whose events and answers the test writes itself. */
-  function scripted() {
+  function scripted(interval: CacheConfig["interval"] = 10) {
     let listener: (event: Changed) => void = () => {};
     let range: Range = shown;
     let owner: unknown = "client";
@@ -109,7 +109,7 @@ describe("ViewReads and evicted ranges", () => {
     const clock = frames();
     const views = new ViewReads({
       shown: () => range,
-      interval: 10,
+      interval,
       reread: () => void read(),
       frame: clock.frame,
     });
@@ -203,6 +203,19 @@ describe("ViewReads and evicted ranges", () => {
     v.missing(edge);
     v.emit({ evicted: [{ start: 0, end: 100 }] });
     v.emit({ written: [tail] });
+    await v.settle();
+    expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
+  });
+
+  it("keeps the rest of a calendar eviction across a clock change", async () => {
+    // New York opens at 14:30Z on 7 March and 13:30Z on the 8th: 23 hours.
+    const v = scripted({ unit: "day", zone: "America/New_York", at: "09:30" });
+    const open = (day: number) => Date.UTC(2026, 2, day, day < 8 ? 14 : 13, 30);
+    v.move({ start: open(6), end: open(10) });
+    await v.read("fetch");
+    v.missing({ start: open(8), end: open(8) });
+    v.emit({ evicted: [{ start: open(7), end: open(8) }] });
+    v.emit({ written: [{ start: open(7), end: open(7) }] });
     await v.settle();
     expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
   });

@@ -12,9 +12,11 @@ may break the API, a patch release never does.
 - In the framework integrations, a chart no longer keeps a gap where the
   memory budget evicted bars it was showing. After the next live bar or other
   write in its range, the chart fetches the evicted bars again. It does this
-  at most once until it is next given a range or a new client, so charts that
-  do not fit the budget do not fetch in a loop; bars evicted after that stay
-  missing until then. The integrations are source to copy: take the new
+  at most once until the chart's next fetching read of its own (a new range or
+  a new client; in the vanilla integration `show()`, not `refresh()`), so
+  charts that do not fit the budget do not fetch in a loop; bars evicted after
+  that stay missing until then, as do bars evicted after a new dataset version
+  cleared the cache. The integrations are source to copy: take the new
   `integrations/shared/changes.ts` to get the fix.
 - In the vanilla integration, `refresh(range)` no longer drops a new range
   while the chart is fetching, which could leave the last live bar off the
