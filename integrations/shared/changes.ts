@@ -5,8 +5,11 @@
 // cleared or withdrew coverage over the view, it reads with a fetch;
 // otherwise from the cache alone. A fetching read after every event would
 // loop over a volatile tail: the fetch writes, the write sends an event,
-// the event fetches again. A framework adapter calls `follow` with each
-// client's cache handle and turns `reread` into its own reactivity.
+// the event fetches again. One fetch is added to that rule, at most once
+// each time the view is shown: for a part the memory budget evicted, once a
+// read from the cache alone shows it missing (`ViewReads`, 6). A framework
+// adapter calls `follow` with each client's cache handle and turns `reread`
+// into its own reactivity.
 
 import type {
   CacheHandle,
@@ -24,6 +27,96 @@ export type Reread = "fetch" | "cache";
 
 function overlaps(a: Range, b: Range): boolean {
   return a.start <= b.end && b.start <= a.end;
+}
+
+/** What of `list` lies in `within`: on the grid where both are. */
+function clip(list: readonly Range[], within: Range): Range[] {
+  return list
+    .filter((part) => overlaps(part, within))
+    .map(({ start, end }) => ({
+      start: Math.max(start, within.start),
+      end: Math.min(end, within.end),
+    }));
+}
+
+// The three functions below take lists that are ascending and disjoint, as
+// an event's ranges and an answer's misses are, and walk them side by side:
+// fragmented coverage can put thousands of ranges in one event, and every
+// view hears it on the page's main thread (step 173, security lane S1.1).
+
+/** Whether a range of `a` overlaps one of `b`. */
+function meet(a: readonly Range[], b: readonly Range[]): boolean {
+  let at = 0;
+  for (const range of a) {
+    while (at < b.length && (b[at] as Range).end < range.start) at++;
+    const next = b[at];
+    if (next === undefined) return false;
+    if (next.start <= range.end) return true;
+  }
+  return false;
+}
+
+/** The ranges of `a` and `b` as one such list, overlapping ones joined. */
+function union(a: readonly Range[], b: readonly Range[]): Range[] {
+  const joined: Range[] = [];
+  const add = ({ start, end }: Range) => {
+    const last = joined.at(-1);
+    if (last === undefined || last.end < start) joined.push({ start, end });
+    else last.end = Math.max(last.end, end);
+  };
+  let at = 0;
+  for (const range of b) {
+    const { start } = range;
+    for (; at < a.length && (a[at] as Range).start <= start; at++) {
+      add(a[at] as Range);
+    }
+    add(range);
+  }
+  for (; at < a.length; at++) add(a[at] as Range);
+  return joined;
+}
+
+/**
+ * What `cuts` leaves of `list`. The pieces end on grid points: an end 1 ms
+ * beside a cut could leave a piece that holds no bar and still overlaps a
+ * miss around it.
+ */
+function subtract(
+  list: readonly Range[],
+  cuts: readonly Range[],
+  interval: number | CalendarInterval,
+): Range[] {
+  const left: Range[] = [];
+  let at = 0;
+  for (const { start, end } of list) {
+    while (at < cuts.length && (cuts[at] as Range).end < start) at++;
+    let cursor = start;
+    // A cut that reaches past this range stays for the next one.
+    for (let i = at; i < cuts.length && cursor <= end; i++) {
+      const cut = cuts[i] as Range;
+      if (cut.start > end) break;
+      if (cut.start > cursor) {
+        left.push({ start: cursor, end: slotBefore(cut.start, interval) });
+      }
+      cursor = slotAfter(cut.end, interval);
+    }
+    if (cursor <= end) left.push({ start: cursor, end });
+  }
+  return left;
+}
+
+/** The grid point before `t`, a grid point itself, whatever the offset is. */
+function slotBefore(t: number, interval: number | CalendarInterval): number {
+  return typeof interval === "number"
+    ? t - interval
+    : slotStart(t - 1, interval);
+}
+
+/** The grid point after `t`, a grid point itself, whatever the offset is. */
+function slotAfter(t: number, interval: number | CalendarInterval): number {
+  return typeof interval === "number"
+    ? t + interval
+    : nextSlotStart(t, interval);
 }
 
 /** A cache's grid, as its config names it: a fixed or a calendar interval. */
@@ -86,6 +179,8 @@ export interface ChangeWatchOptions {
   grid: Grid;
   /** Reads the shown range again; called at most once per frame. */
   reread(how: Reread): void;
+  /** Hears every event, before any read it asks for is scheduled. */
+  heard?(event: Changed): void;
   /**
    * Read the cache alone once after each new subscription, for an adapter
    * that subscribes only after its first read went out: a change between
@@ -111,6 +206,11 @@ export class ChangeWatch {
   #unsubscribe: () => void = () => {};
   /** The frame's read so far, while one is scheduled. */
   #pending: Reread | undefined;
+  /**
+   * Whether that read is to fetch evicted parts too. Apart from `#pending`,
+   * so withdrawing it leaves a fetch that a removal asked for.
+   */
+  #refill = false;
   #cancel: () => void = () => {};
 
   constructor(options: ChangeWatchOptions) {
@@ -134,6 +234,7 @@ export class ChangeWatch {
     const release = this.#unsubscribe;
     this.#cache = cache;
     this.#unsubscribe = cache.on("cacheChanged", (event) => {
+      this.#options.heard?.(event);
       const shown = this.#options.shown();
       const how =
         shown === undefined
@@ -148,16 +249,17 @@ export class ChangeWatch {
   /**
    * The view started a read of its own (a new range, a refresh), after the
    * events so far arrived: that read shows them, so a cache-only read the
-   * frame would make is dropped, and a fetching one too when this read
-   * fetches. Port messages arrive in order, so nothing the dropped read
+   * frame would make is dropped, and a fetching one (a refill too) when this
+   * read fetches. Port messages arrive in order, so nothing the dropped read
    * would show is missing from this one.
    */
   started(fetching: boolean): void {
     if (this.#pending === undefined) return;
-    if (this.#pending === "fetch" && !fetching) return;
+    if ((this.#pending === "fetch" || this.#refill) && !fetching) return;
     this.#cancel();
     this.#cancel = () => {};
     this.#pending = undefined;
+    this.#refill = false;
   }
 
   /** Stops listening; a read scheduled for the frame is dropped. */
@@ -167,6 +269,28 @@ export class ChangeWatch {
     this.#cache = undefined;
     this.#cancel();
     this.#pending = undefined;
+    this.#refill = false;
+  }
+
+  /** Whether a refill waits for its frame, so it can still be taken back. */
+  get refillWaiting(): boolean {
+    return this.#refill;
+  }
+
+  /** Has the next frame's read fetch, unless `withdrawRefill` comes first. */
+  scheduleRefill(): void {
+    this.#refill = true;
+    this.schedule("cache");
+  }
+
+  /**
+   * Takes back a refill whose frame has not run; returns whether there was
+   * one. The frame still reads: as its events ask, or the cache alone.
+   */
+  withdrawRefill(): boolean {
+    const queued = this.#refill;
+    this.#refill = false;
+    return queued;
   }
 
   /** Schedules a read of `how` for the next frame, as an event would. */
@@ -177,8 +301,9 @@ export class ChangeWatch {
     }
     this.#pending = how;
     this.#cancel = this.#frame(() => {
-      const read = this.#pending;
+      const read = this.#refill ? "fetch" : this.#pending;
       this.#pending = undefined;
+      this.#refill = false;
       this.#cancel = () => {};
       if (read !== undefined) this.#options.reread(read);
     });
@@ -202,12 +327,6 @@ export function keepFailures(
   next: GetResult,
   interval: number | CalendarInterval,
 ): GetResult {
-  // The grid point before one, and the grid point after one. A miss is
-  // aligned to the grid, whatever the cache's alignmentOffset is.
-  const before = (t: number) =>
-    typeof interval === "number" ? t - interval : slotStart(t - 1, interval);
-  const after = (t: number) =>
-    typeof interval === "number" ? t + interval : nextSlotStart(t, interval);
   const labelled = (previous?.misses ?? []).filter(
     (miss) => miss.reason !== "uncached",
   );
@@ -226,11 +345,11 @@ export function keepFailures(
       if (start > cursor) {
         misses.push({
           ...miss,
-          range: { start: cursor, end: before(start) },
+          range: { start: cursor, end: slotBefore(start, interval) },
         });
       }
       misses.push({ ...label, range: { start, end } });
-      cursor = after(end);
+      cursor = slotAfter(end, interval);
     }
     if (cursor <= miss.range.end) {
       misses.push({ ...miss, range: { start: cursor, end: miss.range.end } });
@@ -378,6 +497,23 @@ export interface ViewReadsOptions {
  *    applied that answer before the view reads again; a cache-only read
  *    started meanwhile already shows it.
  * 5. A cache-only answer keeps the failure labels of the answer before it.
+ * 6. An eviction alone reads nothing (N99): the view's copy is still right.
+ *    When a later cache-only answer misses a part that was evicted, the
+ *    view fetches its range through the frame, at most once until the
+ *    application next asks for a fetching read (a new range, a new client,
+ *    the same range shown again). Without that bound, views that do not fit
+ *    the memory budget together, or one that does not fit it alone, would
+ *    evict and fetch in turn for ever. A miss with another cause, a new
+ *    dataset version above all, is not fetched (N84): a clear also takes
+ *    back a fetch still waiting for its frame, which then does not count,
+ *    and evictions after it are not refilled until the view's next fetching
+ *    read, since that fetch would ask for what the clear emptied too.
+ *    Nor is a miss fetched in a part written or withdrawn since its
+ *    eviction, as the cache itself forgets that eviction (N104): that too
+ *    takes back a waiting fetch. So does a cache-only read of another range,
+ *    which keeps only the evictions over the new range. After either, the
+ *    next cache-only answer says whether an evicted part is still missing,
+ *    so evictions are noted while a fetch waits.
  *
  * The adapter's part is only framework glue: calling `read` from its
  * reactivity, applying latest-wins, and calling `dispose` on teardown.
@@ -394,6 +530,17 @@ export class ViewReads {
   readonly #hold: ChangeHold;
   /** The answer of the latest read started, once it resolved. */
   #landed: Promise<GetResult> | undefined;
+  /**
+   * Evicted parts of the view that no fetching read has asked for and that
+   * were not written or withdrawn since: ascending and disjoint, so a hidden tab, which
+   * reads nothing, holds no more of them than there are bars. A cache-only
+   * move drops those outside the new range, so a sliding view gathers none.
+   */
+  #evicted: Range[] = [];
+  /** Whether the cache was cleared since the last fetching read (6). */
+  #afterClear = false;
+  /** Whether the fetch for evicted parts is used up (6). */
+  #refilled = false;
   #disposed = false;
 
   constructor(options: ViewReadsOptions) {
@@ -407,6 +554,7 @@ export class ViewReads {
         alignmentOffset: options.alignmentOffset ?? 0,
       },
       reread: (how) => this.#ask(how),
+      heard: (event) => this.#noteEvicted(event),
       ...(options.frame === undefined ? {} : { frame: options.frame }),
     });
   }
@@ -433,9 +581,13 @@ export class ViewReads {
       this.#howFor !== undefined &&
       this.#howFor.start === range.start &&
       this.#howFor.end === range.end;
-    const cacheOnly =
-      mode === "cache" ||
-      (mode === "auto" && same && decided && this.#how === "cache");
+    const asked = mode === "auto" && same && decided ? this.#how : undefined;
+    const cacheOnly = mode === "cache" || asked === "cache";
+    // Only the application's own fetching read allows another refill. A
+    // change's fetch does not, the refill itself included; nor does a
+    // cache-only read of a wider range, which a live feed makes on every bar.
+    if (!cacheOnly && asked === undefined) this.#refilled = false;
+    if (cacheOnly && !same) this.#moved(range);
     this.#how = undefined;
     this.#howFor = undefined;
     this.#last = { start: range.start, end: range.end, owner };
@@ -444,6 +596,11 @@ export class ViewReads {
         if (!this.#disposed) {
           this.#watch.follow(handle);
           this.#watch.started(!cacheOnly);
+          // This read fetches whatever was evicted before it.
+          if (!cacheOnly) {
+            this.#evicted = [];
+            this.#afterClear = false;
+          }
         }
         return handle.get(range, { cacheOnly });
       });
@@ -452,13 +609,91 @@ export class ViewReads {
       : get();
     this.#landed = answer;
     this.#hold.started({ fetching: !cacheOnly, answer });
+    if (cacheOnly) {
+      answer.then(
+        (result) => {
+          // A read started since shows, or fetches, what this one misses.
+          if (this.#landed === answer) this.#refill(result);
+        },
+        // The adapter reports the failure.
+        () => {},
+      );
+    }
     return { cacheOnly, answer };
   }
 
   /** Stops following the cache; a read scheduled for the frame is dropped. */
   dispose(): void {
     this.#disposed = true;
+    this.#afterClear = false;
     this.#watch.dispose();
+  }
+
+  /** A cache-only read moves the view to `range`, whose answer decides anew. */
+  #moved(range: Range): void {
+    const { interval, alignmentOffset } = this.#options;
+    let shown: Range;
+    try {
+      shown = snapRange(range, interval, alignmentOffset);
+    } catch {
+      // An invalid range: `get` rejects with the same error, which the adapter
+      // reports. Thrown here, it would leave `read` before there is a promise.
+      // A refill left waiting would read the invalid range again, fail again
+      // and use up the one fetch; the noted parts stay for the next valid range.
+      if (this.#watch.withdrawRefill()) this.#refilled = false;
+      return;
+    }
+    // Queued for the range before, it would fetch this one whatever it misses.
+    if (this.#watch.withdrawRefill()) this.#refilled = false;
+    this.#evicted = clip(this.#evicted, shown);
+  }
+
+  #noteEvicted({ written, removed, cleared, evicted = [] }: Changed): void {
+    const { interval, alignmentOffset } = this.#options;
+    // What a clear removed is missing because of the clear, whatever was
+    // evicted before it: N84 leaves it to the next ordinary read.
+    if (cleared) {
+      this.#afterClear = true;
+      this.#evicted = [];
+      // A refill still waiting would fetch those misses. It has fetched
+      // nothing yet, so the view keeps its one fetch.
+      if (this.#watch.withdrawRefill()) this.#refilled = false;
+    }
+    // A refill reads the whole view, so one for a part evicted since the
+    // clear, by the clearing write itself even, would fetch those misses too.
+    if (this.#afterClear) return;
+    // Before this event's own evictions: the budget is enforced after the
+    // write (N99), so a part in both lists is gone.
+    let cut = false;
+    for (const gone of [written, removed]) {
+      if (meet(this.#evicted, gone)) {
+        this.#evicted = subtract(this.#evicted, gone, interval);
+        cut = true;
+      }
+    }
+    // A refill still waiting may have been for that part alone. Its frame
+    // stays: a cache-only answer there queues it again if another is missing.
+    if (cut && this.#watch.withdrawRefill()) this.#refilled = false;
+    const range = this.#options.shown();
+    // A waiting refill can still be taken back, and the answer that then
+    // decides needs the evictions since it was queued.
+    const used = this.#refilled && !this.#watch.refillWaiting;
+    if (used || range === undefined) return;
+    const shown = snapRange(range, interval, alignmentOffset);
+    // Cut to the view, or a write beside it would take back a waiting refill.
+    const parts = clip(evicted, shown);
+    if (parts.length > 0) this.#evicted = union(this.#evicted, parts);
+  }
+
+  /** Fetches the view once if `result` misses a part that was evicted. */
+  #refill({ misses }: GetResult): void {
+    if (this.#disposed || this.#refilled) return;
+    const uncached = misses
+      .filter((miss) => miss.reason === "uncached")
+      .map((miss) => miss.range);
+    if (!meet(uncached, this.#evicted)) return;
+    this.#refilled = true;
+    this.#watch.scheduleRefill();
   }
 
   #ask(how: Reread): void {
