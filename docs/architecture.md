@@ -369,6 +369,7 @@ class ProtocolMismatchError extends TscacheError {
   clientProtocol: number;
   workerProtocol: number;
 }
+class HostingError extends TscacheError {} // no hosting left: the in-process chunk failed to load (§4.8)
 class AuthInvalidError extends TscacheError {
   // fetcher signal (canonical home: ./fetcher)
   readonly code: "tscache:auth-invalid"; // marker for cross-bundle detection

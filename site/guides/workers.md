@@ -19,8 +19,8 @@ A hosting **fails**, and the chain steps down with a `modeFallback` event, when 
 (a browser without `SharedWorker`, see [Browser support](#browser-support)), when the worker fires `error` before the handshake (the script
 failed to load or threw), when no hello arrives within `handshakeTimeoutMs`, or when a SharedWorker
 stops running after its hello but before the handshake completes (reason: "SharedWorker stopped running
-during the handshake"). When the last hosting
-fails, `createClient` rejects. A `ProtocolMismatchError` never steps down: it is a real
+during the handshake"). When the last hosting, in-process, fails because its chunk cannot be loaded,
+`createClient` rejects with a `HostingError`. A `ProtocolMismatchError` never steps down: it is a real
 incompatibility.
 
 `handshakeTimeoutMs` bounds only the wait for hello. Once the worker has said hello, it loads your

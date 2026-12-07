@@ -1,6 +1,7 @@
 import {
   ConfigError,
   createClient,
+  HostingError,
   InvalidRangeError,
   isAuthInvalidError,
   ProtocolMismatchError,
@@ -16,6 +17,9 @@ try {
     console.log(error.clientProtocol, error.workerProtocol);
   } else if (error instanceof ConfigError) {
     console.log("bad options:", error.message);
+  } else if (error instanceof HostingError) {
+    // No worker, and the in-process engine's chunk failed to load.
+    console.log("could not start:", error.message);
   } else {
     throw error; // TscacheError: e.g. the fetcher module failed to load
   }

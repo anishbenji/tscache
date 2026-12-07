@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { HostingError } from "../src/client/hosting";
+import { HostingError } from "../src/entries/index";
 import {
   AUTH_INVALID_CODE,
   AuthInvalidError,
@@ -21,6 +21,7 @@ describe("error taxonomy", () => {
       new PutError("x", { code: "misaligned", offenderIndex: 0 }),
       new ProtocolMismatchError("x", { clientProtocol: 1, workerProtocol: 2 }),
       new AuthInvalidError("x"),
+      new HostingError("x"),
     ];
     for (const e of errors) {
       expect(e).toBeInstanceOf(TscacheError);
@@ -60,8 +61,6 @@ describe("error taxonomy", () => {
         }),
     ],
     ["AuthInvalidError", AuthInvalidError, () => new AuthInvalidError("x")],
-    // Not exported, but createClient rejects with it at the end of the
-    // fallback chain, so its name is how an application recognises it.
     ["HostingError", HostingError, () => new HostingError("x")],
   ];
 
