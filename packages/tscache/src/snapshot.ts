@@ -216,16 +216,7 @@ function decodePayload(value: unknown, i: number): DenseSegmentPayload {
   };
 }
 
-/**
- * The snapshot an {@link encodeSnapshot} value carries. Checks the shape
- * (every array position, holes included) and the base64 only, and leaves
- * its input unchanged; whether the snapshot fits a cache (lengths, ordering,
- * alignment, schema) is `hydrate`'s check. Throws TscacheError for anything
- * else, and on a big-endian host.
- */
-export function decodeSnapshot(encoded: EncodedSnapshot): Snapshot {
-  requireLittleEndian();
-  const e: unknown = encoded;
+function decodeEnvelope(e: unknown): Snapshot {
   if (!isObject(e)) fail(`must be an object, got ${kindOf(e)}`);
   const format = checkFormat(e.format, "format");
   const fields = e.fields;
@@ -277,4 +268,23 @@ export function decodeSnapshot(encoded: EncodedSnapshot): Snapshot {
     snapshot.finalizedUntil = checkNumber(e.finalizedUntil, "finalizedUntil");
   }
   return snapshot;
+}
+
+/**
+ * The snapshot an {@link encodeSnapshot} value carries. Checks the shape
+ * (every array position, holes included) and the base64 only, and leaves
+ * its input unchanged; whether the snapshot fits a cache (lengths, ordering,
+ * alignment, schema) is `hydrate`'s check. Throws TscacheError for anything
+ * else, and on a big-endian host.
+ */
+export function decodeSnapshot(encoded: EncodedSnapshot): Snapshot {
+  requireLittleEndian();
+  try {
+    return decodeEnvelope(encoded);
+  } catch (error) {
+    if (error instanceof TscacheError) throw error;
+    // A revoked proxy or a getter threw. Its error is dropped, not kept as
+    // the cause: its text may carry the app's data, as in `kindOf`.
+    return fail("a value could not be read");
+  }
 }

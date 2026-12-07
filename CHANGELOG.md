@@ -16,6 +16,18 @@ may break the API, a patch release never does.
   `error instanceof HostingError` instead of comparing `error.name`
   ([Errors](https://anishbenji.github.io/tscache/usage/errors)).
 
+### Fixed
+
+- `decodeSnapshot` throws `TscacheError` for an input whose values cannot be
+  read (a revoked proxy, or an object with a getter that throws), as it does
+  for any other invalid input. It used to let the original error through; the
+  new message does not repeat that error's text, which could hold your data.
+- In the dedicated-worker and in-process modes, `clearAll()` no longer rejects
+  when the call that loads the persistence code throws an error instead of
+  returning a rejected promise. Like any other failed load, it now ends the
+  attempt to empty the stored data, and the in-memory caches are cleared as
+  before.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TscacheError } from "../src/errors";
 import { decodeSnapshot, encodeSnapshot } from "../src/snapshot";
 import type { EncodedSegmentPayload, EncodedSnapshot } from "../src/types";
 import { batch, cache } from "./cache-test-helpers";
@@ -336,5 +337,38 @@ describe("decodeSnapshot error text — step 146", () => {
       "invalid encoded snapshot: must be an object, got a function",
     );
     expect(message).not.toContain(marker);
+  });
+});
+
+describe("decodeSnapshot invalid input — step 177", () => {
+  it("A3 throws TscacheError for a revoked non-callable proxy", () => {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+
+    expect(() => decodeSnapshot(proxy as EncodedSnapshot)).toThrow(
+      TscacheError,
+    );
+  });
+
+  it("A3 throws TscacheError for a revoked proxy in coverage", () => {
+    const input = encodedFixture();
+    const { proxy, revoke } = Proxy.revocable(input.coverage, {});
+    input.coverage = proxy;
+    revoke();
+
+    expect(() => decodeSnapshot(input)).toThrow(TscacheError);
+  });
+
+  it("A3 throws TscacheError without exposing a throwing getter's message", () => {
+    const marker = "SNAPSHOT-GETTER-MARKER-177";
+    const input: EncodedSnapshot = {
+      ...encodedFixture(),
+      get version(): string {
+        throw new Error(marker);
+      },
+    };
+
+    expect.soft(() => decodeSnapshot(input)).toThrow(TscacheError);
+    expect(() => decodeSnapshot(input)).not.toThrow(marker);
   });
 });
