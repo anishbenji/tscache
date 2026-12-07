@@ -372,3 +372,59 @@ describe("decodeSnapshot invalid input — step 177", () => {
     expect(() => decodeSnapshot(input)).not.toThrow(marker);
   });
 });
+
+// Implementer tests. An `instanceof` check in the catch would read the thrown
+// value's prototype, which a proxy can refuse or trap, and would pass on a
+// TscacheError the input made itself.
+describe("decodeSnapshot values that throw — step 177", () => {
+  const secret = "SECRET-177";
+
+  it.each([
+    { name: "an Error", value: () => new Error(secret) },
+    {
+      name: "a revoked proxy",
+      value: () => {
+        const { proxy, revoke } = Proxy.revocable({}, {});
+        revoke();
+        return proxy;
+      },
+    },
+    {
+      name: "a proxy whose getPrototypeOf trap throws",
+      value: () =>
+        new Proxy(
+          {},
+          {
+            getPrototypeOf() {
+              throw new Error(secret);
+            },
+          },
+        ),
+    },
+    {
+      name: "a TscacheError of its own",
+      value: () => new TscacheError(secret),
+    },
+    {
+      name: "an object with TscacheError's prototype",
+      value: () =>
+        Object.create(TscacheError.prototype, { message: { value: secret } }),
+    },
+  ])(
+    "A3 replaces $name thrown by a getter with the fixed message and no cause",
+    ({ value }) => {
+      const input: EncodedSnapshot = {
+        ...encodedFixture(),
+        get version(): string {
+          throw value();
+        },
+      };
+
+      const error = thrown(() => decodeSnapshot(input));
+      expect(error.message).toBe(
+        "invalid encoded snapshot: a value could not be read",
+      );
+      expect(error.cause).toBeUndefined();
+    },
+  );
+});

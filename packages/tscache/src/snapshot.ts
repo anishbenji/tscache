@@ -15,8 +15,17 @@ import type {
   Snapshot,
 } from "./types";
 
+/**
+ * The errors `fail` made. `decodeSnapshot` tells them from what its input
+ * threw by identity: `instanceof` can run a proxy's trap, and accepts a
+ * TscacheError the input made.
+ */
+const ownErrors = new WeakSet<object>();
+
 function fail(message: string): never {
-  throw new TscacheError(`invalid encoded snapshot: ${message}`);
+  const error = new TscacheError(`invalid encoded snapshot: ${message}`);
+  ownErrors.add(error);
+  throw error;
 }
 
 /**
@@ -282,9 +291,11 @@ export function decodeSnapshot(encoded: EncodedSnapshot): Snapshot {
   try {
     return decodeEnvelope(encoded);
   } catch (error) {
-    if (error instanceof TscacheError) throw error;
-    // A revoked proxy or a getter threw. Its error is dropped, not kept as
-    // the cause: its text may carry the app's data, as in `kindOf`.
+    if (typeof error === "object" && error !== null && ownErrors.has(error)) {
+      throw error;
+    }
+    // Reading the input threw. That error is dropped, not kept as the cause:
+    // its text may carry the app's data, as in `kindOf`.
     return fail("a value could not be read");
   }
 }

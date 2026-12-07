@@ -10,7 +10,7 @@ Items A3 and D7 of the walkthrough's list of possible bugs.
 
 - **Contract:** architecture §2.8 says `decodeSnapshot` throws `TscacheError` for any input that is not an encoded snapshot.
 - **Cause:** the shape checks read the input directly. `Array.isArray` and property reads throw a native `TypeError` on a revoked proxy, at the root or nested, and a getter can throw any error. Nothing caught them, so the caller got the original error, including a getter's text.
-- **Fix** (`packages/tscache/src/snapshot.ts`): the checks moved unchanged into `decodeEnvelope`, and `decodeSnapshot` calls it in a `try`. A `TscacheError` is rethrown as it is, so every existing message is unchanged. Anything else becomes `invalid encoded snapshot: a value could not be read`. The original error is neither quoted nor kept as `cause`, for the reason step 146 gave: an app that logs the error would log its data.
+- **Fix** (`packages/tscache/src/snapshot.ts`): the checks moved unchanged into `decodeEnvelope`, and `decodeSnapshot` calls it in a `try`. An error made by the module's own `fail` is rethrown as it is, so every existing message is unchanged. It is recognised by identity, in the module-private `WeakSet` `ownErrors`, and not by `instanceof`: that check runs a thrown proxy's `getPrototypeOf` trap, throws on a revoked proxy, and accepts a `TscacheError` the input made. Anything else becomes `invalid encoded snapshot: a value could not be read`. The original error is neither quoted nor kept as `cause`, for the reason step 146 gave: an app that logs the error would log its data.
 
 ### D7 — a loader that throws made the clear-only `clearAll` reject
 
@@ -33,28 +33,30 @@ Contract tests, written by Codex before the fix:
   - `A3 throws TscacheError for a revoked proxy in coverage`
   - `A3 throws TscacheError without exposing a throwing getter's message`
 
-No other tests were added. Before the fix, these 5 of the 71 tests in the two files failed; with it, all 71 pass.
+Before the fix, these 5 of the 71 tests in the two files failed; with it, all 71 passed.
 
-Mutants, each applied by hand, run against the two files and restored (71 pass again):
+Implementer tests, added after the pre-review passes (`177-neon-r1`, `177-pre-r1`, `177-sec-1`) and before round 1, in `snapshot-codec.test.ts`: `A3 replaces $name thrown by a getter with the fixed message and no cause`, for 5 thrown values: an `Error`, a revoked proxy, a proxy whose `getPrototypeOf` trap throws, a `TscacheError` of the input's own, and an object with `TscacheError`'s prototype. With the earlier `instanceof` check the last 4 failed; with `ownErrors`, all 76 tests in the two files pass.
 
-| Mutant                                               | Failing tests                                             |
-| ---------------------------------------------------- | --------------------------------------------------------- |
-| `clear-only.ts`: call `this.#load()` directly        | 2: both D7                                                |
-| `clear-only.ts`: a failed import keeps its timer     | 2: the first D7 and the existing test for a failed import |
-| `snapshot.ts`: rethrow the original error            | 3: all A3                                                 |
-| `snapshot.ts`: do not rethrow a `TscacheError` as is | 10: the C07 message tests of step 146                     |
-| `snapshot.ts`: put the original error in the message | 1: the A3 getter test                                     |
+Mutants, each applied by hand, run against the two files and restored (76 pass again):
+
+| Mutant                                                   | Failing tests                                              |
+| -------------------------------------------------------- | ---------------------------------------------------------- |
+| `clear-only.ts`: call `this.#load()` directly            | 2: both D7                                                 |
+| `clear-only.ts`: a failed import keeps its timer         | 2: the first D7 and the existing test for a failed import  |
+| `snapshot.ts`: rethrow the original error                | 8: all A3                                                  |
+| `snapshot.ts`: do not rethrow the module's own errors    | 10: the C07 message tests of step 146                      |
+| `snapshot.ts`: `fail` does not add to `ownErrors`        | 10: the same C07 tests                                     |
+| `snapshot.ts`: `instanceof TscacheError` for `ownErrors` | 4: the A3 implementer tests except the `Error` one         |
+| `snapshot.ts`: put the original error in the message     | 6: the A3 contract getter test and the 5 implementer tests |
+| `snapshot.ts`: keep the original error as `cause`        | 5: the A3 implementer tests                                |
 
 ## Size
 
-`bun run size`, before and after, brotli: `index` 6.56 → 6.57 kB (budget 6.81), `index (lazy)` 18.83 → 18.84 kB (19.05), `worker` 21.72 → 21.70 kB (22.08), `engine` 15.39 → 15.40 kB (15.64). The other entries are unchanged, and no budget was raised.
+`bun run size`, before and after, brotli: `index` 6.56 → 6.58 kB (budget 6.81), `index (lazy)` 18.83 → 18.84 kB (19.05), `worker` 21.72 → 21.70 kB (22.08), `engine` 15.39 → 15.47 kB (15.64). The other entries are unchanged, and no budget was raised.
 
 ## Known limits
 
-Both need a getter or proxy trap written to do this, so neither is handled:
-
-- One that throws a `TscacheError` itself has that error passed on, with its text.
-- One that throws a revoked proxy makes the `instanceof` check throw a native `TypeError`, which reaches the caller.
+A getter that calls `decodeSnapshot` on another invalid value, catches the error, changes its message and throws it again has that error passed on with the changed text, since it is one of the module's own. It is still a `TscacheError`, and it needs code in the input written to do this, so it is not handled.
 
 ## Contract-test changes
 
