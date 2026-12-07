@@ -7,6 +7,16 @@ may break the API, a patch release never does.
 
 ## [Unreleased]
 
+### Fixed
+
+- In the framework integrations, a chart no longer keeps a gap where the
+  memory budget evicted bars it was showing. After the next live bar or other
+  write in its range, the chart fetches the evicted bars again. It does this
+  at most once until it is next given a range or a new client, so charts that
+  do not fit the budget do not fetch in a loop; bars evicted after that stay
+  missing until then. The integrations are source to copy: take the new
+  `integrations/shared/changes.ts` to get the fix.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

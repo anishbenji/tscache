@@ -31,7 +31,9 @@ export interface Series {
    * Reads `range` (by default the range on screen) from the cache alone,
    * without fetching: after a put of pushed data, say. It becomes the range
    * on screen. Skipped while a show()'s read is still in flight, whose
-   * answer replaces this one anyway.
+   * answer replaces this one anyway. When the answer misses bars the memory
+   * budget evicted, a fetch follows in the next frame, at most once until
+   * the next show() (shared/changes.ts).
    */
   refresh(range?: Range): void;
   /**
