@@ -16,6 +16,8 @@ Add one table per round; keep earlier rounds unchanged. Number findings across r
 - an independent check of the fix diff finds no new P0 or P1, and no sibling of a fixed issue that the fixes missed;
 - `bun run ci` passes on the fixed head and stamps it.
 
+The director records each use in `director-state.md` (its state file, outside the repository). If a pull request settled this way causes a failure on `main` or needs a follow-up bugfix, the director disables the shortcut immediately.
+
 Outside those conditions the loop's own rules apply: a round that reported a P1 is re-reviewed (step 5), and a round with only P2s and below still settles under step 6, as plain `settled`.
 
 ## Template

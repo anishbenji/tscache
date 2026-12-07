@@ -1,6 +1,6 @@
 # Step 178 — Releasing and workflow doc drift
 
-Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: Codex (`gpt-6.2-sol`, high) · Rounds: 1 · Status: round 1 fixed, round 2 pending · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, and `docs/architecture.md`, Never from 0.1.0; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
+Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: Codex (`gpt-6.2-sol`, high) · Rounds: 2 · Status: round 2 fixed, round 3 pending · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, and `docs/architecture.md`, Never from 0.1.0; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
 
 Changelog: documentation
 
@@ -57,6 +57,16 @@ Codex (`gpt-6.2-sol`, high) on `790bf153`: 0 P0, 3 P1, 2 P2; verdict: merge afte
 | R1-3 | P1  | `[p2-settled]` allows a round the approved rule excludes  | accepted | `docs/reviews/README.md` and the summary in `docs/workflow.md` exclude a round with a security or engine-invariant finding, and the fix-diff check also looks for missed siblings |
 | R1-4 | P2  | The CI stamp instructions omit the scanned commit range   | accepted | Both passages of `docs/workflow.md` name the `main..HEAD` range check (step 176)                                                                                                  |
 | R1-5 | P2  | The architecture index gives the superseded N122 decision | accepted | The §8 rows of N122 and N139 match their 2026-11-21 amendments                                                                                                                    |
+
+## Round 2 triage
+
+Codex (`gpt-6.2-sol`, high) on `e24d570b`: 0 P0, 2 P1, 1 P2; verdict: merge after fixes. It verified the fixes of R1-2 to R1-5. All three findings are fixed, R2-1 in the merge commit and the rest in the commit that adds this section.
+
+| #    | Sev | Finding                                                                  | Decision | Resolution                                                                                                                                                          |
+| ---- | --- | ------------------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R2-1 | P1  | `main` advanced and `docs/INDEX.md` conflicts again (re-raises R1-1)     | accepted | Merged `main` (`41ce63c0`) in `9ea9dd90`; `docs/INDEX.md` re-measured from the combined tree                                                                        |
+| R2-2 | P1  | The `[p2-settled]` instructions omit the rule that disables the shortcut | accepted | `docs/reviews/README.md` requires a record of each use in `director-state.md` and disables the shortcut immediately after a failure on `main` or a follow-up bugfix |
+| R2-3 | P2  | The workflow omits the pre-reviews required after round 1                | accepted | `docs/workflow.md` requires a fresh pre-review before every round with changes beyond triage-only edits or a CI rerun                                               |
 
 ## Verification
 
