@@ -111,7 +111,9 @@ export class ClearOnlyPersistence implements Persistence {
         timedOut = true;
         resolve();
       }, this.#timeoutMs);
-      this.#load()
+      // Called inside a promise, so a loader that throws instead of rejecting
+      // is a failed import too.
+      new Promise<ClearChunk>((loaded) => loaded(this.#load()))
         .then(
           (chunk) => {
             if (timedOut) return;
