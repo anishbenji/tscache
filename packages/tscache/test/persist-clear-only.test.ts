@@ -128,6 +128,31 @@ describe("clear-only persistence (§4.10.7, N66)", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("D7 resolves clearAll, posts at settlement, and clears the import timer when the loader throws synchronously", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const engine = new Engine();
+    engine.cache(config());
+    engine.put("persist", batch([0, 1]));
+    const post = vi.fn<(clearId: string) => void>();
+    const openStore = vi.fn(async () => undefined);
+    const persistence = new ClearOnlyPersistence(
+      engine,
+      () => {
+        throw new Error("boom");
+      },
+      openStore,
+      { post, nextClearId: () => "clear-id" },
+    );
+
+    const cleared = persistence.clearAll();
+    expect(engine.get("persist", all).timestamps).toEqual(new Float64Array());
+    expect(post.mock.calls).toEqual([["clear-id"]]);
+    await expect.soft(cleared).resolves.toBeUndefined();
+    expect.soft(post.mock.calls).toEqual([["clear-id"], ["clear-id"]]);
+    expect.soft(vi.getTimerCount()).toBe(0);
+    expect(openStore).not.toHaveBeenCalled();
+  });
+
   it("a clear that fails changes nothing else: no store is kept, and a later clearAll runs again", async () => {
     vi.useFakeTimers({ now: 0 });
     const h = clearOnly();
@@ -246,5 +271,20 @@ describe("clear-only persistence (§4.10.7, N66)", () => {
     h.release();
     await expect(cleared).rejects.toThrow("listener");
     expect(h.store.records("persist")).toEqual(empty);
+  });
+
+  it("D7 preserves the cacheCleared listener error when the loader throws synchronously", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const h = clearOnly();
+    h.load.mockImplementation(() => {
+      throw new Error("boom");
+    });
+    h.engine.cache(config());
+    const listenerError = new Error("listener");
+    h.engine.on("cacheCleared", () => {
+      throw listenerError;
+    });
+
+    await expect(h.persistence.clearAll()).rejects.toBe(listenerError);
   });
 });

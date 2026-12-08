@@ -15,8 +15,19 @@ import type {
   Snapshot,
 } from "./types";
 
+/**
+ * The errors `fail` made that are still inside their `decodeSnapshot` call,
+ * which tells them from what its input threw by identity: `instanceof` can
+ * run a proxy's trap, and accepts a TscacheError the input made. No error
+ * leaves the call still in the set: a getter could change it and throw it
+ * into an outer call.
+ */
+const ownErrors = new WeakSet<object>();
+
 function fail(message: string): never {
-  throw new TscacheError(`invalid encoded snapshot: ${message}`);
+  const error = new TscacheError(`invalid encoded snapshot: ${message}`);
+  ownErrors.add(error);
+  throw error;
 }
 
 /**
@@ -216,16 +227,7 @@ function decodePayload(value: unknown, i: number): DenseSegmentPayload {
   };
 }
 
-/**
- * The snapshot an {@link encodeSnapshot} value carries. Checks the shape
- * (every array position, holes included) and the base64 only, and leaves
- * its input unchanged; whether the snapshot fits a cache (lengths, ordering,
- * alignment, schema) is `hydrate`'s check. Throws TscacheError for anything
- * else, and on a big-endian host.
- */
-export function decodeSnapshot(encoded: EncodedSnapshot): Snapshot {
-  requireLittleEndian();
-  const e: unknown = encoded;
+function decodeEnvelope(e: unknown): Snapshot {
   if (!isObject(e)) fail(`must be an object, got ${kindOf(e)}`);
   const format = checkFormat(e.format, "format");
   const fields = e.fields;
@@ -277,4 +279,31 @@ export function decodeSnapshot(encoded: EncodedSnapshot): Snapshot {
     snapshot.finalizedUntil = checkNumber(e.finalizedUntil, "finalizedUntil");
   }
   return snapshot;
+}
+
+/**
+ * The snapshot an {@link encodeSnapshot} value carries. Checks the shape
+ * (every array position, holes included) and the base64 only, and leaves
+ * its input unchanged; whether the snapshot fits a cache (lengths, ordering,
+ * alignment, schema) is `hydrate`'s check. Throws TscacheError for anything
+ * else, and on a big-endian host.
+ */
+export function decodeSnapshot(encoded: EncodedSnapshot): Snapshot {
+  requireLittleEndian();
+  try {
+    return decodeEnvelope(encoded);
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      ownErrors.delete(error)
+    ) {
+      throw error;
+    }
+    // Reading the input threw. That error is dropped, not kept as the cause:
+    // its text may carry the app's data, as in `kindOf`.
+    throw new TscacheError(
+      "invalid encoded snapshot: a value could not be read",
+    );
+  }
 }

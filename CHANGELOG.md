@@ -18,6 +18,15 @@ may break the API, a patch release never does.
 
 ### Fixed
 
+- `decodeSnapshot` throws `TscacheError` for an input whose values cannot be
+  read (a revoked proxy, or an object with a getter that throws), as it does
+  for any other invalid input. It used to let the original error through; the
+  new message does not repeat that error's text, which could hold your data.
+- In the dedicated-worker and in-process modes, `clearAll()` no longer rejects
+  when the call that loads the persistence code throws an error instead of
+  returning a rejected promise. Like any other failed load, it now ends the
+  attempt to empty the stored data, and the in-memory caches are cleared as
+  before.
 - In the framework integrations, a chart no longer keeps a gap where the
   memory budget evicted bars it was showing. After the next live bar or other
   write in its range, the chart fetches the evicted bars again. It does this
