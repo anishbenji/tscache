@@ -28,6 +28,11 @@ promise to the framework's reactivity. The lifecycle is the same everywhere, so 
   (`encodeSnapshot`); `hydrateRead`, which `connection.ts` calls, applies the snapshot with
   `cache.hydrate`, which fills only what the browser's cache does not cover yet, so the browser
   fetches only the rest, such as a provisional tail.
+  "Not seeded" above covers a malformed snapshot, not a script element whose text is not JSON (a
+  truncated response, say): `readJson(SERVER_READ)` parses the text at once, before `rehydrate`, and
+  throws. The SSR examples' `readHydration` parses later, so there such text counts as not seeded.
+  The element's id is `tscache-read`. The worker setup guide's snippet (`tscache-snapshot`) and the SSR
+  examples (`tscache-hydration`) carry other shapes under their ids, and the three do not interoperate.
 - `server.ts`: `serverReader(options)` reads through one in-process client per server process, shared
   by every render. Every visitor reads the same cache: public data only.
 - `candles.ts`: the dataset every snippet shows, and the one line of text that stands in for a chart.

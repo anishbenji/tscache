@@ -137,6 +137,9 @@ Then replace what belongs to the demo:
   string passed: where a Trusted Types default policy rewrites the worker URL, pass `feedScope` the
   URL the policy returns.
 - While tabs of two feed scopes are open, the backend serves one feed for each.
+- The clients do not listen for the `superseded` event or read `client.superseded`, so a tab of an
+  older deploy is not asked to reload. To handle deploys cleanly, see
+  [Older tabs are told: `superseded`](../site/guides/workers.md#older-tabs-are-told-superseded).
 - With polling, a tab on a cache of its own (a dedicated worker, or in-process) reads each poll's
   span itself, so the backend answers one fetch per such tab per poll; on a SharedWorker it
   answers one per poll.

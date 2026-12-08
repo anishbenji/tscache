@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TscacheError } from "../src/errors";
 import { decodeSnapshot, encodeSnapshot } from "../src/snapshot";
 import type { EncodedSegmentPayload, EncodedSnapshot } from "../src/types";
 import { batch, cache } from "./cache-test-helpers";
@@ -337,4 +338,129 @@ describe("decodeSnapshot error text — step 146", () => {
     );
     expect(message).not.toContain(marker);
   });
+});
+
+describe("decodeSnapshot invalid input — step 177", () => {
+  it("A3 throws TscacheError for a revoked non-callable proxy", () => {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+
+    expect(() => decodeSnapshot(proxy as EncodedSnapshot)).toThrow(
+      TscacheError,
+    );
+  });
+
+  it("A3 throws TscacheError for a revoked proxy in coverage", () => {
+    const input = encodedFixture();
+    const { proxy, revoke } = Proxy.revocable(input.coverage, {});
+    input.coverage = proxy;
+    revoke();
+
+    expect(() => decodeSnapshot(input)).toThrow(TscacheError);
+  });
+
+  it("A3 throws TscacheError without exposing a throwing getter's message", () => {
+    const marker = "SNAPSHOT-GETTER-MARKER-177";
+    const input: EncodedSnapshot = {
+      ...encodedFixture(),
+      get version(): string {
+        throw new Error(marker);
+      },
+    };
+
+    expect.soft(() => decodeSnapshot(input)).toThrow(TscacheError);
+    expect(() => decodeSnapshot(input)).not.toThrow(marker);
+  });
+});
+
+// Implementer tests. An `instanceof` check in the catch would read the thrown
+// value's prototype, which a proxy can refuse or trap, and would pass on a
+// TscacheError the input made itself.
+describe("decodeSnapshot values that throw — step 177", () => {
+  const secret = "SECRET-177";
+
+  it.each([
+    { name: "an Error", value: () => new Error(secret) },
+    {
+      name: "a revoked proxy",
+      value: () => {
+        const { proxy, revoke } = Proxy.revocable({}, {});
+        revoke();
+        return proxy;
+      },
+    },
+    {
+      name: "a proxy whose getPrototypeOf trap throws",
+      value: () =>
+        new Proxy(
+          {},
+          {
+            getPrototypeOf() {
+              throw new Error(secret);
+            },
+          },
+        ),
+    },
+    {
+      name: "a TscacheError of its own",
+      value: () => new TscacheError(secret),
+    },
+    {
+      name: "an object with TscacheError's prototype",
+      value: () =>
+        Object.create(TscacheError.prototype, { message: { value: secret } }),
+    },
+  ])(
+    "A3 replaces $name thrown by a getter with the fixed message and no cause",
+    ({ value }) => {
+      const input: EncodedSnapshot = {
+        ...encodedFixture(),
+        get version(): string {
+          throw value();
+        },
+      };
+
+      const error = thrown(() => decodeSnapshot(input));
+      expect(error.message).toBe(
+        "invalid encoded snapshot: a value could not be read",
+      );
+      expect(error.cause).toBeUndefined();
+    },
+  );
+
+  // Both ways an inner call can end: one of its checks, or its fallback.
+  it.each([
+    { name: "a failed check", bad: () => null },
+    {
+      name: "an unreadable value",
+      bad: () => {
+        const { proxy, revoke } = Proxy.revocable({}, {});
+        revoke();
+        return proxy;
+      },
+    },
+  ])(
+    "A3 replaces the error of a nested decodeSnapshot call, changed and rethrown by a getter, after $name",
+    ({ bad }) => {
+      let inner: TscacheError | undefined;
+      const input: EncodedSnapshot = {
+        ...encodedFixture(),
+        get version(): string {
+          inner = thrown(() => decodeSnapshot(bad() as EncodedSnapshot));
+          inner.message = secret;
+          inner.cause = new Error(secret);
+          throw inner;
+        },
+      };
+
+      const error = thrown(() => decodeSnapshot(input));
+      expect(inner).toBeInstanceOf(TscacheError);
+      expect(error).not.toBe(inner);
+      expect(error.message).toBe(
+        "invalid encoded snapshot: a value could not be read",
+      );
+      expect(error.message).not.toContain(secret);
+      expect(error.cause).toBeUndefined();
+    },
+  );
 });

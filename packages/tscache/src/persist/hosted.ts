@@ -18,15 +18,18 @@
  * together. An import that fails, or that has not settled `timeoutMs` after
  * it started, turns persistence off for the worker's life, as a store that
  * fails to open does (§4.10.6): every waiting and later open stops with
- * `'unavailable'`. The stops of the calls that waited are reported once they
- * have all run, in arrival order, so a removal made when a stop is reported
- * finds its cache stopped and waits for its cleanup; a listener's failure is
- * ignored, as the persister ignores it. Each such cache was stopped by its load, so its records
- * can remain until its first later removal, which runs one strict cleanup
- * through the store opener, without the persister, and waits for it (user
- * decision 113 A, N59). In the worker the opener imports the same chunk:
- * when the import fails again, the cleanup fails, its failure is ignored and
- * records can remain, as for any cleanup.
+ * `'unavailable'`, or with `'superseded'` after `supersede()` (N131). The
+ * stops of the calls that waited are reported once they have all run, in
+ * arrival order, so a removal made when a stop is reported finds its cache
+ * stopped and waits for its cleanup; a listener's failure is ignored, as the
+ * persister ignores it. In a worker not yet superseded, each such cache's
+ * records can remain until its first later removal, which runs one strict
+ * cleanup through the store opener, without the persister, and waits for it
+ * (user decision 113 A, N59). In the worker the opener imports the same
+ * chunk: when the import fails again, the cleanup fails, its failure is
+ * ignored and records can remain, as for any cleanup. If the import fails
+ * after supersession, the caches report `'superseded'` and their removals run
+ * no per-cache cleanup, so their records can remain.
  *
  * Deploy skew (§4.10.7, step 135): `supersede()` stops the persister, or is
  * remembered until the chunk has loaded (N129), and `clearAll` is posted to
@@ -155,12 +158,13 @@ export class HostedPersistence implements Persistence {
     // superseded meanwhile.
     const waiting = this.#pending.get(cacheId);
     if (waiting !== undefined) return waiting;
-    // The chunk failed: persistence is off. A superseded worker still
-    // imports it, so that the cache's later removals can be deleted (D5 Y).
+    // The chunk failed: persistence is off.
     if (this.#state === "failed") {
       this.#stopUnloaded(cacheId);
       return Promise.resolve();
     }
+    // A superseded worker still imports the chunk, so that the cache's later
+    // removals can be deleted (D5 Y).
     const startedAt = performance.now();
     const opened = this.#later((loaded) => {
       if (loaded !== undefined) return loaded.open(cacheId, startedAt);

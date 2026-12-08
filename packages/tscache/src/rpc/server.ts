@@ -143,9 +143,10 @@ export interface Persistence {
 export interface ServerOptions {
   /**
    * The optional features this server lists in its hello (N79). Default:
-   * `'cacheChanged'` and `'memoryBudget'`, which every hosting offers. A
-   * SharedWorker that takes part in finding newer generations adds
-   * `'superseded'` (N132): only such a worker can ever send that event.
+   * `'cacheChanged'`, `'memoryBudget'` and `'calendar-grid'`, which every
+   * hosting offers. A SharedWorker that takes part in finding newer
+   * generations adds `'superseded'` (N132): only such a worker can ever send
+   * that event.
    */
   features?: readonly WorkerFeature[];
   /**

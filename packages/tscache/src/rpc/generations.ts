@@ -3,7 +3,10 @@
  * §4.10.7; N127, N128, N135, N140). They share one `BroadcastChannel`: a
  * worker announces itself there once, so that workers of different
  * generations find each other and the lower-ranked one is superseded, and
- * every hosting posts its `clearAll` there. Nothing of it crosses a port.
+ * every hosting with IndexedDB posts its `clearAll` there (one without it has
+ * no `ClearPosts`: it clears its memory only and posts nothing, N135).
+ * A post also needs a usable workers' `BroadcastChannel`.
+ * Nothing of it crosses a port.
  *
  * This module is the SharedWorker's part; the channel itself, and the post
  * of the hostings that only post, are in `workers-channel.ts`, so that a

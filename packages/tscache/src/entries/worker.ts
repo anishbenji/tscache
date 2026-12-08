@@ -11,7 +11,10 @@
 // Deploy skew (§4.7, step 135): a SharedWorker joins the workers' channel
 // before it attaches a port, announces itself after its first init, is
 // superseded by a higher-ranked worker of another generation, and clears
-// when another worker's clearAll arrives. Every hosting posts its clearAll.
+// when another worker's clearAll arrives. Every hosting with IndexedDB posts
+// its clearAll; one without it has no ClearPosts, so it clears its memory
+// only and posts nothing (N135).
+// A post also needs a usable workers' BroadcastChannel.
 
 import { Engine } from "../engine/engine";
 import { ClearOnlyPersistence, lazyIdbStore } from "../persist/clear-only";
