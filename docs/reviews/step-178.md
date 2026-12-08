@@ -1,6 +1,6 @@
 # Step 178 — Releasing and workflow doc drift
 
-Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: Codex (`gpt-6.2-sol`, high) · Rounds: 4 · Status: round 4 fixed, pre-review & round 5 pending · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, and `docs/architecture.md`, Never from 0.1.0; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
+Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: Codex (`gpt-6.2-sol`, high) · Rounds: 4 · Status: round 4 fixed & pre-reviewed, awaiting round 5 · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, and `docs/architecture.md`, Never from 0.1.0; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
 
 Changelog: documentation
 
@@ -78,7 +78,7 @@ Codex (`gpt-6.2-sol`, high) on `c0535478`: 0 P0, 2 P1, 1 P2; verdict: merge afte
 | R3-2 | P1  | The `[p2-settled]` rule permits unapproved reviewer substitutions | accepted | `docs/reviews/README.md` names the reviewers that qualify for each check, and `docs/workflow.md` points there                |
 | R3-3 | P2  | The CI stamp instructions conflate pre-push and review validation | accepted | `docs/workflow.md` names `--any-exit`: a review accepts a matching failed stamp, pre-push requires a passing one             |
 
-Review lanes around rounds 2 to 4 (R3-1):
+Review lanes around rounds 2 to 5 (R3-1):
 
 - **Before round 2:** `178-neon-r2-recheck` (Gemini 4 Neon) on `3a20ca51..e24d570b`: `Verdict: APPROVED`. No fresh Claude pre-review ran.
 - **Before round 3:** `178-neon-r3-recheck` (Gemini 4 Neon) on `9ea9dd90..c0535478`: `Verdict: APPROVED`. No fresh Claude pre-review ran.
@@ -86,16 +86,19 @@ Review lanes around rounds 2 to 4 (R3-1):
   - Round 1: 5 valid (R1-1 to R1-5). Pre-triage check missed.
   - Round 2: 3 valid (R2-1 to R2-3; R2-2 rated P2, reported P1). Pre-triage check missed.
   - Round 3: 3 valid (R3-1 to R3-3). Pre-triage check missed. R3-1 was only partly addressed at `274faed7`, until this check and the pre-reviews below were recorded.
+- **Finding check, round 4 (historical deviation):** `178-check-4` (Claude Opus 5.5, medium, the logged fallback for Fable) was also late: it ran after the round 4 fixes and triage were committed in `f4520a81`. The report is in the director's reports folder, `reviews/step-178/check-4.md`.
+  - `Summary: 4 valid, 0 partly, 0 invalid, 0 decision`: R4-1 valid (P1), R4-2 valid (rated P2, reported P1), R4-3 valid (P2), R4-4 valid (P2). All four are confirmed addressed at `f4520a81`.
 - **Before round 4:** `178-pre-r4`, a fresh Claude pre-review (Claude Opus 5.5, medium, read-only) on `274faed7`: R3-2 and R3-3 verified fixed; `Verdict: BLOCKED` on one P1, with two P2s and a nit. The P1 (the missing finding checks) is completed by `178-check-r1-3`. The P2s (who qualifies for a later pre-review; the security-lane note below) and the nit (`P0 or P1` in two summaries) are fixed in `23530097`.
 - **Before round 4, recheck:** `178-pre-r4b`, a fresh Claude pre-review (Claude Opus 5.5, medium, read-only) on `23530097`: `Verdict: APPROVED`, with 0 P0, 0 P1, 0 P2 and one nit (record this approval here), fixed by this entry.
 - **Security lane, run 2:** `178-sec-2b` (Claude Opus 5.5, high, read-only), run after Codex round 4. The non-Markdown files brought in by the merges `3a20ca51` and `9ea9dd90` required this re-run; it was due before round 4. The report is in the director's reports folder, `reviews/step-178/security-2.md`.
   - run 2, head 23530097: P0 0, P1 0, P2 1 (no nits)
   - No regression in `.claude/hooks/guard-bash.ts`, `.github/workflows/ci.yml`, `lefthook.yml`, `packages/tscache/test/persist-orders.ts` or the merged scripts and code. The lane had no shell: it relied on the merged files being identical to `main` and did not read all of them.
   - S2.1 (P2): fixed; the merge exemption claimed here is removed. The fix is Markdown-only, so no run 3 is needed.
+- **Before round 5:** `178-pre-r5`, a fresh Claude pre-review (Claude Opus 5.5, medium) on `f4520a81`: R4-1 to R4-4, S2.1 and `docs/INDEX.md` confirmed addressed. It flagged only two missing records in this file: `178-check-4` (P1) and Decision #187 (P2). Both are completed in the triage-only commit that adds this entry, which needs no further pre-review (`docs/workflow.md:77`).
 
 ## Round 4 triage
 
-Codex (`gpt-6.2-sol`, high) on `23530097`: 0 P0, 2 P1, 2 P2; verdict: merge after fixes. All four findings are fixed in the commit that adds this section.
+Codex (`gpt-6.2-sol`, high) on `23530097`: 0 P0, 2 P1, 2 P2; verdict: merge after fixes. All four findings are fixed in `f4520a81`.
 
 | #    | Sev | Finding                                                                | Decision | Resolution                                                                                                                                |
 | ---- | --- | ---------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -103,6 +106,8 @@ Codex (`gpt-6.2-sol`, high) on `23530097`: 0 P0, 2 P1, 2 P2; verdict: merge afte
 | R4-2 | P1  | The step record omits the approved round 4 pre-review (re-raises R3-1) | accepted | `178-pre-r4b` and each round's finding-check outcome are recorded above; the missed pre-triage checks are marked as historical deviations |
 | R4-3 | P2  | The workflow omits the follow-up review after a P0 or P1 lane fix      | accepted | `docs/workflow.md` states the follow-up pass and the limit of two runs per lane before a gate round                                       |
 | R4-4 | P2  | The workflow leaves out the director's three-round convergence rule    | accepted | `docs/workflow.md` states it beside the convergence check and the cap, and names the director's brief as the authority on the ladder      |
+
+**Convergence decision (#187, 2026-12-08, by the director under the full grant, logged in `decisions-resolved.md` in the director's reports folder).** Both triggers in step 7 of the review loop (`docs/workflow.md:72`) applied: the same area drew findings in two consecutive rounds (R3-1, re-raised as R4-2), and the step had not converged after three fix rounds. Decision: keep `docs/workflow.md:77` concise and point explicitly to the external `director-brief.md` as authoritative for the details of the internal ladder, rather than keep copying its clauses into the repository. `f4520a81` already applies this.
 
 ## Verification
 
