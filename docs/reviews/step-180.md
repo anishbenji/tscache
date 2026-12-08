@@ -1,6 +1,6 @@
 # Step 180 — Architecture and design documentation drift
 
-Branch: `docs/180-architecture-and-design-drift` · Reviewer: pending · Rounds: 0 · Status: awaiting review · Merge: by the user only (protected Never-from-0.1.0 path: `docs/architecture.md`)
+Branch: `docs/180-architecture-and-design-drift` · Reviewer: Codex (`gpt-6.2-sol`) · Rounds: 1 · Status: settled [p2-settled] · Verdict after triage: merge · Merge: by the user only (protected Never-from-0.1.0 path: `docs/architecture.md`)
 
 ## Scope
 
@@ -50,3 +50,8 @@ The budget is 524,288, on a calendar grid in a zone other than `"UTC"`; other gr
 | P2-1 | P2  | D1 gave each range that holds points one payload, but a page record has one per store segment in the range, so the page and range counts are best cases | accepted | §4.10.5 step 5, the release notes and the figures above say "at most", name `gapSplitK`, and say that `"UTC"` has no lookup budget |
 | N-1  | nit | C3 said `lib` serves one development warning; `noteSuperseded` reads it too                                                                             | accepted | §3.1 names both messages                                                                                                           |
 | N-2  | nit | D3 left out a `clearAll` made before the persistence code has loaded, which waits for the import as well                                                | accepted | Added to §4.10                                                                                                                     |
+
+## Round 1 triage
+
+- Codex on `7bf38c5e`: 0 P0, 0 P1, 5 P2 (wording), verdict merge after fixes. All 5 accepted and fixed in one commit (`[p2-settled]`).
+- `docs/architecture.md`: R1-1 cleanup after a failed import (§4.10.8), R1-2 `persistStopped`, R1-4 wire error classes and R1-5 feature lists (§4.7). `docs/releases/0.3.0.md`: R1-3 payload counting.
