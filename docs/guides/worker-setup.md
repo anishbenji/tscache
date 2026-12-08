@@ -144,7 +144,8 @@ const client = await createClient({
 For TypeScript, declare the import once:
 `declare module "*?fetcher" { const url: string; export default url; }`.
 
-In a build, the chunk's URL carries a content hash, so a changed fetcher
+In a build, Vite's default chunk names carry a content hash, so a changed
+fetcher is emitted at a new URL, which
 starts a new SharedWorker. In `vite dev` the URL is a fixed path
 (`/@fs/<path>`, under `base`): after an edit, a reloaded tab joins a
 SharedWorker that is still running, with the fetcher it loaded before. In

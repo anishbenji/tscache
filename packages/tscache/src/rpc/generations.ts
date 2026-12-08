@@ -5,6 +5,7 @@
  * generations find each other and the lower-ranked one is superseded, and
  * every hosting with IndexedDB posts its `clearAll` there (one without it has
  * no `ClearPosts`: it clears its memory only and posts nothing, N135).
+ * A post also needs a usable workers' `BroadcastChannel`.
  * Nothing of it crosses a port.
  *
  * This module is the SharedWorker's part; the channel itself, and the post

@@ -165,7 +165,7 @@ a worker runs:
 Three rules follow for your setup:
 
 - **Give the fetcher a URL that changes with its contents.** In a build, Vite's `?fetcher` import does,
-  with a content hash; so does a versioned path, or a query such as `fetcher.js?v=3`. The key sees the
+  with the content hash in its default chunk names; so does a versioned path, or a query such as `fetcher.js?v=3`. The key sees the emitted
   URL, not the file: tabs of a fetcher rebuilt behind an unchanged URL join the running worker, which
   keeps the module it loaded until it stops. Revalidation updates the file, not a module a worker has
   already imported. `vite dev` is such a case: `?fetcher` gives a fixed path there

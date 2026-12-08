@@ -71,11 +71,11 @@ pages as it checks a server's snapshot ([Server rendering](/guides/ssr#calendar-
 browser update that changed the zone's rules, a page whose range or coverage ends now fall in other
 slots is skipped and fetched again. The five seconds bound the disk read; applying the records comes
 after it, and its work is bounded: for a very fragmented calendar cache only the newest pages are
-applied. The bound is reached at about 7,280 stored pages that each hold one coverage range with one run
-of bars, or at up to about 10,900 such ranges when many share a page; only ranges that hold no bar can
+applied (UTC has no such bound). It is reached at about 7,280 stored pages of one coverage range and one block
+of bars each, or, for example, at about 10,900 ranges with a block each in shared pages; ranges that share a block or hold no bar can
 approach 14,500. The older pages are not kept for a later load: the load is followed by a full rewrite
-of the cache's records, which deletes the skipped pages from IndexedDB too (if the worker closes or the
-write fails first, they can stay on disk), and their ranges are fetched again when they are read.
+of the cache's records, which deletes the skipped pages from IndexedDB when it succeeds (they can stay on disk if persistence
+stops before it commits: the worker closes or is superseded, or a write fails). Their ranges are fetched again when they are read.
 
 ## Failures
 

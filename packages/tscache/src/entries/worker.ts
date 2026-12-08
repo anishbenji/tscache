@@ -14,6 +14,7 @@
 // when another worker's clearAll arrives. Every hosting with IndexedDB posts
 // its clearAll; one without it has no ClearPosts, so it clears its memory
 // only and posts nothing (N135).
+// A post also needs a usable workers' BroadcastChannel.
 
 import { Engine } from "../engine/engine";
 import { ClearOnlyPersistence, lazyIdbStore } from "../persist/clear-only";

@@ -47,7 +47,8 @@ export type ConfigErrorCode = "fetcher-conflict";
 
 /**
  * A configuration the library refuses: an invalid CacheConfig, or a cache()
- * config conflict across tabs (N4); a calendar interval on a worker too old
+ * config in structural conflict with the existing cache of the same id (N4);
+ * a calendar interval on a worker too old
  * to support it (N119); an invalid client or engine option, such as
  * `memoryBudget`; or a second fetcher module for a worker that already runs
  * one (`code` `'fetcher-conflict'`, N141).

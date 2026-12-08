@@ -1,6 +1,6 @@
 # Step 179 — Correct drift in the site, the READMEs and the code comments
 
-Branch: `docs/179-site-and-code-comment-drift` · Reviewer: pending · Rounds: 0 · Status: internal lanes settled, awaiting round 1 · Merge: by the user only (protected paths: `packages/tscache/src/entries/worker.ts`, `packages/tscache/src/errors.ts`, `packages/tscache/src/engine/snapshot.ts`)
+Branch: `docs/179-site-and-code-comment-drift` · Reviewer: Codex (`gpt-6.2-sol`) · Rounds: 1 · Status: settled [p2-settled] · Verdict after triage: merge · Merge: by the user only (protected paths: `packages/tscache/src/entries/worker.ts`, `packages/tscache/src/errors.ts`, `packages/tscache/src/engine/snapshot.ts`)
 
 ## Scope
 
@@ -68,3 +68,7 @@ The lookup budget is 524,288 (`grid.ts`), and `chargeOf` (`engine/snapshot.ts`) 
 ## Neon lane, not the gate
 
 - `179-neon-r1` (Gemini 4 Neon), head `bcb34eee`: `No findings (merge)`. It verified independently that all ten changed `.ts` files transpile identically to `main`.
+
+## Round 1 triage
+
+- Head `40099149`. Codex: 0 P0, 0 P1, 7 P2 (wording), verdict merge after fixes. All 7 (R1-1 to R1-7) fixed in one commit. Settled on round 1 (`[p2-settled]`).
