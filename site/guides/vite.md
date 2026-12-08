@@ -62,6 +62,15 @@ It also adds `@anishbenji/tscache` to `ssr.noExternal`, so in dev the library's 
 fetcher goes through Vite's module runner rather than plain Node. Nothing to configure for
 [server rendering](/guides/ssr).
 
+## Editing the fetcher in dev
+
+Only a build puts a content hash in the fetcher's URL. Under `vite dev` the URL is the file's fixed path
+(`/@fs/<path>`, under `base`), so an edit does not change the worker's
+[generation key](/guides/workers#one-sharedworker-per-generation): a reloaded tab joins a SharedWorker
+that is still running, which keeps the fetcher it loaded. In Chromium the worker also outlives its last
+tab by about 30 seconds (`extendedLifetime`). To run the edited fetcher, stop the worker
+(`chrome://inspect/#workers` in Chromium), or close every tab that uses it and wait for it to end.
+
 ## The fetcher rule: import statically
 
 Vite wraps every bundled `import()` in its module-preload helper, which reads `document` and, when the

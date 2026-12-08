@@ -53,6 +53,12 @@ may break the API, a patch release never does.
   tabs on the same worker keep a second feed into the same cache until they
   close. The package itself is unchanged.
 
+### Documentation
+
+- The site now covers `memoryStats()` and `memoryBudget` on `Engine`, editing
+  a fetcher under `vite dev`, and corrected limits for fragmented calendar
+  caches and for removals in a superseded worker.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

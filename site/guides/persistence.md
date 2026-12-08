@@ -70,8 +70,12 @@ A cache with a [calendar interval](/concepts/grid#calendar-intervals) in a zone 
 pages as it checks a server's snapshot ([Server rendering](/guides/ssr#calendar-caches)): after a
 browser update that changed the zone's rules, a page whose range or coverage ends now fall in other
 slots is skipped and fetched again. The five seconds bound the disk read; applying the records comes
-after it, and for a very fragmented calendar cache (more than about 14,500 separate coverage ranges)
-only the newest pages are applied.
+after it, and its work is bounded: for a very fragmented calendar cache only the newest pages are
+applied (UTC has no such bound). It is reached at about 7,280 stored pages of one coverage range and one block
+of bars each, or, for example, at about 10,900 ranges with a block each in shared pages; ranges that share a block or hold no bar can
+approach 14,500. The older pages are not kept for a later load: the load is followed by a full rewrite
+of the cache's records, which deletes the skipped pages from IndexedDB when it succeeds (they can stay on disk if persistence
+stops before it commits: the worker closes or is superseded, or a write fails). Their ranges are fetched again when they are read.
 
 ## Failures
 
@@ -101,7 +105,9 @@ A fourth reason, `'superseded'`, is not a failure: a newer deploy's worker is ru
 owns the records now ([Stale scripts after a deploy](/guides/workers#older-tabs-are-told-superseded)).
 The older worker stops writing, for every persisted cache at once, and deletes nothing of its own
 accord; a cache it opens later loads nothing. Its `invalidate`, `clear` and other removals still try to
-delete the stored pages they withdraw, and their calls answer as above, in at most about five seconds;
+delete the stored pages they withdraw, and their calls answer as above, in at most about five seconds,
+or about ten for a cache still waiting for the persistence module to load, since the removal first waits
+for that import or its five-second timeout;
 the newer worker may fetch a little more again, since a removal deletes whole stored pages.
 The withdrawn range can remain, or come back: while the newer worker's own memory holds that range, its
 next write of those pages puts them back, and a later load can serve them until the newer worker removes

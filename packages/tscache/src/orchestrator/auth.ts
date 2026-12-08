@@ -76,8 +76,8 @@ export class AuthState {
   }
 
   /**
-   * Flips to invalid; broadcasts authInvalid only on the first flip, with
-   * the context the refused fetch was issued with (N33).
+   * Flips to invalid; broadcasts authInvalid once per valid → invalid flip,
+   * with the context the refused fetch was issued with (N33).
    */
   invalidate(error: { name: string; message: string }, context: unknown): void {
     if (!this.#valid) return;

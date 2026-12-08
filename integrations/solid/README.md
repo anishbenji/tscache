@@ -1,7 +1,7 @@
 # tscache with Solid 2
 
 The adapter (`series.ts`) and the pages that use it, client-only and
-server-rendered, for Solid 2.0 (2.0.3) with `@solidjs/web`. Solid 2 removed
+server-rendered, for Solid 2.0 (2.0.4) with `@solidjs/web`. Solid 2 removed
 `createResource`, so a series is an async memo.
 
 ## The adapter

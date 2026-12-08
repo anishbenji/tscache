@@ -231,6 +231,7 @@ function slotRange(value: unknown, grid: Grid, what: string): SlotRange {
     const first = slotOf(start, grid);
     slots = { start: first, end: end === start ? first : slotOf(end, grid) };
   } catch {
+    // slotOf also rejects an instant outside a calendar grid's domain.
     return fail(`${what} must have aligned safe-integer endpoints`);
   }
   if (start > end) fail(`${what} starts after it ends`);
