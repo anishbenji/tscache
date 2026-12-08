@@ -1,6 +1,6 @@
 # Step 178 — Releasing and workflow doc drift
 
-Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: Codex (`gpt-6.2-sol`, high) · Rounds: 3 · Status: round 3 fixed, pre-review & round 4 pending · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, and `docs/architecture.md`, Never from 0.1.0; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
+Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: Codex (`gpt-6.2-sol`, high) · Rounds: 3 · Status: round 3 fixed & pre-reviewed, awaiting round 4 · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, and `docs/architecture.md`, Never from 0.1.0; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
 
 Changelog: documentation
 
@@ -82,8 +82,9 @@ Review lanes around rounds 2 to 4 (R3-1):
 
 - **Before round 2:** `178-neon-r2-recheck` (Gemini 4 Neon) on `3a20ca51..e24d570b`: `Verdict: APPROVED`. No fresh Claude pre-review ran.
 - **Before round 3:** `178-neon-r3-recheck` (Gemini 4 Neon) on `9ea9dd90..c0535478`: `Verdict: APPROVED`. No fresh Claude pre-review ran.
-- **Finding checks, rounds 1 to 3:** no independent finding check is on record. Every finding was accepted outright at its reported severity, so none was contested, rejected or downgraded on the strength of a check, and `[p2-settled]` was not used.
-- **Before round 4:** a fresh Claude Opus pre-review (`178-pre-r4`) is due on the head that has these fixes. It is pending as of this commit.
+- **Finding checks, rounds 1 to 3:** one late independent check, `178-check-r1-3` (Claude Opus 5.5, medium, the logged fallback for Fable), ran after the round 3 fixes and covers all three rounds: `Summary: 11 valid, 0 partly, 0 invalid, 0 decision`. At `274faed7` it found ten findings fully addressed and R3-1 partly, until this check and the pre-review below were recorded. It rates R2-2 a P2 (reported P1). The report is in the director's reports folder, `reviews/step-178/check-r1-3.md`. `[p2-settled]` was not used.
+- **Before round 4:** `178-pre-r4`, a fresh Claude pre-review (Claude Opus 5.5, medium, read-only) on `274faed7`: R3-2 and R3-3 verified fixed; `Verdict: BLOCKED` on one P1, with two P2s and a nit. The P1 (the missing finding checks) is completed by `178-check-r1-3`. The P2s (who qualifies for a later pre-review; the security-lane note below) and the nit (`P0 or P1` in two summaries) are fixed in the commit that adds this entry.
+- **Security lane after run 1:** no re-run was required: the branch's own commits since `790bf153` (`e24d570b`, `c0535478`, `274faed7` and the commit that adds this entry) change only Markdown, and the `main` commits merged in `3a20ca51` and `9ea9dd90` were reviewed in PRs #210, #211 and #212.
 
 ## Verification
 

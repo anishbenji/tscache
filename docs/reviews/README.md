@@ -20,7 +20,7 @@ No other model qualifies for either check: a Gemini review may run in addition, 
 
 The director records each use in `director-state.md` (its state file, outside the repository). If a pull request settled this way causes a failure on `main` or needs a follow-up bugfix, the director disables the shortcut immediately.
 
-Outside those conditions the loop's own rules apply: a round that reported a P1 is re-reviewed (step 5), and a round with only P2s and below still settles under step 6, as plain `settled`.
+Outside those conditions the loop's own rules apply: a round that reported a P0 or P1 is re-reviewed (step 5), and a round with only P2s and below still settles under step 6, as plain `settled`.
 
 ## Template
 
