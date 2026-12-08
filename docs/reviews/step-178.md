@@ -1,6 +1,6 @@
 # Step 178 — Releasing and workflow doc drift
 
-Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: Codex (`gpt-6.2-sol`, high) · Rounds: 3 · Status: round 3 fixed & pre-reviewed, awaiting round 4 · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, and `docs/architecture.md`, Never from 0.1.0; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
+Branch: `docs/178-releasing-and-workflow-drift` · Reviewer: Codex (`gpt-6.2-sol`, high) · Rounds: 4 · Status: round 4 fixed, pre-review & round 5 pending · Merge: by the user only (Never paths: `.github/`, `.claude/hooks/`, `lefthook.yml`, `docs/review-checklist.md`, and `docs/architecture.md`, Never from 0.1.0; also touched, not Never: `AGENTS.md`, a Notify path, and `CLAUDE.md`, user-owned)
 
 Changelog: documentation
 
@@ -82,9 +82,27 @@ Review lanes around rounds 2 to 4 (R3-1):
 
 - **Before round 2:** `178-neon-r2-recheck` (Gemini 4 Neon) on `3a20ca51..e24d570b`: `Verdict: APPROVED`. No fresh Claude pre-review ran.
 - **Before round 3:** `178-neon-r3-recheck` (Gemini 4 Neon) on `9ea9dd90..c0535478`: `Verdict: APPROVED`. No fresh Claude pre-review ran.
-- **Finding checks, rounds 1 to 3:** one late independent check, `178-check-r1-3` (Claude Opus 5.5, medium, the logged fallback for Fable), ran after the round 3 fixes and covers all three rounds: `Summary: 11 valid, 0 partly, 0 invalid, 0 decision`. At `274faed7` it found ten findings fully addressed and R3-1 partly, until this check and the pre-review below were recorded. It rates R2-2 a P2 (reported P1). The report is in the director's reports folder, `reviews/step-178/check-r1-3.md`. `[p2-settled]` was not used.
-- **Before round 4:** `178-pre-r4`, a fresh Claude pre-review (Claude Opus 5.5, medium, read-only) on `274faed7`: R3-2 and R3-3 verified fixed; `Verdict: BLOCKED` on one P1, with two P2s and a nit. The P1 (the missing finding checks) is completed by `178-check-r1-3`. The P2s (who qualifies for a later pre-review; the security-lane note below) and the nit (`P0 or P1` in two summaries) are fixed in the commit that adds this entry.
-- **Security lane after run 1:** no re-run was required: the branch's own commits since `790bf153` (`e24d570b`, `c0535478`, `274faed7` and the commit that adds this entry) change only Markdown, and the `main` commits merged in `3a20ca51` and `9ea9dd90` were reviewed in PRs #210, #211 and #212.
+- **Finding checks, rounds 1 to 3 (historical deviations):** the independent check due before each triage did not run in any of these rounds. One late check, `178-check-r1-3` (Claude Opus 5.5, medium, the logged fallback for Fable), ran after the round 3 fixes; it does not undo the missed checks. The report is in the director's reports folder, `reviews/step-178/check-r1-3.md`. `[p2-settled]` was not used. Outcome per round:
+  - Round 1: 5 valid (R1-1 to R1-5). Pre-triage check missed.
+  - Round 2: 3 valid (R2-1 to R2-3; R2-2 rated P2, reported P1). Pre-triage check missed.
+  - Round 3: 3 valid (R3-1 to R3-3). Pre-triage check missed. R3-1 was only partly addressed at `274faed7`, until this check and the pre-reviews below were recorded.
+- **Before round 4:** `178-pre-r4`, a fresh Claude pre-review (Claude Opus 5.5, medium, read-only) on `274faed7`: R3-2 and R3-3 verified fixed; `Verdict: BLOCKED` on one P1, with two P2s and a nit. The P1 (the missing finding checks) is completed by `178-check-r1-3`. The P2s (who qualifies for a later pre-review; the security-lane note below) and the nit (`P0 or P1` in two summaries) are fixed in `23530097`.
+- **Before round 4, recheck:** `178-pre-r4b`, a fresh Claude pre-review (Claude Opus 5.5, medium, read-only) on `23530097`: `Verdict: APPROVED`, with 0 P0, 0 P1, 0 P2 and one nit (record this approval here), fixed by this entry.
+- **Security lane, run 2:** `178-sec-2b` (Claude Opus 5.5, high, read-only), run after Codex round 4. The non-Markdown files brought in by the merges `3a20ca51` and `9ea9dd90` required this re-run; it was due before round 4. The report is in the director's reports folder, `reviews/step-178/security-2.md`.
+  - run 2, head 23530097: P0 0, P1 0, P2 1 (no nits)
+  - No regression in `.claude/hooks/guard-bash.ts`, `.github/workflows/ci.yml`, `lefthook.yml`, `packages/tscache/test/persist-orders.ts` or the merged scripts and code. The lane had no shell: it relied on the merged files being identical to `main` and did not read all of them.
+  - S2.1 (P2): fixed; the merge exemption claimed here is removed. The fix is Markdown-only, so no run 3 is needed.
+
+## Round 4 triage
+
+Codex (`gpt-6.2-sol`, high) on `23530097`: 0 P0, 2 P1, 2 P2; verdict: merge after fixes. All four findings are fixed in the commit that adds this section.
+
+| #    | Sev | Finding                                                                | Decision | Resolution                                                                                                                                |
+| ---- | --- | ---------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| R4-1 | P1  | The security lane was skipped after merges changed non-Markdown files  | accepted | Run 2 is recorded above and the claimed exemption is removed; `docs/workflow.md` says merges from `main` count                            |
+| R4-2 | P1  | The step record omits the approved round 4 pre-review (re-raises R3-1) | accepted | `178-pre-r4b` and each round's finding-check outcome are recorded above; the missed pre-triage checks are marked as historical deviations |
+| R4-3 | P2  | The workflow omits the follow-up review after a P0 or P1 lane fix      | accepted | `docs/workflow.md` states the follow-up pass and the limit of two runs per lane before a gate round                                       |
+| R4-4 | P2  | The workflow leaves out the director's three-round convergence rule    | accepted | `docs/workflow.md` states it beside the convergence check and the cap, and names the director's brief as the authority on the ladder      |
 
 ## Verification
 
