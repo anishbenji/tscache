@@ -55,6 +55,8 @@ may break the API, a patch release never does.
 
 ### Documentation
 
+- [Contributing](https://anishbenji.github.io/tscache/contributing) now covers
+  the changelog entry and the GitHub noreply commit address a pull request needs.
 - The site now covers `memoryStats()` and `memoryBudget` on `Engine`, editing
   a fetcher under `vite dev`, and corrected limits for fragmented calendar
   caches and for removals in a superseded worker.

@@ -12,6 +12,8 @@ The folders the test-first rule names (`AGENTS.md`, TDD): `packages/tscache/src/
 
 A row is added after each merged step that touches engine logic (`grid.ts`, `coverage.ts`, `segment/`, `engine/`, `orchestrator/`, `persist/`), from a full run under the heavy-job lock (see "How to re-run"). Commit is the `main` commit measured; the scores are mutation scores, as in the Score column of the Results table below.
 
+**The history is behind `main`.** The last full run recorded is `1ab139b` (step 124, 2026-11-21). Nine later merges changed the measured files (steps 132, 135, 142, 144, 147, 148, 150, 152 and 153), and no full run has been added since, so the scores below do not describe the current engine.
+
 | Date       | Commit    | Stryker | All   | grid.ts | coverage.ts | segment/ | engine/ | orchestrator/ | persist/ |
 | ---------- | --------- | ------- | ----- | ------- | ----------- | -------- | ------- | ------------- | -------- |
 | 2026-11-13 | `b2e1f06` | 10.1.1  | 89.17 | 93.10   | 98.08       | 95.91    | 91.36   | 86.63         | 82.87    |

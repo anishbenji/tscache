@@ -1847,8 +1847,12 @@ const env = (globalThis as { process?: { env: Record<string, string> } })
  * more since round 5's third loader outcome. About 486 s for the two files
  * side by side, measured in `bun run ci` on the development machine (step
  * 143, 2026-11-26; 364 s and 512 s in step 132's rounds 5 and 6).
- * `bun run ci` also runs the two files at bound 5, after its main Vitest
- * run (scripts/ci.sh; user decisions 135 and 173, step 143).
+ * Those times are Vitest's. Since PR #197 `bun run ci` runs the six original
+ * cases (persister and hosted, each from openA, openB and clearAll) at bound
+ * 5 through run-orders-fast.ts, under Bun with its own timer driver instead
+ * of Vitest's fake timers (scripts/ci.sh, run_orders; user decisions 135 and
+ * 173). The two supersede-order files (step 150) run only in its main Vitest
+ * run, at bound 3.
  */
 const BOUND = Number(env?.TSCACHE_EVENT_ORDERS ?? 3);
 /**

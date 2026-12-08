@@ -9,19 +9,21 @@ Staging uses npm trusted publishing: GitHub mints a short-lived OIDC token for t
 exchanges it for a token that may only stage this package, and the same OIDC identity signs the
 provenance statement. No npm token is ever created or stored, and the workflow reads no secret.
 
-## Current state (3 December 2026)
+## Current state (8 December 2026)
 
 - The npm account `anishbenji` exists, with two-factor authentication through a security key.
-- `@anishbenji/tscache@0.2.0` is live on npm as `latest`, released on 20 November 2026 through the
-  flow below. It carries an SLSA v1 provenance statement; the package has 27 files and 271,386 bytes
+- `@anishbenji/tscache@0.3.0` is live on npm as `latest`, released on 3 December 2026 through the
+  flow below. It carries an SLSA v1 provenance statement; the package has 31 files and 425,460 bytes
   unpacked.
-- The annotated tag `v0.2.0` points at `43393f3`, the merge commit of the release preparation
-  (pull request #149) on `main`, and was pushed on 20 November 2026 at 17:55 UTC. The release run it
-  started (run 44787821712) succeeded. The GitHub release `v0.2.0` was published at 18:18:23 UTC,
-  before the approval: the maintainer's npm token had expired, so the first approval failed. After a
-  new login the maintainer approved the staged version (stage id
-  `5a52992d-6750-4538-a92a-3b8f2e4c99cc`) with 2FA, and npm published 0.2.0 at 18:20:44 UTC
-  (`npm view @anishbenji/tscache time`).
+- The annotated tag `v0.3.0` points at `ab0dfc72`, the merge commit of the release preparation
+  (pull request #207) on `main`, and was pushed on 3 December 2026 at 20:07 UTC. The release run it
+  started (run 47192515487) succeeded. The maintainer approved the staged version (stage id
+  `a4e36f53-6628-4618-9751-3de8f2164975`) with 2FA, npm published 0.3.0 at 20:26:21 UTC
+  (`npm view @anishbenji/tscache time`), and the GitHub release `v0.3.0` was published at 20:26:33 UTC.
+- 0.2.0 was released the same way on 20 November 2026: tag `v0.2.0` on `43393f3`, run 44787821712,
+  published on npm at 18:20:44 UTC. Its GitHub release was published at 18:18:23 UTC, before the
+  approval: the maintainer's npm token had expired, so the first approval failed and a new login was
+  needed.
 - 0.1.0 was released the same way on 13 November 2026: tag `v0.1.0` on `b2e1f06`, run 43470043079,
   GitHub release published at 17:21:12 UTC.
 - The trusted publisher (GitHub Actions, `anishbenji/tscache`, workflow `release.yml`, environment
@@ -31,11 +33,9 @@ provenance statement. No npm token is ever created or stored, and the workflow r
 - Since 13 November 2026 the `npm-publish` environment has the maintainer as required reviewer, so
   the `stage` job waits for an approval on GitHub before it runs. With the 2FA approval of the staged
   version on npm, a release has two human approvals.
-- From the merge of the 0.3.0 release preparation, `main` carries version 0.3.0 (step 1 of
-  [Cutting a release](#cutting-a-release)): the package version, `LIB_VERSION` and `bun.lock` say
-  0.3.0, `CHANGELOG.md` has its `## [0.3.0]` section, and `docs/releases/0.3.0.md` holds its notes.
-  0.3.0 is not on npm until the maintainer tags that merge and approves the staged version; until
-  then `latest` is still 0.2.0.
+- `main` still carries version 0.3.0, the version that is `latest` on npm, until the next release
+  preparation bumps it (step 1 of [Cutting a release](#cutting-a-release)). Changes merged since the
+  release are listed under `## [Unreleased]` in `CHANGELOG.md`.
 
 Before every release, check that nothing is left in the staging area for the version you are about
 to release: staged and published versions share one version index, so a pending stage of a version
@@ -266,11 +266,10 @@ checks, which would otherwise fail every dry run whose version is not above the 
 job makes the same check against `npm view @anishbenji/tscache versions` instead, ignoring
 prereleases: a dry run reports a version that is not above the highest published one as a warning,
 and a tag run fails on it before CI. So between two releases a dry run on `main` passes with that
-warning until the next release preparation bumps the version. Today `main` says `0.3.0`, above
-`latest` (`0.2.0`), so a dry run on `main` passes without that warning. A dry run also warns, but does not fail, when
-`docs/releases/<version>.md` is missing, and when the commit is not on `main`. Staged versions are
-not public, so neither check sees a pending stage; `npm stage list` does (see [Current
-state](#current-state-3-december-2026)).
+warning until the next release preparation bumps the version. A dry run also warns, but does not
+fail, when `docs/releases/<version>.md` is missing, and when the commit is not on `main`. Staged
+versions are not public, so neither check sees a pending stage; `npm stage list` does (see [Current
+state](#current-state-8-december-2026)).
 
 A job that fails while installing system packages (for example apt mirrors returning 503 while
 Chromium is installed) is an infrastructure failure: retry it with **Re-run failed jobs** on the run;

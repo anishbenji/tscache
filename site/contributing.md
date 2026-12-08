@@ -66,6 +66,17 @@ were written test-first against contract tests. Playwright covers real workers: 
 by pages of one browser context, the fallback chain, dedup across tabs, the auth broadcast and worker
 loss. `bun run ci` runs every check; tests run with `bun run test`, under Node.
 
+## Pull requests
+
+[`CONTRIBUTING.md`](https://github.com/anishbenji/tscache/blob/main/CONTRIBUTING.md) has the setup and
+the commit rules. Two are easy to miss:
+
+- A pull request that changes something a user can see adds an entry under `## [Unreleased]` in
+  `CHANGELOG.md`, as
+  [`docs/releasing.md`](https://github.com/anishbenji/tscache/blob/main/docs/releasing.md) describes.
+- Commits use a GitHub noreply address (one ending in `@users.noreply.github.com`, or
+  `noreply@github.com`). The pre-push hook, `scripts/check-push-email.ts`, refuses any other.
+
 ## This site
 
 The site lives in `site/`: VitePress pages, an API reference that TypeDoc generates from the package's
