@@ -193,6 +193,28 @@ describe("keepClient", () => {
     expect(steps).toHaveLength(4);
   });
 
+  it("logs each connected client and, with its reason, each lost worker", async () => {
+    const first = stubClient();
+    const held = heldConnect();
+    const connect = vi
+      .fn<() => Promise<TscacheClient>>()
+      .mockResolvedValueOnce(first.client)
+      .mockReturnValueOnce(held.promise);
+    const stop = keepClient(
+      connect,
+      () => () => {},
+      () => {},
+    );
+    await connect.mock.results[0]?.value;
+
+    first.emit("workerLost", { reason: "crashed" });
+    expect(vi.mocked(log).mock.calls).toEqual([
+      ["client connected (shared)"],
+      ["worker lost (crashed); connecting a new client"],
+    ]);
+    stop();
+  });
+
   it("reports a connect that rejects, without attaching or setting a client", async () => {
     const held = heldConnect();
     const steps: string[] = [];
@@ -213,5 +235,31 @@ describe("keepClient", () => {
       "could not connect: refused",
     );
     expect(steps).toEqual([]);
+  });
+
+  it("does not report a connect that rejects after stop, once a later attempt has connected", async () => {
+    // Codex step 183 round 1: under StrictMode the first attempt is stopped
+    // and a second starts; the first may reject after the second connects.
+    const held = heldConnect();
+    const stopFirst = keepClient(
+      () => held.promise,
+      () => () => {},
+      () => {},
+    );
+    stopFirst();
+
+    const second = stubClient();
+    const connected = Promise.resolve(second.client);
+    const stopSecond = keepClient(
+      () => connected,
+      () => () => {},
+      () => {},
+    );
+    await connected;
+
+    held.reject(new Error("refused"));
+    await held.promise.catch(() => {});
+    expect(vi.mocked(log).mock.calls).toEqual([["client connected (shared)"]]);
+    stopSecond();
   });
 });

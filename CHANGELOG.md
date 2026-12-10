@@ -52,6 +52,9 @@ may break the API, a patch release never does.
   worker (a tscache upgrade, or a changed worker or fetcher URL); otherwise old
   tabs on the same worker keep a second feed into the same cache until they
   close. The package itself is unchanged.
+- The React Lightweight Charts example (`examples/react-lwcharts`) no longer
+  shows a stale "could not connect" message when a connection attempt it has
+  already abandoned fails after teardown, as happens under React StrictMode.
 
 ### Documentation
 
