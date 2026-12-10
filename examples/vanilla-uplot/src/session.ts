@@ -12,6 +12,7 @@ import {
   mountInsights,
 } from "@examples/mock-backend/read-insights";
 import "@examples/mock-backend/insights.css";
+import { keepConnected } from "./keep-connected";
 
 /**
  * This page's reads: the cache handle is instrumented with it, and each draw
@@ -22,25 +23,20 @@ mountInsights(document, insights);
 
 /**
  * Calls `use` with a connected client, and again with a new one whenever
- * the worker behind the current one is lost, as when the tab hosting the
- * SharedWorker crashes (docs/guides/worker-setup.md). The new client starts
- * a new worker, with an empty cache.
+ * the worker behind the current one is lost (keep-connected.ts).
  */
-export async function keepClient(
+export function keepClient(
   use: (client: TscacheClient) => Promise<void>,
-): Promise<void> {
-  const client = await createClient({
-    workerUrl,
-    fetcher: { module: fetcherModule, context: pageContext({}) },
-  });
-  client.on("workerLost", ({ reason }) => {
-    log(`worker lost (${reason}); connecting a new client`);
-    void keepClient(use);
-  });
-  client.on("cacheCleared", ({ cacheId, reason }) => {
-    log(`cache ${cacheId} cleared (${reason})`);
-  });
-  await use(client);
+): () => void {
+  return keepConnected(
+    () =>
+      createClient({
+        workerUrl,
+        fetcher: { module: fetcherModule, context: pageContext({}) },
+      }),
+    use,
+    log,
+  );
 }
 
 /** Shows a value in the page's `<output data-testid=…>`. */

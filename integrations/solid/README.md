@@ -12,6 +12,11 @@ server-rendered, for Solid 2.0 (2.0.4) with `@solidjs/web`. Solid 2 removed
 - `createSeries(connection, config, range, { initial }?)` returns an
   accessor for the cache's answer (`{ range, result }`) for `range()`. Put
   a chart under `<Errored>`, and under `<Loading>` unless it has `initial`.
+- `createConnectedClient(open, log)` (`connected-client.ts`) is for an app
+  that reads the client itself: an async memo of the connection's client,
+  pending while a lost worker's replacement connects (`isPending`), throwing
+  a failed connect, and disposing the client with its owner. The Solid
+  examples use it.
 
 ```tsx
 function Chart() {

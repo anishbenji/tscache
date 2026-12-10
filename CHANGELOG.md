@@ -16,6 +16,15 @@ may break the API, a patch release never does.
   `error instanceof HostingError` instead of comparing `error.name`
   ([Errors](https://anishbenji.github.io/tscache/usage/errors)).
 
+### Changed
+
+- The Solid examples (`examples/solid-lwcharts`, `examples/solid-uplot`)
+  reconnect through the integrations' shared connection, with the new
+  `integrations/solid/connected-client.ts`. While a lost worker's replacement
+  connects, the client memo is pending (`isPending`) and the chart keeps the
+  lost client's data; disposing the page's owner now disposes the client,
+  including one that connects after teardown.
+
 ### Fixed
 
 - `decodeSnapshot` throws `TscacheError` for an input whose values cannot be
@@ -55,6 +64,9 @@ may break the API, a patch release never does.
 - The React Lightweight Charts example (`examples/react-lwcharts`) no longer
   shows a stale "could not connect" message when a connection attempt it has
   already abandoned fails after teardown, as happens under React StrictMode.
+- The vanilla uPlot example (`examples/vanilla-uplot`) reports a failed
+  connection through `reportError`, so it reaches the page's `error` event
+  instead of surfacing as an unhandled promise rejection.
 
 ### Documentation
 

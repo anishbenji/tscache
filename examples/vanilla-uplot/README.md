@@ -56,7 +56,11 @@ range, as a fetcher against a paginated API must (§2.5).
 - `src/session.ts` creates the client with the worker and fetcher URLs as
   Vite serves them (`docs/guides/worker-setup.md`), and creates a new client
   when the worker is lost (`workerLost`). A worker is lost when the tab
-  hosting the SharedWorker crashes.
+  hosting the SharedWorker crashes. Connecting, replacing a lost client and
+  disposing come from the integration snippets' connection
+  (`integrations/shared/connection.ts`), the one the reference clients use;
+  `src/keep-connected.ts` adds the page's log and hands each client to the
+  page (`test/keep-connected.test.ts`).
 - The fetch count and the log come from the shared fetcher, which announces
   each fetch on a `BroadcastChannel`. Open the page in a second tab: both
   tabs share one SharedWorker and one cache, so the second tab triggers no

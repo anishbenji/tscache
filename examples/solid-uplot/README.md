@@ -57,9 +57,13 @@ a paginated API must (§2.5). A cold load of 24 hours takes two pages as well.
 - `src/session.ts` holds the client and the cache as async memos. The cache
   memo reads the client memo, and the chart data reads the cache memo and the
   shown range. When the worker is lost, as when the tab hosting the
-  SharedWorker crashes (`docs/guides/worker-setup.md`), the `workerLost`
-  handler refreshes the client memo. The new client starts a new worker with
-  an empty cache, and the cache memo and the chart data follow from it.
+  SharedWorker crashes (`docs/guides/worker-setup.md`), the client memo
+  (`integrations/solid/connected-client.ts`) is pending again while it connects a new
+  client. The new client starts a new worker with an empty cache, and the
+  cache memo and the chart data follow from it. Connecting, replacing a lost
+  client and disposing come from the integration snippets' connection
+  (`integrations/shared/connection.ts`), the one the reference clients use
+  (`integrations/test/solid-connected-client.test.ts`).
 - `src/frame.ts` turns a `get` result into what uPlot draws: every slot of
   the shown range with `null` where the slot holds no point, plus the runs of
   confirmed gaps and of unloaded time. uPlot breaks a line at each `null`
