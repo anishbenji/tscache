@@ -91,7 +91,9 @@ empty, the three days are fetched once more. The log shows each step
 - `src/keep-client.ts` connects each client outside React and installs the
   refresh snippet on it before React state receives it, so the snippet hears
   the `authInvalid` a tab is sent when it connects while credentials are
-  invalid (`test/keep-client.test.ts`).
+  invalid (`test/keep-client.test.ts`). Connecting, replacing a lost client
+  and disposing come from the integration snippets' connection
+  (`integrations/shared/connection.ts`), the one the reference clients use.
 - `src/auth.ts` installs the snippet and tracks the tab's auth state with a
   reducer: `pending` from an `authInvalid` or an `auth-pending` miss until a
   complete answer, `lost` when the snippet gives up.
