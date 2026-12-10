@@ -1,11 +1,11 @@
 import type { ClientEvents, TscacheClient } from "@anishbenji/tscache";
-import { createEffect, createRoot, flush } from "solid-js";
+import { createEffect, createRoot, flush, isPending } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createConnectedClient } from "../src/connected-client";
+import { createConnectedClient } from "../solid/connected-client";
 
 // Node resolves `solid-js` to its server build, whose computations never
 // run again; the browser build's reactive core needs no DOM, so this file
-// loads it instead (as integrations/test/solid.test.ts does).
+// loads it instead (as solid.test.ts does).
 vi.mock("solid-js", async () => {
   const browser = new URL(
     "../node_modules/solid-js/dist/solid.js",
@@ -50,11 +50,15 @@ function heldConnect() {
   return { promise, resolve, reject };
 }
 
-/** Mounts the memo in a root, recording each client and error it gives. */
+/**
+ * Mounts the memo in a root, recording each client and error it gives and
+ * each change of its `isPending`.
+ */
 function mount(open: () => Promise<TscacheClient>) {
   const log = vi.fn<(text: string) => void>();
   const seen: unknown[] = [];
   const errors: unknown[] = [];
+  const pending: boolean[] = [];
   const dispose = createRoot((dispose) => {
     const client = createConnectedClient(open, log);
     createEffect(() => client(), {
@@ -65,10 +69,16 @@ function mount(open: () => Promise<TscacheClient>) {
         errors.push(error);
       },
     });
+    createEffect(
+      () => isPending(() => client()),
+      (now) => {
+        pending.push(now);
+      },
+    );
     return dispose;
   });
   flush();
-  return { log, seen, errors, dispose };
+  return { log, seen, errors, pending, dispose };
 }
 
 const teardown: (() => void)[] = [];
@@ -94,7 +104,7 @@ describe("createConnectedClient", () => {
     expect(errors).toEqual([]);
   });
 
-  it("stays on the lost client while a new one connects, then hands out the new one", async () => {
+  it("stays on the lost client, pending, while a new one connects, then hands out the new one", async () => {
     const first = stubClient();
     const second = stubClient();
     const held = heldConnect();
@@ -102,11 +112,12 @@ describe("createConnectedClient", () => {
       .fn<() => Promise<TscacheClient>>()
       .mockResolvedValueOnce(first.client)
       .mockReturnValueOnce(held.promise);
-    const { log, seen, errors, dispose } = mount(open);
+    const { log, seen, errors, pending, dispose } = mount(open);
     teardown.push(dispose);
     await open.mock.results[0]?.value;
     flush();
     expect(seen).toEqual([first.client]);
+    expect(pending.at(-1)).toBe(false);
 
     first.emit("workerLost", { reason: "crashed" });
     flush();
@@ -115,11 +126,13 @@ describe("createConnectedClient", () => {
       "worker lost (crashed); connecting a new client",
     );
     expect(seen).toEqual([first.client]);
+    expect(pending.at(-1)).toBe(true);
 
     held.resolve(second.client);
     await held.promise;
     flush();
     expect(seen).toEqual([first.client, second.client]);
+    expect(pending.at(-1)).toBe(false);
     expect(errors).toEqual([]);
   });
 

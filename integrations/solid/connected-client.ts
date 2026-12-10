@@ -1,13 +1,12 @@
-// The connected client as an async memo, apart from session.ts (which
-// imports what only Vite resolves) so it can be tested on its own
-// (test/connected-client.test.ts). Connecting, replacing a lost client and
-// disposing are the integration snippets' connection
-// (@tscache/integrations/shared/connection); this turns its state into a
-// memo.
+// The connected client as an async memo, for an app that reads the client
+// itself rather than through createSeries (series.ts); the Solid examples
+// use it. Connecting, replacing a lost client and disposing are the
+// connection's (shared/connection.ts); this turns its state into a memo.
+// Tested in test/solid-connected-client.test.ts.
 
 import type { TscacheClient } from "@anishbenji/tscache";
-import { connect } from "@tscache/integrations/shared/connection";
 import { type Accessor, createMemo, createSignal, onCleanup } from "solid-js";
+import { connect } from "../shared/connection";
 
 /**
  * The client `open` connects, as an async memo the calling owner owns. When

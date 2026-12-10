@@ -6,8 +6,8 @@ import workerUrl from "@anishbenji/tscache/worker?worker&url";
 import fetcherModule from "@examples/mock-backend/fetcher?fetcher";
 import { pageContext } from "@examples/mock-backend/insights";
 import { onFetchNotice } from "@examples/mock-backend/notices";
+import { createConnectedClient } from "@tscache/integrations/solid/connected-client";
 import { createSignal } from "solid-js";
-import { createConnectedClient } from "./connected-client";
 
 interface LogLine {
   at: number;
@@ -49,8 +49,9 @@ onFetchNotice(({ cacheId, range, pages, outcome }) => {
 });
 
 /**
- * The connected client, as an async memo (connected-client.ts). When the
- * worker behind it is lost, as when the tab hosting the SharedWorker crashes
+ * The connected client, as an async memo
+ * (@tscache/integrations/solid/connected-client). When the worker behind it
+ * is lost, as when the tab hosting the SharedWorker crashes
  * (docs/guides/worker-setup.md), it connects a new client, which starts a
  * new worker with an empty cache, and everything derived from the client
  * follows.

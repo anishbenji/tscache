@@ -5,6 +5,7 @@
   "description": "Type-checked integration snippets for tscache, one per framework (never published)",
   "exports": {
     "./shared/*": "./shared/*.ts",
+    "./solid/*": "./solid/*.ts",
     "./vanilla/*": "./vanilla/*.ts"
   },
   "scripts": {

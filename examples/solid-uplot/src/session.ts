@@ -1,7 +1,8 @@
 // The tscache client and the sensor's cache as async memos. When the worker
 // is lost (docs/guides/worker-setup.md), the client memo connects a new
-// client (connected-client.ts); the cache memo and the chart data derive
-// from it, so they follow with the new client's worker and its empty cache.
+// client (@tscache/integrations/solid/connected-client); the cache memo and
+// the chart data derive from it, so they follow with the new client's
+// worker and its empty cache.
 
 import {
   type CacheConfig,
@@ -13,8 +14,8 @@ import workerUrl from "@anishbenji/tscache/worker?worker&url";
 import { datasets } from "@examples/mock-backend/datasets";
 import fetcherModule from "@examples/mock-backend/fetcher?fetcher";
 import { pageContext } from "@examples/mock-backend/insights";
+import { createConnectedClient } from "@tscache/integrations/solid/connected-client";
 import { type Accessor, createMemo } from "solid-js";
-import { createConnectedClient } from "./connected-client";
 import { log } from "./log";
 
 export const INTERVAL = 10_000;

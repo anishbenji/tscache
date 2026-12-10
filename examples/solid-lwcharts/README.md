@@ -60,7 +60,7 @@ range in milliseconds, can be passed without rounding.
 ## What else is in here
 
 - `src/session.ts` keeps the client in an async memo
-  (`src/connected-client.ts`). When the worker behind it is lost
+  (`integrations/solid/connected-client.ts`). When the worker behind it is lost
   (`workerLost`), as when the tab hosting the SharedWorker crashes, the memo
   is pending again while it connects a new client, which starts a new worker
   with an empty cache, and the cache handle and the chart's data, both
@@ -68,7 +68,7 @@ range in milliseconds, can be passed without rounding.
   again in one request. See `docs/guides/worker-setup.md`. Connecting,
   replacing a lost client and disposing come from the integration snippets'
   connection (`integrations/shared/connection.ts`), the one the reference
-  clients use (`test/connected-client.test.ts`).
+  clients use (`integrations/test/solid-connected-client.test.ts`).
 - `src/main.tsx` derives the chart's data as an async memo,
   `cache().get({ start: start(), end: Date.now() })`, so scrolling back is a
   write to the `start` signal. While the older fortnight loads, `start()`
