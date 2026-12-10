@@ -154,10 +154,18 @@ format, encoded as JSON.
 - `src/session.ts` holds the browser's client and cache as async memos. The
   cache memo applies the snapshot before it hands the cache out, so no
   `get` can run ahead of it. When the worker is lost, as when the tab
-  hosting the SharedWorker crashes, the `workerLost` handler refreshes the
-  client memo: the new client starts a new worker with an empty cache, and
-  the snapshot seeds it too, so it fetches only the minutes since the
-  server's read.
+  hosting the SharedWorker crashes, the client memo
+  (`integrations/solid/connected-client.ts`) is pending again while it
+  connects a new client: the new client starts a new worker with an empty
+  cache, and the snapshot seeds it too, so it fetches only the minutes since
+  the server's read. Connecting, replacing a lost client and disposing come
+  from the integration snippets' connection
+  (`integrations/shared/connection.ts`), the one the reference clients use.
+  `src/lost.ts` marks a client lost from the turn it connects, so a lost
+  client's failed seeding is neither warned about nor logged
+  (`test/lost.test.ts`). The snapshot is still read and applied by
+  `seedCache`, so hydration text that is not JSON leaves the cache not
+  seeded rather than failing the page.
 - `src/App.tsx` derives the browser's answer as one async memo over the
   cache and the window's start, so loading the previous day is a write to
   the `start` signal, and a newer answer always supersedes an older one

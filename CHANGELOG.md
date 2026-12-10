@@ -18,12 +18,16 @@ may break the API, a patch release never does.
 
 ### Changed
 
-- The Solid examples (`examples/solid-lwcharts`, `examples/solid-uplot`)
-  reconnect through the integrations' shared connection, with the new
-  `integrations/solid/connected-client.ts`. While a lost worker's replacement
-  connects, the client memo is pending (`isPending`) and the chart keeps the
-  lost client's data; disposing the page's owner now disposes the client,
-  including one that connects after teardown.
+- The Solid examples (`examples/solid-lwcharts`, `examples/solid-uplot`,
+  `examples/solid-ssr`) reconnect through the integrations' shared
+  connection, with the new `integrations/solid/connected-client.ts`. While a
+  lost worker's replacement connects, the client memo is pending
+  (`isPending`) and the chart keeps the lost client's data; disposing the
+  page's owner now disposes the client, including one that connects after
+  teardown. `examples/react-ssr` reconnects through the same connection, with
+  no visible change. Both SSR examples still apply the server's snapshot as
+  before, so hydration text that is not JSON leaves the cache to fetch
+  instead of failing the page.
 
 ### Fixed
 
