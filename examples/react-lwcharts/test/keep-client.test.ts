@@ -236,4 +236,30 @@ describe("keepClient", () => {
     );
     expect(steps).toEqual([]);
   });
+
+  it("does not report a connect that rejects after stop, once a later attempt has connected", async () => {
+    // Codex step 183 round 1: under StrictMode the first attempt is stopped
+    // and a second starts; the first may reject after the second connects.
+    const held = heldConnect();
+    const stopFirst = keepClient(
+      () => held.promise,
+      () => () => {},
+      () => {},
+    );
+    stopFirst();
+
+    const second = stubClient();
+    const connected = Promise.resolve(second.client);
+    const stopSecond = keepClient(
+      () => connected,
+      () => () => {},
+      () => {},
+    );
+    await connected;
+
+    held.reject(new Error("refused"));
+    await held.promise.catch(() => {});
+    expect(vi.mocked(log).mock.calls).toEqual([["client connected (shared)"]]);
+    stopSecond();
+  });
 });
