@@ -5,8 +5,10 @@
  * per job. Memory is canonical: a load applies only into a cache that knows
  * nothing, and a flush writes what memory holds without reading the disk.
  *
- * Timers and the store live here; the engine only reports its changes
- * (§4.10.4). No method rejects for a persistence failure: a failure stops
+ * Timers and the store live here, the store's opening in its gate
+ * (store-gate.ts) and the removal counts in their ledger
+ * (removal-ledger.ts); the engine only reports its changes (§4.10.4).
+ * No method rejects for a persistence failure: a failure stops
  * the cache's persistence and is reported through `onStopped`.
  */
 
@@ -22,7 +24,9 @@ import type { SlotRange } from "../grid";
 import type { ClientEvents } from "../types";
 import { type Failure, failureOf } from "./failure";
 import { cacheRecordOf, layoutOf, pageRecordsOf } from "./records";
+import { RemovalLedger, type Removals } from "./removal-ledger";
 import type { PageRange, PersistStore, StoredCache, WritePlan } from "./store";
+import { type OpenStore, StoreGate } from "./store-gate";
 
 export interface PersisterOptions {
   /** Quiet time before a flush is due, and the delay before a retry. Default 1000 ms. */
@@ -49,9 +53,6 @@ type StopEvent = ClientEvents["persistStopped"];
  */
 type Cleanup = boolean | "deferred";
 type Reason = StopEvent["reason"];
-type OpenStore = (options?: {
-  ifExists?: boolean;
-}) => Promise<PersistStore | undefined>;
 
 /** Every page of a cache. */
 const EVERY_PAGE: PageRange = { start: -Infinity, end: Infinity };
@@ -69,7 +70,7 @@ const REWRITES: ReadonlySet<CacheChange["kind"]> = new Set([
 ]);
 
 /** A cache under persistence, from its first open() on. */
-interface Tracked {
+interface Tracked extends Removals {
   readonly id: string;
   readonly state: CacheState;
   status: "loading" | "running" | "stopped";
@@ -84,17 +85,6 @@ interface Tracked {
   /** The first and the latest quiet-spell change not yet taken by a flush. */
   first: number | undefined;
   last: number | undefined;
-  /** `remove` and `clear` changes recorded, and how many of them are durable (N58). */
-  removals: number;
-  durable: number;
-  /**
-   * Each removal not yet known durable: its number and its own deadline,
-   * `timeoutMs` after it was made. Read only after `supersede()`, where each
-   * removal answers by its own deadline (step 150, revised B).
-   */
-  deadlines: { n: number; at: number }[];
-  /** durable() calls, each waiting for the count it saw. */
-  waiters: { count: number; resolve: () => void }[];
   /** At most one queued and one running flush job (§4.10.6, Scheduling). */
   queued: Job | undefined;
   running: Job | undefined;
@@ -171,17 +161,14 @@ function addRange(ranges: PageRange[], range: PageRange): PageRange[] {
 
 export class Persister {
   readonly #engine: Engine;
-  readonly #openStore: OpenStore;
   readonly #debounceMs: number;
   readonly #maxDelayMs: number;
   readonly #timeoutMs: number;
   readonly #onStopped: ((event: StopEvent) => void) | undefined;
   readonly #tracked = new Map<string, Tracked>();
+  readonly #ledger: RemovalLedger;
+  readonly #gate: StoreGate<Tracked, Job>;
 
-  #store: PersistStore | undefined;
-  /** The store's opening in progress; `#openingIfExists` when a clear started it. */
-  #opening: Promise<PersistStore | undefined> | undefined;
-  #openingIfExists = false;
   /**
    * Set when the store failed to open, a clearAll failed or the worker was
    * superseded: nothing persists any more. 'superseded' is kept once set
@@ -212,28 +199,8 @@ export class Persister {
    * steps the writer, so a clearAll() in the same step absorbs them.
    */
   readonly #notYet = new Set<Job>();
-  /**
-   * During a clearAll: superseded removals whose deletion the clear took
-   * over, answered at their own deadline if the clear has not settled by
-   * then (N58).
-   */
-  #absorbed: { cache: Tracked; removals: number; deadline: number }[] = [];
-  /** The highest removal of each cache the pending clear holds already. */
-  #heldUpTo = new Map<Tracked, number>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #timerAt = Infinity;
-  /**
-   * Deletions owed when the store's opening under way resolves (user
-   * decision 164 A): the caches whose cleanup reached its deadline during
-   * it, and undefined for a clearAll job that did.
-   */
-  #owed: (Tracked | undefined)[] = [];
-  /**
-   * The later clearAll job a failed clear's late `store.clearAll()` waits
-   * on, until that job issues its own: one that expires first issues the
-   * late clear then (153-sec-3 S3.1).
-   */
-  #lateClear: Job | undefined;
   /** close() callers waiting for the writer to drain. */
   readonly #drainWaiters: (() => void)[] = [];
   #closing: Promise<void> | undefined;
@@ -262,11 +229,18 @@ export class Persister {
     options: PersisterOptions = {},
   ) {
     this.#engine = engine;
-    this.#openStore = openStore;
     this.#debounceMs = options.debounceMs ?? 1000;
     this.#maxDelayMs = options.maxDelayMs ?? 5000;
     this.#timeoutMs = options.timeoutMs ?? 5000;
     this.#onStopped = options.onStopped;
+    this.#ledger = new RemovalLedger(this.#timeoutMs);
+    this.#gate = new StoreGate(openStore, {
+      closed: () => this.#closed,
+      superseded: () => this.#superseded,
+      expireDue: () => this.#atomically(() => this.#expireDue(this.#now())),
+      standIn: () => this.#lateClearStandIn(),
+      delete: (store, cache) => this.#delete(store, cache),
+    });
     // A load applies records through CacheState.restore (§4.10.5), whose
     // implementation travels with the persister (§4.10.8).
     installRestore(restore);
@@ -557,7 +531,7 @@ export class Persister {
       });
       this.#closed = true;
       this.#disarm();
-      this.#store?.close();
+      this.#gate.store?.close();
     })();
     return this.#closing;
   }
@@ -607,7 +581,7 @@ export class Persister {
     if (REWRITES.has(kind)) cache.rewrite = true;
     if (kind === "watermark") cache.meta = true;
     if (REMOVALS.has(kind)) {
-      this.#count(cache);
+      this.#ledger.count(cache, this.#now());
       this.#request(cache, this.#now());
     } else {
       this.#quiet(cache);
@@ -667,7 +641,7 @@ export class Persister {
    * records and makes it durable.
    */
   #supersededRemoval(cache: Tracked, change: CacheChange): void {
-    this.#count(cache);
+    this.#ledger.count(cache, this.#now());
     if (this.#barrier !== undefined) return;
     if ("slots" in change) this.#mark(cache, change.slots);
     else cache.rewrite = true;
@@ -685,46 +659,12 @@ export class Persister {
     return job;
   }
 
-  /** Counts a removal of a running or superseded cache, with its own deadline. */
-  #count(cache: Tracked): void {
-    cache.removals++;
-    cache.deadlines.push({
-      n: cache.removals,
-      at: this.#now() + this.#timeoutMs,
-    });
-  }
-
-  /** The first removal not yet durable whose own deadline is after `now`. */
-  #waiting(cache: Tracked, now: number): { n: number; at: number } | undefined {
-    return cache.deadlines.find((d) => d.n > cache.durable && d.at > now);
-  }
-
   /**
    * The pending clear answers the cache's removals up to `removals`, or
    * each one's own deadline does (revised B).
    */
   #holdBy(cache: Tracked, removals: number): void {
-    // Each removal is held once per clear (step 150, round 1); one whose
-    // deadline is not before the clear's is answered by the clear itself.
-    const from = Math.max(cache.durable, this.#heldUpTo.get(cache) ?? 0);
-    if (removals <= from) return;
-    this.#heldUpTo.set(cache, removals);
-    const clearBy = this.#barrier?.deadline ?? Infinity;
-    for (const { n, at } of cache.deadlines) {
-      if (n > from && n <= removals && at < clearBy) {
-        this.#absorbed.push({ cache, removals: n, deadline: at });
-      }
-    }
-  }
-
-  /** Answers the absorbed removals whose deadline has passed. */
-  #overdue(now: number): void {
-    this.#absorbed = this.#absorbed.filter(({ cache, removals, deadline }) => {
-      if (deadline > now) return true;
-      cache.durable = Math.max(cache.durable, removals);
-      this.#release(cache);
-      return false;
-    });
+    this.#ledger.holdBy(cache, removals, this.#barrier?.deadline ?? Infinity);
   }
 
   #mutate(cacheId: string): void {
@@ -863,7 +803,7 @@ export class Persister {
    */
   async #ensureStore(): Promise<PersistStore | undefined> {
     try {
-      const store = await this.#storeFor(false);
+      const store = await this.#gate.storeFor(false);
       if (store === undefined) this.#openFailed(undefined);
       return store;
     } catch (error) {
@@ -875,83 +815,23 @@ export class Persister {
   }
 
   /**
-   * Waits for the store, starting its opening when none is in progress:
-   * with `ifExists` for a clear (no database: undefined, and none created).
+   * The later clear that runs in place of a failed clear's late clear at
+   * the store's opening (`StoreGate`): the writer's running job, or its next
+   * job still inside its deadline, when that job is the pending clear; one
+   * behind another job could stall with it (round 1, R1-DC1), and an overdue
+   * one expires without a clear (round 2, R2-1).
    */
-  async #storeFor(ifExists: boolean): Promise<PersistStore | undefined> {
-    for (;;) {
-      if (this.#store !== undefined) return this.#store;
-      if (this.#opening === undefined) {
-        this.#openingIfExists = ifExists;
-        this.#opening = this.#startOpening(ifExists);
-      }
-      const byClear = this.#openingIfExists;
-      const store = await this.#opening;
-      // A clear's opening that found no database: a load or a flush opens it.
-      if (store !== undefined || ifExists || !byClear) return store;
+  #lateClearStandIn(): Job | undefined {
+    const now = this.#now();
+    const next = this.#current ?? this.#next(now);
+    if (
+      !next ||
+      next !== this.#barrier ||
+      (next !== this.#current && this.#deadlineOf(next) <= now)
+    ) {
+      return undefined;
     }
-  }
-
-  async #startOpening(ifExists: boolean): Promise<PersistStore | undefined> {
-    try {
-      // The opener is called now; a throw is this opening's rejection, which
-      // the reset below forgets as any other (round 3, R3-3).
-      const store = await new Promise<PersistStore | undefined>((open) =>
-        open(
-          ifExists ? this.#openStore({ ifExists: true }) : this.#openStore(),
-        ),
-      );
-      if (store !== undefined) {
-        if (this.#closed) store.close();
-        else {
-          // The writer's timer may not have run for a deadline already past:
-          // expire those jobs first, while the opening is under way and owes
-          // their deletions, as when the timer runs first (round 3, R3-1).
-          // `#closed` is set only after close() awaits, so it holds here.
-          this.#atomically(() => this.#expireDue(this.#now()));
-          this.#store = store;
-          // Before its awaiters continue: the owed deletions are the first
-          // transactions on the store, ahead of a pending clear's (D7-A).
-          this.#late(store);
-        }
-      }
-      return store;
-    } finally {
-      this.#opening = undefined;
-      this.#owed = [];
-    }
-  }
-
-  /**
-   * The deletions owed at this opening (user decision 164 A); failures
-   * ignored. A failed clear's one `store.clearAll()` covers every cleanup
-   * owed, also after `supersede()`, unless a later clear is the writer's
-   * running job, or its next job still inside its deadline, and runs in its
-   * place; one behind another job could stall with it (round 1, R1-DC1),
-   * and an overdue one expires without a clear (round 2, R2-1). If that
-   * later clear expires before it calls `store.clearAll()`, its expiry
-   * issues the late clear (`#lateClear`, 153-sec-3 S3.1).
-   */
-  #late(store: PersistStore): void {
-    const owed = this.#owed;
-    if (owed.includes(undefined)) {
-      const now = this.#now();
-      const next = this.#current ?? this.#next(now);
-      if (
-        !next ||
-        next !== this.#barrier ||
-        (next !== this.#current && this.#deadlineOf(next) <= now)
-      ) {
-        this.#clearLate(store);
-      } else this.#lateClear = next;
-    } else if (!this.#superseded) {
-      for (const cache of owed) void this.#delete(store, cache as Tracked);
-    }
-  }
-
-  /** A failed clear's late clear; a throw or rejection is ignored unread (L14). */
-  #clearLate(store: PersistStore): void {
-    void new Promise((run) => run(store.clearAll())).catch(() => undefined);
+    return next;
   }
 
   /** A stopped cache's cleanup write; its failure is ignored (§4.10.1). */
@@ -1013,7 +893,7 @@ export class Persister {
       cache.removals > cache.durable &&
       this.#barrier === undefined;
     // `deferred` and `absorbable` are still false: only a stopped cache sets them.
-    if ((cleanup === true && this.#store !== undefined) || pending) {
+    if ((cleanup === true && this.#gate.store !== undefined) || pending) {
       this.#queueCleanup(cache);
     } else {
       cache.deferred = cleanup !== false;
@@ -1063,7 +943,7 @@ export class Persister {
    * accepts. The `durable` waiters of both are released, as a settled
    * cleanup releases them. A cleanup that expired before the call while the
    * store's opening was under way runs no deletion at that opening either
-   * (`#late`).
+   * (`StoreGate`).
    */
   #dropCleanups(): void {
     const current = this.#current;
@@ -1116,8 +996,7 @@ export class Persister {
 
   #clearSucceeded(job: Job): void {
     this.#barrier = undefined;
-    this.#absorbed = [];
-    this.#heldUpTo.clear();
+    this.#ledger.endClear();
     this.#current = undefined;
     // The disk is empty, strict, and nothing was written after the clear,
     // which was the cleanup of a cache stopped meanwhile too (R3-2).
@@ -1125,7 +1004,7 @@ export class Persister {
       if (cache.status === "stopped") cache.deferred = false;
       if (cache.status !== "running" && !this.#superseded) continue;
       cache.durable = cache.removals;
-      this.#release(cache);
+      this.#ledger.release(cache);
     }
     // Held requests are due at the later of their time and now, with a
     // deadline from then: time behind the barrier never counts.
@@ -1151,8 +1030,7 @@ export class Persister {
   #clearFailed(job: Job, reason: Reason, error: Failure | undefined): void {
     this.#atomically(() => {
       this.#barrier = undefined;
-      this.#absorbed = [];
-      this.#heldUpTo.clear();
+      this.#ledger.endClear();
       this.#unqueue(job);
       if (this.#current === job) this.#current = undefined;
       // A superseded persister keeps that reason for later opens (N131).
@@ -1164,7 +1042,7 @@ export class Persister {
         // stay, as a running cache's do.
         if (this.#superseded) {
           cache.durable = cache.removals;
-          this.#release(cache);
+          this.#ledger.release(cache);
         }
         this.#stop(cache, reason, error, false);
         cache.deferred = false;
@@ -1227,16 +1105,6 @@ export class Persister {
     for (const resolve of job.waiters.splice(0)) resolve();
   }
 
-  /** Resolves the cache's durable() calls its durable count now covers. */
-  #release(cache: Tracked): void {
-    cache.deadlines = cache.deadlines.filter((d) => d.n > cache.durable);
-    cache.waiters = cache.waiters.filter((waiter) => {
-      if (waiter.count > cache.durable) return true;
-      waiter.resolve();
-      return false;
-    });
-  }
-
   /**
    * Steps the writer until nothing changes, then arms the timer for what
    * comes next. Called from the timer and when a job or a load settles;
@@ -1292,7 +1160,7 @@ export class Persister {
   #expireDue(now: number): void {
     const current = this.#current;
     if (current !== undefined && current.deadline <= now) this.#expire(current);
-    this.#overdue(now);
+    this.#ledger.overdue(now);
     this.#sweep(now);
   }
 
@@ -1364,21 +1232,8 @@ export class Persister {
   #expire(job: Job): void {
     this.#unqueue(job);
     if (this.#current === job) this.#current = undefined;
-    // A deletion that never reached the store runs when it opens (164 A);
-    // an opening already over owes nothing (`#opening`, not `#store`).
-    if (
-      job.kind !== "flush" &&
-      this.#opening !== undefined &&
-      !this.#owed.includes(job.cache)
-    ) {
-      this.#owed.push(job.cache);
-    }
-    // #late set it after keeping the store, which is never dropped, and
-    // close() settles only once this job has ended: no closed check needed.
-    if (this.#lateClear === job) {
-      this.#lateClear = undefined;
-      this.#clearLate(this.#store as PersistStore);
-    }
+    if (job.kind !== "flush") this.#gate.owe(job.cache);
+    this.#gate.expired(job);
     const reason = job.error === undefined ? "unavailable" : "error";
     const cache = job.cache;
     if (cache === undefined) {
@@ -1412,14 +1267,14 @@ export class Persister {
     const now = this.#now();
     if (job.final) {
       this.#holdBy(cache, taken?.removals ?? cache.removals);
-      this.#overdue(now);
+      this.#ledger.overdue(now);
       return;
     }
     for (const range of taken?.pages ?? []) {
       cache.pages = addRange(cache.pages, range);
     }
     cache.rewrite ||= taken?.rewrite === true;
-    const next = this.#waiting(cache, now);
+    const next = this.#ledger.waiting(cache, now);
     cache.durable = Math.max(
       cache.durable,
       next === undefined ? cache.removals : next.n - 1,
@@ -1430,7 +1285,7 @@ export class Persister {
       const retry = cache.queued as Job;
       retry.deadline = Math.min(retry.deadline, next.at);
     }
-    this.#release(cache);
+    this.#ledger.release(cache);
   }
 
   /** The job ended (success, or a final attempt's failure): the next one may start. */
@@ -1469,7 +1324,7 @@ export class Persister {
       // one there is nothing to delete (§4.10.6). A failed opening is
       // retried, so it does not hold the writer (N61).
       store = this.#superseded
-        ? await this.#storeFor(true)
+        ? await this.#gate.storeFor(true)
         : await this.#ensureStore();
     } catch (error) {
       const failure = this.#failureFor(job, error);
@@ -1489,7 +1344,7 @@ export class Persister {
       if (this.#current !== job) return;
     }
     cache.durable = Math.max(cache.durable, taken.removals);
-    this.#release(cache);
+    this.#ledger.release(cache);
     this.#finish(job);
   }
 
@@ -1585,10 +1440,11 @@ export class Persister {
     // A deferred cleanup, or one queued at the stop for a removal not yet
     // durable, may find no store open: it opens one that exists (user
     // decisions 113 A and 131 A). A failed opening fails the cleanup; one
-    // that resolves after the deadline still deletes (`#late`, user
+    // that resolves after the deadline still deletes (`StoreGate`, user
     // decision 164 A).
     const store =
-      this.#store ?? (await this.#storeFor(true).catch(() => undefined));
+      this.#gate.store ??
+      (await this.#gate.storeFor(true).catch(() => undefined));
     if (store !== undefined && this.#current === job) {
       await this.#delete(store, cache);
     }
@@ -1612,7 +1468,7 @@ export class Persister {
   async #attemptClear(job: Job): Promise<void> {
     let store: PersistStore | undefined;
     try {
-      store = await this.#storeFor(true);
+      store = await this.#gate.storeFor(true);
     } catch (error) {
       const failure = this.#failureFor(job, error);
       if (failure !== undefined) {
@@ -1623,8 +1479,7 @@ export class Persister {
     }
     if (this.#current !== job) return;
     if (store !== undefined) {
-      // Its own clear replaces the late clear it was waiting to stand for.
-      if (this.#lateClear === job) this.#lateClear = undefined;
+      this.#gate.clearing(job);
       try {
         await store.clearAll();
       } catch (error) {
@@ -1651,7 +1506,7 @@ export class Persister {
     if (this.#closed) return;
     const current = this.#current;
     let next = current === undefined ? Infinity : current.deadline;
-    for (const { deadline } of this.#absorbed) next = Math.min(next, deadline);
+    next = Math.min(next, this.#ledger.nextDeadline());
     for (const job of this.#queue) {
       if (this.#held(job)) continue;
       next = Math.min(next, this.#deadlineOf(job));

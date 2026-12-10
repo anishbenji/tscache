@@ -2,7 +2,7 @@
   "brotli": {
     "index": 6976,
     "index:lazy": 19504,
-    "index:lazy:nested": 7152,
+    "index:lazy:nested": 7888,
     "worker": 22608,
     "worker:lazy": 7584,
     "engine": 16016,
