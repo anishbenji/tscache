@@ -6,7 +6,8 @@ import workerUrl from "@anishbenji/tscache/worker?worker&url";
 import fetcherModule from "@examples/mock-backend/fetcher?fetcher";
 import { pageContext } from "@examples/mock-backend/insights";
 import { onFetchNotice } from "@examples/mock-backend/notices";
-import { createMemo, createSignal, refresh } from "solid-js";
+import { createSignal } from "solid-js";
+import { createConnectedClient } from "./connected-client";
 
 interface LogLine {
   at: number;
@@ -48,23 +49,19 @@ onFetchNotice(({ cacheId, range, pages, outcome }) => {
 });
 
 /**
- * The connected client, as an async memo. When the worker behind it is
- * lost, as when the tab hosting the SharedWorker crashes
- * (docs/guides/worker-setup.md), the memo is refreshed: it connects a new
- * client, which starts a new worker with an empty cache, and everything
- * derived from the client follows.
+ * The connected client, as an async memo (connected-client.ts). When the
+ * worker behind it is lost, as when the tab hosting the SharedWorker crashes
+ * (docs/guides/worker-setup.md), it connects a new client, which starts a
+ * new worker with an empty cache, and everything derived from the client
+ * follows.
  */
 export function createTscacheClient() {
-  const client = createMemo(async () => {
-    const next = await createClient({
-      workerUrl,
-      fetcher: { module: fetcherModule, context: pageContext({}) },
-    });
-    next.on("workerLost", ({ reason }) => {
-      log(`worker lost (${reason}); connecting a new client`);
-      void refresh(client);
-    });
-    return next;
-  });
-  return client;
+  return createConnectedClient(
+    () =>
+      createClient({
+        workerUrl,
+        fetcher: { module: fetcherModule, context: pageContext({}) },
+      }),
+    log,
+  );
 }
