@@ -171,7 +171,14 @@ provisional day.
   sides.
 - `src/session.ts` keeps the client in React state and replaces it on
   `workerLost`, asks the cache for the window, and counts the fetches the
-  backend received from the fetcher's notices.
+  backend received from the fetcher's notices. Connecting, replacing a lost
+  client and disposing come from the integration snippets' connection
+  (`integrations/shared/connection.ts`), the one the reference clients use;
+  `src/connecting.ts` opens and seeds each client's cache before the page
+  uses it, and drops what a lost or disposed client's seeding reports
+  (`test/connecting.test.ts`). The snapshot is still read and applied by
+  `seedCache`, so hydration text that is not JSON leaves the cache not
+  seeded rather than failing the page.
 - `src/Chart.tsx` creates the chart once and replaces its data with each
   answer; `src/candle-chart.ts` sets up Lightweight Charts 5, with volume in
   a pane of its own, and keeps the view in place when older bars are

@@ -3,10 +3,11 @@
 // hands the cache out, so no get can run ahead of it. A snapshot that fails
 // to apply leaves the cache not seeded: the memo still hands it out, and it
 // fetches what the snapshot would have covered (architecture §2.8). When the
-// worker is lost (docs/guides/worker-setup.md), refreshing the client memo
-// connects a new client, whose new worker starts empty: the snapshot seeds
-// it too, since hydrate refuses a snapshot of another dataset version and
-// never touches what a cache already covers.
+// worker is lost (docs/guides/worker-setup.md), the client memo connects a
+// new client (@tscache/integrations/solid/connected-client), whose new
+// worker starts empty: the snapshot seeds it too, since hydrate refuses a
+// snapshot of another dataset version and never touches what a cache
+// already covers.
 
 import {
   type CacheHandle,
@@ -17,39 +18,35 @@ import workerUrl from "@anishbenji/tscache/worker?worker&url";
 import fetcherModule from "@examples/mock-backend/fetcher?fetcher";
 import { readHydration, seedCache } from "@examples/mock-backend/hydration";
 import { pageContext } from "@examples/mock-backend/insights";
-import { createMemo, refresh, type SourceAccessor } from "solid-js";
+import { createConnectedClient } from "@tscache/integrations/solid/connected-client";
+import { type Accessor, createMemo } from "solid-js";
+import { markLost } from "./lost";
 import { config } from "./sensor";
 
 export interface Session {
-  client: SourceAccessor<TscacheClient>;
-  cache: SourceAccessor<CacheHandle>;
+  client: Accessor<TscacheClient>;
+  cache: Accessor<CacheHandle>;
 }
 
 /** Creates the memos under the calling component, which owns them. */
 export function createSession(log: (text: string) => void): Session {
   const hydration = readHydration();
-  // The clients whose worker was lost: a lost client fails every pending
-  // call, `hydrate` included, which is no news about the snapshot.
-  const lost = new WeakSet<TscacheClient>();
-  const client: SourceAccessor<TscacheClient> = createMemo(async () => {
-    const next = await createClient({
+  // A lost client fails every pending call, `hydrate` included, which is no
+  // news about the snapshot.
+  const { open, lost } = markLost(() =>
+    createClient({
       workerUrl,
       fetcher: { module: fetcherModule, context: pageContext({}) },
-    });
-    next.on("workerLost", ({ reason }) => {
-      lost.add(next);
-      log(`worker lost (${reason}); connecting a new client`);
-      void refresh(client);
-    });
-    return next;
-  });
+    }),
+  );
+  const client = createConnectedClient(open, log);
   const cache = createMemo(async () => {
     const current = client();
     // Only a cache that cannot be opened fails the memo. A lost client's
     // memo is about to be recomputed with its replacement, which seeds
     // afresh, so a lost client's seeding is neither warned about nor logged.
     const handle = await current.cache(config);
-    const live = () => !lost.has(current);
+    const live = () => !lost(current);
     const applied = await seedCache(handle, hydration, live);
     if (applied !== undefined) {
       log(`snapshot from the server: ${applied.length} range(s) applied`);

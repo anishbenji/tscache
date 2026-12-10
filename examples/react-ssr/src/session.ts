@@ -16,7 +16,7 @@ import { pageContext } from "@examples/mock-backend/insights";
 import { onFetchNotice } from "@examples/mock-backend/notices";
 import { useEffect, useState } from "react";
 import { candles, type Summary, summarize, utcDay } from "./candles";
-import { type Attempt, attempts, untilPageGone } from "./connecting";
+import { keepConnected, untilPageGone } from "./connecting";
 import { insights } from "./insights";
 import { log, message } from "./log";
 
@@ -38,31 +38,20 @@ export interface Frame {
 const span = ({ start, end }: Range) => `${utcDay(start)} – ${utcDay(end)}`;
 
 /**
- * Connects a client, opens the cache and applies the server's snapshot to
+ * Opens a connected client's cache and applies the server's snapshot to
  * it, so the cache covers what the server read; hydrate skips what the cache
  * already covers, which another tab may have fetched later than the server
  * did. A snapshot that fails to apply leaves the cache to fetch instead
- * (`seedCache`); only a cache that cannot be opened fails the connection.
- * The attempt's `lose` is subscribed at once: the worker can be lost while
- * the cache is still being opened and seeded.
+ * (`seedCache`); only a cache that cannot be opened fails the preparation.
  */
-async function connect(
+async function prepare(
   hydration: Hydration,
-  attempt: Attempt,
+  client: TscacheClient,
+  live: () => boolean,
 ): Promise<Connection & { applied: Range[] | undefined }> {
-  const client = await createClient({
-    workerUrl,
-    fetcher: { module: fetcherModule, context: pageContext({}) },
-  });
-  client.on("workerLost", ({ reason }) => attempt.lose(reason));
-  try {
-    const cache = await client.cache(candles);
-    const applied = await seedCache(cache, hydration, attempt.live);
-    return { client, cache: insights.instrument(cache, client), applied };
-  } catch (error) {
-    void client.dispose();
-    throw error;
-  }
+  const cache = await client.cache(candles);
+  const applied = await seedCache(cache, hydration, live);
+  return { client, cache: insights.instrument(cache, client), applied };
 }
 
 /**
@@ -76,36 +65,40 @@ async function connect(
 export function useConnection(hydration: Hydration): Connection | undefined {
   const [connection, setConnection] = useState<Connection>();
   useEffect(() => {
-    let current: TscacheClient | undefined;
-    const stop = attempts((attempt) => connect(hydration, attempt), {
-      connected(next) {
-        current = next.client;
-        log(`client connected (${next.client.mode})`);
-        if (next.applied === undefined) {
-          log(
-            "snapshot from the server: not applied; the cache fetches what it would have covered",
-          );
-        } else {
-          const applied = next.applied.map(span);
-          log(
-            `snapshot from the server: ${applied.length > 0 ? applied.join(", ") : "nothing"} applied where the cache had no coverage`,
-          );
-        }
-        setConnection({ client: next.client, cache: next.cache });
+    const stop = keepConnected(
+      () =>
+        createClient({
+          workerUrl,
+          fetcher: { module: fetcherModule, context: pageContext({}) },
+        }),
+      (client, live) => prepare(hydration, client, live),
+      {
+        connected(next) {
+          log(`client connected (${next.client.mode})`);
+          if (next.applied === undefined) {
+            log(
+              "snapshot from the server: not applied; the cache fetches what it would have covered",
+            );
+          } else {
+            const applied = next.applied.map(span);
+            log(
+              `snapshot from the server: ${applied.length > 0 ? applied.join(", ") : "nothing"} applied where the cache had no coverage`,
+            );
+          }
+          setConnection({ client: next.client, cache: next.cache });
+        },
+        lost(reason) {
+          log(`worker lost (${reason}); connecting a new client`);
+          setConnection(undefined);
+        },
+        failed: (error) => log(`could not connect: ${message(error)}`),
       },
-      lost(reason) {
-        log(`worker lost (${reason}); connecting a new client`);
-        setConnection(undefined);
-      },
-      failed: (error) => log(`could not connect: ${message(error)}`),
-      drop: (next) => void next.client.dispose(),
-    });
+    );
     // A page hidden for good disposes the client, which is no connection.
     const unlisten = untilPageGone(window, stop);
     return () => {
       unlisten();
       stop();
-      void current?.dispose();
     };
   }, [hydration]);
   return connection;

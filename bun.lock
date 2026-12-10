@@ -69,6 +69,7 @@
       "dependencies": {
         "@anishbenji/tscache": "workspace:*",
         "@examples/mock-backend": "workspace:*",
+        "@tscache/integrations": "workspace:*",
         "lightweight-charts": "^5.3.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
@@ -101,6 +102,7 @@
         "@anishbenji/tscache": "workspace:*",
         "@examples/mock-backend": "workspace:*",
         "@solidjs/web": "2.0.4",
+        "@tscache/integrations": "workspace:*",
         "solid-js": "2.0.4",
         "uplot": "^1.6.32",
       },
