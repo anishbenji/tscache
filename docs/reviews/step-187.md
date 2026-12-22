@@ -1,0 +1,93 @@
+# Step 187 — faster puts and loads
+
+Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 0 · Status: in review · Verdict after triage: pending
+
+## Scope
+
+- A batch of consecutive timestamps (16 points or more) is settled in one pass, its columns are viewed rather than copied first, and segments copy, clear and count in blocks (architecture §4.2, §4.3).
+- A page put again over the bars it already stored is written in place.
+- A load from IndexedDB gives its structured clones up, so a full page's columns become the segment without a copy (§4.10.5).
+- No result, event or stored byte changes. A put of fewer than 16 points takes the path it took before.
+- Changelog: one `Changed` entry.
+
+## For the approver: three size budgets go up
+
+By the rule in `docs/benchmarking.md`; `bun run size` measures them.
+
+| Entry        | Size before | Size now | Budget before | Budget now |
+| ------------ | ----------: | -------: | ------------: | ---------: |
+| `index:lazy` |    18.83 kB | 19.89 kB |      19,504 B |   20,960 B |
+| `worker`     |    21.72 kB | 22.73 kB |      22,608 B |   24,000 B |
+| `engine`     |    15.39 kB | 16.49 kB |      16,016 B |   17,392 B |
+
+## Measured against `main`
+
+`bun scripts/bench.ts compare --base f0c56bbb --runtime bun,chromium --rounds 12` on `81611cca`, the same code before `adopt` was split in two (Apple Silicon; head/base, lower is faster):
+
+| Case                                   | Bun                    | Chromium               |
+| -------------------------------------- | ---------------------- | ---------------------- |
+| `put-page`                             | 552 → 18 µs (0.033)    | 198 → 28.5 µs (0.143)  |
+| `put-page-budget`                      | 567 → 20 µs (0.036)    | 154 → 22 µs (0.143)    |
+| `fill-month`                           | 5.27 → 0.57 ms (0.108) | 2.17 → 0.91 ms (0.406) |
+| `snapshot-roundtrip`                   | 9.70 → 1.14 ms (0.121) | 4.31 → 1.79 ms (0.422) |
+| `calendar-hydrate-page`                | 1.59 → 0.31 ms (0.203) | 0.74 → 0.18 ms (0.250) |
+| `calendar-put-year-warm`               | 14.1 → 10.9 µs (0.771) | 23.2 → 17.7 µs (0.755) |
+| `append-bars` (32,768 puts of one bar) | 39.7 → 41.6 ms (1.040) | 79.8 → 84.8 ms (1.066) |
+| `put-live-bar`                         | 1.8 → 1.8 µs (1.049)   | 3.0 → 3.0 µs (1.023)   |
+| A/A control                            | 1.022                  | 1.006                  |
+
+A put of one bar is 2 to 7 % slower, under 0.2 µs each and inside the 10 % gate. Every other case is unchanged.
+
+By size, one put of the whole range into an empty cache (1-minute bars, five `f64` fields; a throwaway timer with one process per size, not the benchmark above):
+
+| Bars stored         | Bun              | Node (V8)       |
+| ------------------- | ---------------- | --------------- |
+| 1,440 (a day)       | 0.065 → 0.008 ms | 0.14 → 0.033 ms |
+| 43,200 (a month)    | 2.19 → 0.15 ms   | 2.83 → 0.26 ms  |
+| 525,600 (a year)    | 27.6 → 1.5 ms    | 30.2 → 2.7 ms   |
+| 2,628,000 (5 years) | 153 → 9.6 ms     | 221 → 16.7 ms   |
+
+Both grow with the number of bars. Reads take the same time at every size.
+
+## Pre-review, not the gate
+
+Before the first commit of the code (its base was the same `f0c56bbb`):
+
+- A fresh Claude review: 3 P1, 2 P2, 3 P3.
+- A security lane on the buffers a load gives up: 1 P2, 2 P3.
+
+| #    | Sev | Finding                                                                                     | Decision | Resolution                                                                |
+| ---- | --- | ------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------- |
+| P1-1 | P1  | A load that kept its buffers marked every page for a needless rewrite                       | accepted | Fixed; `restore-owned.test.ts`                                            |
+| P1-2 | P1  | Two segments of a snapshot naming one buffer shared it, so a write to one changed the other | accepted | One `taken` set per snapshot; a buffer is given up once                   |
+| P1-3 | P1  | A put with a timestamp near 2^53 was half written before it threw                           | accepted | Rejected before anything is stored; `put-block-edges.test.ts`             |
+| P2-1 | P2  | The error for one invalid batch differed from the bar-by-bar path's                         | accepted | Same error; tested                                                        |
+| P2-2 | P2  | Missing tests for masks at word edges and for a put over a gap                              | accepted | Added                                                                     |
+| P3-1 | P3  | A timestamp of exactly 2^53 was accepted in a run                                           | accepted | Rejected                                                                  |
+| P3-2 | P3  | An overwrite in place keeps the segment's spare capacity                                    | accepted | Intended; documented in §4.3                                              |
+| P3-3 | P3  | Stale comments and docs                                                                     | accepted | Corrected                                                                 |
+| S-1  | P2  | Two segments of one stored page sharing a buffer                                            | accepted | As P1-2                                                                   |
+| S-2  | P3  | A resizable buffer shrunk during a put stored wrong bytes                                   | accepted | The length is read again before a view; `length-mismatch`, nothing stored |
+| S-3  | P3  | A buffer detached during a put threw a bare `TypeError`                                     | accepted | As S-2; `put-shrunk-buffer.test.ts`                                       |
+
+A second fresh Claude review, on `81611cca` and `97aee276`: 0 P0, 1 P1 (tests only), 2 P3. It found no difference from `main` over tens of thousands of random histories, apart from NaN bit patterns in forged records.
+
+| #   | Sev | Finding                                                                                                | Decision | Resolution                                                                                            |
+| --- | --- | ------------------------------------------------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------- |
+| B-1 | P1  | Five guards of the block paths could be removed without a test failing                                 | accepted | Five tests in `put-block-edges` and `restore-owned`; each guard was removed in turn and a test failed |
+| B-2 | P3  | What a getter writes into another column of a long batch during the put is stored; §4.3 did not say so | accepted | Stated in §4.3                                                                                        |
+| B-3 | P3  | "Overwrite in place" was documented without its conditions                                             | accepted | Conditions added to §4.3                                                                              |
+
+`bun run ci` also refused `SegmentStore.adopt` for its complexity; it is now two methods with the same behaviour.
+
+## Contract-test changes
+
+None. Codex wrote `fast-put-contract.test.ts` and `owned-load-contract.test.ts` from the architecture change, in a clone without the implementation. They found two faults in it: `adopt` failed on an empty segment, and accepted two pages.
+
+## Round 1
+
+Pending.
+
+## Decision concerns
+
+None so far.
