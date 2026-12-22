@@ -158,6 +158,16 @@ On `62fc8aa3`. Every finding is accepted, and each but the last has a test in `b
 
 One test of round 2 changed with R4-2: `is not fooled by an end that rewrites the timestamps` expected the timestamps as that end had left them to be stored. They are now the ones read before it, so the put is rejected and changes nothing.
 
+Each of the four rounds found another way in which data that throws or changes while it is read made this branch worse than `main`. So a fresh Claude check of `bfe12da2` enumerated them: every read of `put`, `hydrate` and the restore was numbered, and at each one the harness threw, changed the answer, changed, detached or resized the memory, or called the cache again, on both versions (about 2.6 million runs). It found no read where the branch is worse than `main` beyond what §4.3 documents, and three smaller points, fixed in the next commit:
+
+| #    | Sev | Finding                                                                                             | Decision | Resolution                                                          |
+| ---- | --- | --------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------- |
+| C-11 | P2  | A mask that claims another length was accepted, so bars could turn into known gaps (also on `main`) | accepted | Measured by the built-in getter, as the buffers are; `TscacheError` |
+| C-12 | P3  | A comment said that a resized buffer is not checked again                                           | accepted | Removed                                                             |
+| C-13 | P3  | The message for a misaligned timestamp read it again, and could name a valid one                    | accepted | `slotsOf` returns the value it read                                 |
+
+With C-11, the test of C-2 (`hydrates the bytes of a mask, whatever length it claims`) became `refuses a payload whose mask …`: §4.2 refuses a mask of the wrong length, and a false `length` no longer hides one.
+
 ## Contract-test changes
 
 None. Codex wrote `fast-put-contract.test.ts` and `owned-load-contract.test.ts` from the architecture change, in a clone without the implementation. They found two faults in it: `adopt` failed on an empty segment, and accepted two pages.

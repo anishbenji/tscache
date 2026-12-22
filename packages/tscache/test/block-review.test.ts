@@ -65,6 +65,24 @@ describe("timestamps that change between reads", () => {
   });
 });
 
+it.each(["a fixed grid", "a calendar grid"])(
+  "names the misaligned timestamp it read, not a later answer, on %s",
+  (grid) => {
+    const interval =
+      grid === "a fixed grid" ? 1 : ({ unit: "day", zone: "UTC" } as const);
+    const timestamps = changing([0], 0, [0.5, 0]);
+    expect(() =>
+      cache("f64", { interval }).put({ timestamps, fields: { v: [1] } }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "misaligned",
+        offenderIndex: 0,
+        offenderTimestamp: 0.5,
+      }),
+    );
+  },
+);
+
 it("rejects a misaligned first read on a calendar grid in a zone", () => {
   const interval = { unit: "day", zone: "America/New_York" } as const;
   const state = new CacheState(
@@ -427,16 +445,30 @@ describe("a range and timestamps that change between reads", () => {
   });
 });
 
-it("hydrates the bytes of a mask, whatever length it claims", () => {
+it.each<[string, () => Uint8Array]>([
+  [
+    "is longer than it claims",
+    () =>
+      Object.defineProperty(new Uint8Array(N / 4).fill(0xff), "length", {
+        value: N / 8,
+      }),
+  ],
+  [
+    "is shorter than it claims",
+    () =>
+      Object.defineProperty(new Uint8Array(N / 16).fill(0xff), "length", {
+        value: N / 8,
+      }),
+  ],
+  ["is only made to look like one", () => Object.create(Uint8Array.prototype)],
+])("refuses a payload whose mask %s", (_, make) => {
   const source = cache();
   source.put({ timestamps: slots(N), fields: { v: slots(N) } });
   const snapshot = source.snapshot({ start: 0, end: N - 1 });
-  const mask = new Uint8Array(N / 4).fill(0xff);
-  Object.defineProperty(mask, "length", { value: N / 8 });
-  for (const segment of snapshot.segments) segment.mask = mask;
+  for (const segment of snapshot.segments) segment.mask = make();
   const into = cache();
-  into.hydrate(snapshot);
-  expect(into.get(everything)).toEqual(source.get(everything));
+  expect(() => into.hydrate(snapshot)).toThrow(TscacheError);
+  expect(into.coverage(everything)).toEqual([]);
 });
 
 it("hydrates the bytes of a buffer, whatever its slice returns", () => {

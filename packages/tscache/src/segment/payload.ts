@@ -52,19 +52,24 @@ function fail(message: string): never {
   throw new TscacheError(`invalid segment payload: ${message}`);
 }
 
-const byteLengthGetter = Object.getOwnPropertyDescriptor(
+type Getter = ((this: unknown) => number) | undefined;
+const byteLengthOf = Object.getOwnPropertyDescriptor(
   ArrayBuffer.prototype,
   "byteLength",
-)?.get as (this: ArrayBuffer) => number;
+)?.get as Getter;
+const lengthOf = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  "length",
+)?.get as Getter;
 
 /**
- * A buffer's size, whatever `byteLength` it claims: 0 when it is detached, and
- * undefined for shared memory, which can only pass as an `ArrayBuffer` by its
- * prototype and which the getter refuses.
+ * The size of a buffer or an array by the built-in getter, whatever it claims:
+ * 0 when it is detached, and undefined when it only has the prototype of one,
+ * as shared memory or a proxy can.
  */
-function byteLengthOf(buffer: ArrayBuffer): number | undefined {
+function sizeOf(value: object, getter: Getter): number | undefined {
   try {
-    return byteLengthGetter.call(buffer);
+    return getter?.call(value);
   } catch {
     return undefined;
   }
@@ -139,9 +144,7 @@ function checkGrid(p: DenseSegmentPayload, options: SegmentOptions): void {
  * the count. Each is read and converted once, and every later check uses
  * the returned values: an anchor costs one conversion (N113), and the
  * messages print the values that were checked. Each payload field is read
- * once; a buffer an accessor detaches or resizes after its check is not
- * re-checked (an in-process caller only; structured clone carries no
- * accessors).
+ * once.
  */
 function checkSpan(
   p: DenseSegmentPayload,
@@ -190,12 +193,12 @@ function checkSpan(
 
 /**
  * Checks the mask for `count` slots; returns a copy, made by index, since its
- * owner can redefine its length, or shrink it while the fields are read.
+ * owner can shrink it while the fields are read.
  */
 function checkMask(p: DenseSegmentPayload, count: number): Uint8Array {
   const { mask } = p;
   const bytes = Math.ceil(count / 8);
-  if (!(mask instanceof Uint8Array) || mask.length !== bytes) {
+  if (!(mask instanceof Uint8Array) || sizeOf(mask, lengthOf) !== bytes) {
     fail(`mask must be a Uint8Array of ${bytes} bytes`);
   }
   const own = new Uint8Array(bytes);
@@ -239,7 +242,10 @@ function sizedBuffer(
   name: string,
   bytes: number,
 ): ArrayBuffer {
-  if (!(buffer instanceof ArrayBuffer) || byteLengthOf(buffer) !== bytes) {
+  if (
+    !(buffer instanceof ArrayBuffer) ||
+    sizeOf(buffer, byteLengthOf) !== bytes
+  ) {
     fail(`field "${name}" data must be an ArrayBuffer of ${bytes} bytes`);
   }
   return buffer;

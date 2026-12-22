@@ -585,6 +585,12 @@ export function withGridOf<T>(
   return heldAfter(grid, use);
 }
 
+/** The first timestamp of a put that breaks a rule, as it was read. */
+export interface BadTimestamp {
+  readonly index: number;
+  readonly timestamp: unknown;
+}
+
 /**
  * One calendar grid (§4.1): slot numbering, the supported domain, the two
  * primitives and the tables of slot starts. Internal to this module's
@@ -983,11 +989,15 @@ class Calendar {
 
   /**
    * Converts the first `n` timestamps of a put into `out`, after the fill
-   * rule: the index of the first one that is no slot's start or is not above
-   * its predecessor, or `n`. `out` holds NaN there in the first case, and the
+   * rule. Returns the first one that is no slot's start or is not above its
+   * predecessor, if any; `out` holds NaN there in the first case, and the
    * slot in the second.
    */
-  slotsOf(given: ArrayLike<number>, n: number, out: Float64Array): number {
+  slotsOf(
+    given: ArrayLike<number>,
+    n: number,
+    out: Float64Array,
+  ): BadTimestamp | undefined {
     if (!Array.isArray(given)) return this.#convert(given, n, out);
     // The fill rule looks ahead, so elements that may be accessors are copied
     // first and read once, up to the first that is no number.
@@ -1000,8 +1010,8 @@ class Calendar {
       }
     } catch (error) {
       // An accessor's error is the caller's only when nothing before is wrong.
-      const i = this.#convert(own, own.length, out);
-      if (i < own.length) return i;
+      const bad = this.#convert(own, own.length, out);
+      if (bad !== undefined) return bad;
       throw error;
     }
     return this.#convert(own, n, out);
@@ -1011,17 +1021,20 @@ class Calendar {
     timestamps: ArrayLike<number>,
     n: number,
     out: Float64Array,
-  ): number {
+  ): BadTimestamp | undefined {
     let i = 0;
     while (i < n) {
       const end = this.#run(timestamps, i, n, true);
       for (; i < end; i++) {
-        const k = this.slotIfAligned(timestamps[i] as number);
+        const timestamp = timestamps[i] as number;
+        const k = this.slotIfAligned(timestamp);
         out[i] = k;
-        if (Number.isNaN(k) || (i > 0 && k <= (out[i - 1] as number))) return i;
+        if (Number.isNaN(k) || (i > 0 && k <= (out[i - 1] as number))) {
+          return { index: i, timestamp };
+        }
       }
     }
-    return n;
+    return undefined;
   }
 
   /** Replaces a read's ascending slots by their starts, a block's run at a time. */
@@ -1147,8 +1160,8 @@ export function inDomain(slot: number, g: Grid): boolean {
 
 /**
  * A put's timestamps as slots (§4.3), the grid kind decided once: converts
- * the first `n` into `out` and returns the index of the first that is not
- * aligned or not above its predecessor, or `n`. `out` holds NaN there in the
+ * the first `n` into `out` and returns the first that is not aligned or not
+ * above its predecessor, if any. `out` holds NaN there in the
  * first case, and the slot in the second. Each timestamp is read once.
  */
 export function slotsOf(
@@ -1156,7 +1169,7 @@ export function slotsOf(
   n: number,
   g: Grid,
   out: Float64Array,
-): number {
+): BadTimestamp | undefined {
   if (g.calendar !== undefined) return g.calendar.slotsOf(timestamps, n, out);
   let previous = Number.NaN;
   let slot = 0;
@@ -1170,12 +1183,14 @@ export function slotsOf(
       slot = fixedAligned(t, g) ? fixedFloor(t, g) : Number.NaN;
       out[i] = slot;
       // `previous` is NaN for the first, which nothing is at or below.
-      if (Number.isNaN(slot) || t <= previous) return i;
+      if (Number.isNaN(slot) || t <= previous) {
+        return { index: i, timestamp: t };
+      }
     }
     previous = t;
     out[i] = slot;
   }
-  return n;
+  return undefined;
 }
 
 /** A read's ascending slots as timestamps, in place (§4.4), the grid kind decided once. */

@@ -127,8 +127,7 @@ function fieldArraysOf(batch: PutBatch, names: string[]): NumericArray[] {
  * rule: at one index, misalignment is reported before the order. The
  * conversion is one call that decides the grid kind once (§4.3) and stops at
  * that timestamp. It reads each once, and what follows goes by the slots: an
- * accessor may answer differently the next time. Only the message for a
- * timestamp off the grid reads that one again.
+ * accessor may answer differently the next time.
  */
 function slotsOfTimestamps(
   timestamps: NumericArray,
@@ -136,8 +135,9 @@ function slotsOfTimestamps(
   grid: Grid,
 ): Float64Array {
   const slots = new Float64Array(n);
-  const i = slotsOf(timestamps as ArrayLike<number>, n, grid, slots);
-  if (i === n) return slots;
+  const bad = slotsOf(timestamps as ArrayLike<number>, n, grid, slots);
+  if (bad === undefined) return slots;
+  const i = bad.index;
   const slot = slots[i] as number;
   if (!Number.isNaN(slot)) {
     const t = msOf(slot, grid);
@@ -153,7 +153,7 @@ function slotsOfTimestamps(
       },
     );
   }
-  const t = timestamps[i] as number;
+  const t = bad.timestamp;
   const expected = describeGrid(grid);
   const where =
     grid.calendar === undefined ? `on the grid ${expected}` : expected;

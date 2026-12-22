@@ -977,15 +977,15 @@ function msOf(slot: number, g: Grid): number;
  *  fixed grid, a slot of the domain on a calendar grid. */
 function inDomain(slot: number, g: Grid): boolean;
 /** The two bulk conversions, which decide the grid kind once per call: a
- *  put's first n timestamps into slots (returns the index of the first that
- *  is not aligned or not above its predecessor, or n), and a read's ascending
+ *  put's first n timestamps into slots (returns the first that is not
+ *  aligned or not above its predecessor, as it was read), and a read's ascending
  *  slots into timestamps, in place. On a calendar grid each applies the fill rule (below) first. */
 function slotsOf(
   timestamps: ArrayLike<number>,
   n: number,
   g: Grid,
   out: Float64Array,
-): number;
+): { index: number; timestamp: unknown } | undefined;
 function msInto(slots: Float64Array, g: Grid): void;
 /** get/invalidate input → slots, snapped OUTWARD: start floors to the slot at
  *  or before it, end ceils to the slot at or after it. Never narrower than the
@@ -1199,7 +1199,7 @@ class SegmentStore {
 
 Rules for `validateBatch`:
 
-- **One reading (step 187).** Each timestamp and each end of the range is read once, and every later check goes by the slots that reading gave, so an accessor that answers differently the next time cannot pass one check with one value and the next with another. Only the message for a timestamp off the grid reads that one again. An error thrown by a timestamp's getter reaches the caller only when every timestamp before it is valid; the range is read after them, in the order of the checks above.
+- **One reading (step 187).** Each timestamp and each end of the range is read once, and every later check goes by the slots that reading gave, so an accessor that answers differently the next time cannot pass one check with one value and the next with another. An error thrown by a timestamp's getter reaches the caller only when every timestamp before it is valid; the range is read after them, in the order of the checks above.
 - **Order of checks.** (1) The batch is an object whose `timestamps` is a `number[]` or a `Float64Array`, and whose `fields` is an object with exactly the schema's field names, each a `number[]` or a typed array other than a BigInt one (a `DataView` is not accepted; arrays made in another realm, such as an iframe, are recognized): otherwise `PutError` `'field-mismatch'`. (2) Every field array has as many elements as `timestamps`: otherwise `'length-mismatch'`. (3) Timestamps are scanned once in order, and the first offender is reported with its index and value: a timestamp that is not on the grid is `'misaligned'` (with `expected`, e.g. `"t ≡ 0 (mod 60000)"`); otherwise one equal to its predecessor is `'duplicate'` and one below it is `'unsorted'`. Anything that is not an aligned safe integer, including `NaN` and a non-number, is `'misaligned'`; a non-number offender is reported by index only, without `offenderTimestamp`. (4) With a `range`: a malformed range throws `InvalidRangeError` (as `snapOut`), and the first timestamp outside it is `'range-mismatch'`. (5) Field values, by the rule below (N68): the first offender is `'field-mismatch'`. Structural rejects (1) and (2) have no offending timestamp and carry `offenderIndex: -1`. Error messages never call a value's own string conversion, so a hostile value (a symbol, a null-prototype object) still produces the documented error.
 - **Values (N68).** Checked as step (5), after (1)–(4) have passed, so a batch whose structure, timestamps or range fail reports that failure, and every value offender has a valid timestamp. Fields are checked one after another in schema order (the key order of the cache's `fields`), each array scanned once in index order; the first offender found this way rejects the batch, so an offender in an earlier field is reported before one at a lower index in a later field. For a field `name` of dtype `d` and its array `a`:
   - _Own dtype, no check._ When `a` is a typed array whose element type is `d`'s (`Float64Array` for `f64`, `Float32Array` for `f32`, `Int32Array`, `Uint32Array`, `Int16Array`, `Uint16Array`, `Int8Array` and `Uint8Array` for `i32` to `u8`; recognised across realms as in (1)), no value is checked: it cannot hold a value this rule rejects. `Uint8ClampedArray` is not `u8`'s element type and is checked like any other array (it always passes).
