@@ -303,6 +303,23 @@ export function assertIntact({ slots, fields }: Columns): void {
   }
 }
 
+/**
+ * A few values of a typed array for a float field, which takes each as it is.
+ * By element: a live feed puts one bar at a time, and calls of the built-in
+ * getters and of `set` would cost more than the bar. A typed array that a
+ * getter detached or resized shows as an element too few or too many.
+ */
+function shortColumn(
+  values: NumericArray,
+  name: string,
+  data: FieldArray,
+): FieldArray {
+  const n = data.length;
+  for (let i = 0; i < n; i++) data[i] = values[i] ?? resized(name);
+  if (values[n] !== undefined) resized(name);
+  return data;
+}
+
 /** One field's checked values as an array of its dtype: a fresh one, or a view. */
 function columnOf(
   values: NumericArray,
@@ -313,34 +330,27 @@ function columnOf(
 ): FieldArray {
   const n = slots.length;
   const Field = FIELD_ARRAYS[dtype];
-  if (Array.isArray(values)) {
-    const data = new Field(n);
-    scanInto(data, name, dtype, values, slots, grid);
-    return data;
+  // Anything but a number[] is a numeric typed array (fieldArraysOf), whose
+  // every element is a number: a float field takes it as it is, and an
+  // integer field's own storage array holds only valid values. The element
+  // type is the tag (§4.3), never `constructor`, which a caller can redefine;
+  // the tag also recognizes an array from another realm. Every other array is
+  // scanned.
+  const typed = !Array.isArray(values);
+  const float = dtype[0] === "f";
+  if (typed && float && n < VIEW_FROM) {
+    return shortColumn(values, name, new Field(n));
   }
-  // A numeric typed array (fieldArraysOf), whose every element is a number: a
-  // float field takes it as it is, and an integer field's own storage array
-  // holds only valid values. The element type is the tag (§4.3), never
-  // `constructor`, which a caller can redefine; the tag also recognizes an
-  // array from another realm. Every other array is scanned.
   // A getter read since the lengths were compared may have detached or
-  // resized it, which is asked again, or shows as an element too few or many.
-  if (n < VIEW_FROM && dtype[0] === "f") {
-    // By element: a live feed puts one bar at a time, and a call into the
-    // engine for each getter and copy would cost more than the bar.
-    const data = new Field(n);
-    for (let i = 0; i < n; i++) data[i] = values[i] ?? resized(name);
-    if (values[n] !== undefined) resized(name);
-    return data;
-  }
-  if (typedArrayLength.call(values) !== n) resized(name);
-  const same = typedArrayKind.call(values) === Field.name;
+  // resized it.
+  if (typed && typedArrayLength.call(values) !== n) resized(name);
+  const same = typed && typedArrayKind.call(values) === Field.name;
   const view = same && n >= VIEW_FROM ? viewOf(values, Field, n) : undefined;
   if (view !== undefined) return view;
   const data = new Field(n);
   // An empty one, which may be detached, is not touched.
   if (n === 0) return data;
-  if (same || dtype[0] === "f") data.set(values);
+  if (same || (typed && float)) data.set(values);
   else scanInto(data, name, dtype, values, slots, grid);
   return data;
 }
