@@ -998,25 +998,32 @@ class Calendar {
     n: number,
     out: Float64Array,
   ): BadTimestamp | undefined {
-    if (!Array.isArray(given)) return this.#convert(given, n, out);
-    // The fill rule looks ahead, so elements that may be accessors are copied
-    // first and read once, up to the first that is no number.
-    const own: number[] = [];
+    if (this.#utc) return this.#convert(given, n, out);
+    // The fill rule looks ahead, and a zone lookup or another agent may change
+    // what was looked at, so the timestamps are read once, into `out`, and
+    // converted in place.
+    let read = 0;
+    let bad: BadTimestamp | undefined;
     try {
-      for (let i = 0; i < n; i++) {
-        const t = given[i] as number;
-        own.push(t);
-        if (typeof t !== "number") break;
+      for (; read < n; read++) {
+        const timestamp = given[read] as unknown;
+        if (typeof timestamp !== "number") {
+          bad = { index: read, timestamp };
+          out[read] = Number.NaN;
+          break;
+        }
+        out[read] = timestamp;
       }
     } catch (error) {
       // An accessor's error is the caller's only when nothing before is wrong.
-      const bad = this.#convert(own, own.length, out);
+      bad = this.#convert(out, read, out);
       if (bad !== undefined) return bad;
       throw error;
     }
-    return this.#convert(own, n, out);
+    return this.#convert(out, read, out) ?? bad;
   }
 
+  /** `slotsOf` after the fill rule; `timestamps` may be `out` itself. */
   #convert(
     timestamps: ArrayLike<number>,
     n: number,

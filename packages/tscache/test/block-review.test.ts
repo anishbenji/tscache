@@ -5,6 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 import { CacheState } from "../src/engine/cache";
 import { resolveCacheConfig } from "../src/engine/validate";
 import { PutError, TscacheError } from "../src/errors";
+import {
+  createCalendarGrid,
+  createCalendarGridContext,
+  slotsOf,
+} from "../src/grid";
 import { cacheRecordOf, pageRecordsOf } from "../src/persist/records";
 import { DenseSegment } from "../src/segment/dense";
 import type { DenseSegmentPayload } from "../src/segment/types";
@@ -149,6 +154,38 @@ it("reports the first bad timestamp without reading past it", () => {
   );
 });
 
+it("converts the typed timestamp it read when a zone lookup changes it", () => {
+  const DAY = 86_400_000;
+  const zone = -5 * 3_600_000;
+  // More than half of one block of 512 days, so its table is computed.
+  const days = Float64Array.from(
+    slots(257),
+    (d) => (512 * 40 + d) * DAY - zone,
+  );
+  const right = days[0] as number;
+  days[0] = right + 1;
+  const context = createCalendarGridContext({
+    offsetAt: () => {
+      days[0] = right;
+      return zone;
+    },
+  });
+  const interval = { unit: "day", zone: "America/New_York" } as const;
+  const grid = createCalendarGrid(interval, context);
+  const found = slotsOf(days, days.length, grid, new Float64Array(257));
+  expect(found).toEqual({ index: 0, timestamp: right + 1 });
+});
+
+it("reads no timestamp after the first bad one on a UTC calendar grid", () => {
+  const next = vi.fn(() => 86_400_000);
+  const timestamps = Object.defineProperty([1, 0], 1, { get: next });
+  const interval = { unit: "day", zone: "UTC" } as const;
+  expect(() =>
+    cache("f64", { interval }).put({ timestamps, fields: { v: [1, 2] } }),
+  ).toThrow(expect.objectContaining({ code: "misaligned", offenderIndex: 0 }));
+  expect(next).not.toHaveBeenCalled();
+});
+
 describe("a getter that throws after a bad timestamp", () => {
   const thrown = new Error("read too far");
   const throwing = {
@@ -231,6 +268,29 @@ describe("a payload whose last field's getter shrinks what was checked", () => {
     const into = make();
     expect(() => into.hydrate(snapshot)).toThrow(TscacheError);
     expect(into.get(everything).timestamps).toHaveLength(0);
+  });
+
+  it("is not looked at again by a check that can run a proxy of the caller's", () => {
+    const source = make();
+    source.put({ timestamps: slots(N), fields: { a: slots(N), b: slots(N) } });
+    const snapshot = source.snapshot({ start: 0, end: N - 1 });
+    const { fields } = snapshot.segments[0] as DenseSegmentPayload;
+    const [first, last] = fields as unknown as { data: ArrayBuffer }[];
+    const data = resizable(N * 8);
+    Object.assign(first ?? {}, { data });
+    let looks = 0;
+    const proxy = new Proxy(ArrayBuffer.prototype, {
+      getPrototypeOf(target) {
+        if (++looks === 2) data.resize(0);
+        return target;
+      },
+    });
+    Object.setPrototypeOf(last?.data, proxy);
+    const into = make();
+    into.hydrate(snapshot);
+    // Looked at once, so it had no second chance to shrink the other.
+    expect(looks).toBe(1);
+    expect(into.get(everything).timestamps).toHaveLength(N);
   });
 
   it("keeps every point for the mask, which was read before", () => {

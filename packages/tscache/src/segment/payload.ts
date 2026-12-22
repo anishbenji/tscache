@@ -246,9 +246,13 @@ function sizedBuffer(
     !(buffer instanceof ArrayBuffer) ||
     sizeOf(buffer, byteLengthOf) !== bytes
   ) {
-    fail(`field "${name}" data must be an ArrayBuffer of ${bytes} bytes`);
+    failSize(name, bytes);
   }
   return buffer;
+}
+
+function failSize(name: string, bytes: number): never {
+  fail(`field "${name}" data must be an ArrayBuffer of ${bytes} bytes`);
 }
 
 /**
@@ -276,10 +280,13 @@ function checkFields(
     const bytes = count * FIELD_ARRAYS[dtype].BYTES_PER_ELEMENT;
     data.set(name, sizedBuffer(entry.data, name, bytes));
   }
-  // Again: a later entry's getter may have resized or detached one.
+  // Again: a later entry's getter may have resized or detached one. By the
+  // built-in getter alone: `instanceof` can run a proxy of the caller's.
   for (const [name, dtype] of schema) {
     const bytes = count * FIELD_ARRAYS[dtype].BYTES_PER_ELEMENT;
-    sizedBuffer(data.get(name), name, bytes);
+    if (sizeOf(data.get(name) as ArrayBuffer, byteLengthOf) !== bytes) {
+      failSize(name, bytes);
+    }
   }
   return data;
 }

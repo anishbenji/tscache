@@ -341,12 +341,18 @@ function checkCoverage(
   return out;
 }
 
+/**
+ * The buffers a load has kept, when its input is given up. One set for all of
+ * it: two of its payloads may name the same buffer.
+ */
+export type Owned = Set<ArrayBufferLike> | false;
+
 /** (5) Each payload decodes for this cache; extents ascending, disjoint, inside. */
 function checkSegments(
   value: unknown,
   request: SlotRange,
   options: SegmentOptions,
-  owned: boolean | Set<ArrayBufferLike>,
+  owned: Owned,
 ): Segment[] {
   if (!Array.isArray(value)) fail("segments must be an array");
   const out: Segment[] = [];
@@ -383,7 +389,7 @@ export function validateSnapshot(
   input: unknown,
   config: ResolvedCacheConfig,
   grid: Grid = gridOf(config),
-  owned: boolean | Set<ArrayBufferLike> = false,
+  owned: Owned = false,
 ): ValidSnapshot {
   checkEnvelope(input, config);
   checkCharge(input, grid);

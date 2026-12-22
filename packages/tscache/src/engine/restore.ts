@@ -22,7 +22,12 @@ import {
 } from "./cache";
 import { pageOf } from "./merge";
 import { collect, firstEndingFrom } from "./read";
-import { chargeOf, type ValidSnapshot, validateSnapshot } from "./snapshot";
+import {
+  chargeOf,
+  type Owned,
+  type ValidSnapshot,
+  validateSnapshot,
+} from "./snapshot";
 
 /** The structural config fields every cache record names (§4.10.2). */
 const RECORD_CONFIG = [
@@ -176,9 +181,6 @@ function firstWithinBudget(
   }
   return first;
 }
-
-/** The buffers a load has taken over so far, or false when it copies. */
-type Owned = Set<ArrayBufferLike> | false;
 
 /** Applies every valid page, ascending (§4.10.5 steps 5–7). */
 function restorePages(
