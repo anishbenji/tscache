@@ -225,6 +225,13 @@ On `208df50f`. Verdict: merge after fixes. Codex found no reason to reopen a rej
 | R6-1 | P1  | A viewed column over a resizable buffer that a getter of `meta` grows is stored, where §4.3 says `length-mismatch`                                                    | code: rejected; document: accepted | Run on `main` and here, for viewed and copied columns of 8 and 64 values: all four store the values that were checked, and nothing of the growth. A rejection would be a new rule for `put`. The sentence in §4.3 claimed too much and now says so; a test pins it |
 | R6-2 | P1  | With a range, the check of its ends turned slots back into timestamps, on a zoned grid with new lookups: 816 instead of 408 for 100 daily bars whose range ends early | accepted                           | The range is compared by slot, and only the timestamp reported is converted. `calendar-put-cost-review.test.ts` counts the lookups                                                                                                                                 |
 
+A fresh Claude check of `9c1d86e5` compared 1,788,560 batches with `main` on fixed and calendar grids, at both ends of the safe integers and of the years 1 to 9999 and around 26 large zone shifts: the same acceptance, offender and message in each. Two P3:
+
+| #    | Sev | Finding                                                           | Decision | Resolution                                                                                                                                       |
+| ---- | --- | ----------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| C-16 | P3  | The accepting case of the new test also passed before the fix     | accepted | Both cases now give the exact number of lookups                                                                                                  |
+| C-17 | P3  | `offenderTimestamp` of a rejected `-0` is `0`, and `-0` on `main` | rejected | The two are equal by `===`, name the same instant and print the same message; the offender is read from its slot so that no getter can change it |
+
 ## Contract-test changes
 
 None. Codex wrote `fast-put-contract.test.ts` and `owned-load-contract.test.ts` from the architecture change, in a clone without the implementation. They found two faults in it: `adopt` failed on an empty segment, and accepted two pages.
