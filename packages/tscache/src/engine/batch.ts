@@ -6,7 +6,6 @@
 
 import { PutError, type PutErrorCode, show } from "../errors";
 import {
-  consecutiveSlots,
   describeGrid,
   type Grid,
   gridOf,
@@ -15,6 +14,7 @@ import {
   slotsOf,
   snapIn,
 } from "../grid";
+import { isRun } from "../segment/assert";
 import { FIELD_ARRAYS } from "../segment/dtype";
 import { getOwn, setOwn } from "../segment/own";
 import type { Columns } from "../segment/types";
@@ -133,8 +133,9 @@ function fieldArraysOf(batch: PutBatch, names: string[]): NumericArray[] {
  * The timestamps as slots, throwing for the first timestamp that breaks a
  * rule: at one index, misalignment is reported before the order. The
  * conversion runs first, in one call that decides the grid kind once
- * (§4.3), and stops at the first timestamp off the grid; the order is then
- * checked up to it.
+ * (§4.3), and stops at the first timestamp off the grid; the order of the
+ * slots is then checked up to it. A timestamp counts as it was converted: one
+ * that reads differently again (an accessor) changes nothing but the message.
  */
 function slotsOfTimestamps(
   timestamps: NumericArray,
@@ -144,10 +145,12 @@ function slotsOfTimestamps(
   const slots = new Float64Array(n);
   const misaligned = slotsOf(timestamps as ArrayLike<number>, n, grid, slots);
   for (let i = 1; i < misaligned; i++) {
+    const slot = slots[i] as number;
+    const before = slots[i - 1] as number;
+    if (slot > before) continue;
+    const code = slot === before ? "duplicate" : "unsorted";
     const t = timestamps[i] as number;
     const previous = timestamps[i - 1] as number;
-    if (t > previous) continue;
-    const code = t === previous ? "duplicate" : "unsorted";
     throw new PutError(
       `timestamp ${t} at index ${i} ${code === "duplicate" ? "repeats" : "is below"} its predecessor ${previous}`,
       {
@@ -307,9 +310,7 @@ export function validateBatch(
   });
   // Slots now, before any field array is read: a field's getter may rewrite
   // the timestamps, and the batch is converted with the ones checked here.
-  const run =
-    n >= VIEW_FROM ? consecutiveSlots(timestamps, n, grid) : undefined;
-  const slots = run ?? slotsOfTimestamps(timestamps, n, grid);
+  const slots = slotsOfTimestamps(timestamps, n, grid);
   let authority: SlotRange | undefined;
   if (range !== undefined) {
     authority = snapIn(range, grid);
@@ -362,6 +363,6 @@ export function validateBatch(
     setOwn(fields, name, data);
   });
   const points: Columns = { slots, fields };
-  if (run !== undefined) points.consecutive = true;
+  if (n >= VIEW_FROM && isRun(slots)) points.consecutive = true;
   return { points, authority };
 }

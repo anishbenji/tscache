@@ -91,11 +91,11 @@ export class DenseSegment implements Segment {
     first: number,
     count: number,
     mask: Uint8Array,
-    data: ReadonlyMap<string, ArrayBuffer>,
+    data: ReadonlyMap<string, FieldArray>,
   ): DenseSegment {
     const segment = new DenseSegment(options);
     for (const column of segment.#columns) {
-      column.data = new column.ctor(data.get(column.name) as ArrayBuffer);
+      column.data = data.get(column.name) as FieldArray;
     }
     segment.#mask = mask;
     segment.#base = first;
@@ -456,6 +456,13 @@ export class DenseSegment implements Segment {
     const fields = this.#columns.map((column) => {
       const data = new column.ctor(count);
       data.set(column.data.subarray(from, from + count));
+      // One form of NaN: a block copy keeps the bits a caller's NaN came with
+      // and an element's store may not, and equal data has equal payloads (N15).
+      if (column.dtype[0] === "f") {
+        for (let i = 0; i < count; i++) {
+          if (Number.isNaN(data[i])) data[i] = Number.NaN;
+        }
+      }
       return {
         name: column.name,
         dtype: column.dtype,

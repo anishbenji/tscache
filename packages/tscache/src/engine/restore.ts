@@ -21,7 +21,7 @@ import {
   type StoredRecords,
 } from "./cache";
 import { pageOf } from "./merge";
-import { collect } from "./read";
+import { collect, firstEndingFrom } from "./read";
 import { chargeOf, type ValidSnapshot, validateSnapshot } from "./snapshot";
 
 /** The structural config fields every cache record names (§4.10.2). */
@@ -391,9 +391,14 @@ function adoptPart(
 ): number | undefined {
   const inside: Segment[] = [];
   let points = 0;
-  for (const segment of segments) {
+  for (
+    let i = firstEndingFrom(segments, part.start);
+    i < segments.length;
+    i++
+  ) {
+    const segment = segments[i] as Segment;
     const { start, end } = segment.extent as SlotRange;
-    if (end < part.start || start > part.end) continue;
+    if (start > part.end) break;
     if (start < part.start || end > part.end) return undefined;
     inside.push(segment);
     points += segment.size;

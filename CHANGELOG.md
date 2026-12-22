@@ -22,7 +22,9 @@ may break the API, a patch release never does.
   seventh of the time in Chromium and a thirtieth in Bun, whose engine is
   Safari's; filling an empty month takes under half and about a ninth.
   Restoring a stored or server-rendered history is about four times as fast
-  for a page. Results are the same. Putting one bar at a time takes up to 7 %
+  for a page. What is read, reported and
+  saved is the same, except that under a memory budget a page put again keeps
+  the room it had, so eviction may choose differently. Putting one bar at a time takes up to 7 %
   longer, less than 0.2 µs a bar. The worker, the in-process hosting and
   `@anishbenji/tscache/engine` each grow by about 1 kB compressed.
 - The Solid examples (`examples/solid-lwcharts`, `examples/solid-uplot`,

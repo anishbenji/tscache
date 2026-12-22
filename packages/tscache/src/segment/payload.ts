@@ -8,6 +8,7 @@ import { TscacheError } from "../errors";
 import { inDomain, sameCalendar, slotOf } from "../grid";
 import type {
   CalendarSegmentPayload,
+  Dtype,
   FieldArray,
   ResolvedCalendarInterval,
 } from "../types";
@@ -272,6 +273,16 @@ function presentPoints(
 }
 
 /**
+ * `from` copied into `into`. Not `slice`, nor a typed array made from another:
+ * a payload's owner can override the first, and its `constructor` can decide
+ * what older engines allocate for the second.
+ */
+function copied<T extends FieldArray | Uint8Array>(from: T, into: T): T {
+  into.set(from);
+  return into;
+}
+
+/**
  * Rebuilds a segment from a payload, copying its buffers so the segment
  * shares nothing with the payload's owner. Throws TscacheError for an
  * invalid payload. The result's extent is the tight bounds of the present
@@ -304,17 +315,16 @@ export function segmentFromPayload(
     // copied, since those are zeroed and another may still read them.
     const full = countBits(mask, 0, count) === count;
     const taken = typeof owned === "object" ? owned : new Set();
+    const columns = new Map<string, FieldArray>();
     for (const [name, buffer] of data) {
-      if (!owned || !full || taken.has(buffer)) data.set(name, buffer.slice(0));
-      else taken.add(buffer);
+      const ctor = FIELD_ARRAYS[options.fields[name] as Dtype];
+      const stored = new ctor(buffer, 0, count);
+      const keep = owned !== false && full && !taken.has(buffer);
+      if (keep) taken.add(buffer);
+      columns.set(name, keep ? stored : copied(stored, new ctor(count)));
     }
-    return DenseSegment.adopt(
-      options,
-      first,
-      count,
-      new Uint8Array(mask),
-      data,
-    );
+    const bits = copied(mask, new Uint8Array(Math.ceil(count / 8)));
+    return DenseSegment.adopt(options, first, count, bits, columns);
   }
   const segment = new DenseSegment(options);
   segment.mergeFrom(presentPoints(mask, first, count, data, options));

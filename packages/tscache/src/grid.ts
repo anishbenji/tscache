@@ -1149,32 +1149,6 @@ export function slotsOf(
   return n;
 }
 
-/**
- * The slots of the first `n` timestamps, one at least, when they are
- * consecutive points of a fixed grid: one pass, which also settles alignment
- * and order. Undefined says nothing about them.
- */
-export function consecutiveSlots(
-  timestamps: ArrayLike<number>,
-  n: number,
-  g: Grid,
-): Float64Array | undefined {
-  const first = timestamps[0] as number;
-  if (g.calendar !== undefined || !fixedAligned(first, g)) {
-    return undefined;
-  }
-  const { interval } = g;
-  const out = new Float64Array(n);
-  const slot = fixedFloor(first, g);
-  let t = first;
-  for (let i = 0; i < n; i++) {
-    if (timestamps[i] !== t || t > Number.MAX_SAFE_INTEGER) return undefined;
-    out[i] = slot + i;
-    t += interval;
-  }
-  return out;
-}
-
 /** A read's ascending slots as timestamps, in place (§4.4), the grid kind decided once. */
 export function msInto(slots: Float64Array, g: Grid): void {
   if (g.calendar !== undefined) {
