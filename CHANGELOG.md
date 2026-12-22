@@ -19,14 +19,16 @@ may break the API, a patch release never does.
 ### Changed
 
 - **Storing bars is faster.** Putting a page of bars again takes about a
-  seventh of the time in Chromium and a thirtieth in Bun, whose engine is
+  fifth of the time in Chromium and a twentieth in Bun, whose engine is
   Safari's; filling an empty month takes under half and about a ninth.
-  Restoring a stored or server-rendered history is about four times as fast
-  for a page. What is read, reported and
-  saved is the same, except that under a memory budget a page put again keeps
-  the room it had, so eviction may choose differently. Putting one bar at a time takes up to 7 %
-  longer, less than 0.2 µs a bar. The worker, the in-process hosting and
-  `@anishbenji/tscache/engine` each grow by about 1 kB compressed.
+  Restoring a page of stored or server-rendered history takes about a third
+  and a quarter. Reloading over saved 1-minute history, up to the first read,
+  takes about 40 % less time in Chromium with three months saved and 60 % less
+  with a year. Putting one bar at a time takes about as long as before. What is
+  read, reported and saved is the same, except that under a memory budget a
+  page put again keeps the room it had, so eviction may choose differently.
+  The worker, the in-process hosting and `@anishbenji/tscache/engine` each
+  grow by about 1.4 kB compressed.
 - The Solid examples (`examples/solid-lwcharts`, `examples/solid-uplot`,
   `examples/solid-ssr`) reconnect through the integrations' shared
   connection, with the new `integrations/solid/connected-client.ts`. While a

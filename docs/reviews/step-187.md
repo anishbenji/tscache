@@ -12,42 +12,53 @@ Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 5 · Sta
 
 ## For the approver: three size budgets go up
 
-By the rule in `docs/benchmarking.md`; `bun run size` measures them.
+Set by the rule in `docs/benchmarking.md` during the review; `bun run size` measures them. The code has grown by about 0.3 kB since, inside the new budgets.
 
 | Entry        | Size before | Size now | Budget before | Budget now |
 | ------------ | ----------: | -------: | ------------: | ---------: |
-| `index:lazy` |    18.83 kB | 19.89 kB |      19,504 B |   20,960 B |
-| `worker`     |    21.72 kB | 22.73 kB |      22,608 B |   24,000 B |
-| `engine`     |    15.39 kB | 16.49 kB |      16,016 B |   17,392 B |
+| `index:lazy` |    18.83 kB | 20.19 kB |      19,504 B |   20,960 B |
+| `worker`     |    21.72 kB | 23.15 kB |      22,608 B |   24,000 B |
+| `engine`     |    15.39 kB | 16.82 kB |      16,016 B |   17,392 B |
 
 ## Measured against `main`
 
-`bun scripts/bench.ts compare --base f0c56bbb --runtime bun,chromium --rounds 12` on `81611cca`, the same code before `adopt` was split in two (Apple Silicon; head/base, lower is faster). To be measured again once the review has settled:
+All of it on `420ac834`, the last commit that changes `src/` after round 5 (Apple Silicon, 2026-12-23).
+
+`bun scripts/bench.ts compare --base f0c56bbb --runtime bun,chromium --rounds 16` (head/base, lower is faster):
 
 | Case                                   | Bun                    | Chromium               |
 | -------------------------------------- | ---------------------- | ---------------------- |
-| `put-page`                             | 552 → 18 µs (0.033)    | 198 → 28.5 µs (0.143)  |
-| `put-page-budget`                      | 567 → 20 µs (0.036)    | 154 → 22 µs (0.143)    |
-| `fill-month`                           | 5.27 → 0.57 ms (0.108) | 2.17 → 0.91 ms (0.406) |
-| `snapshot-roundtrip`                   | 9.70 → 1.14 ms (0.121) | 4.31 → 1.79 ms (0.422) |
-| `calendar-hydrate-page`                | 1.59 → 0.31 ms (0.203) | 0.74 → 0.18 ms (0.250) |
-| `calendar-put-year-warm`               | 14.1 → 10.9 µs (0.771) | 23.2 → 17.7 µs (0.755) |
-| `append-bars` (32,768 puts of one bar) | 39.7 → 41.6 ms (1.040) | 79.8 → 84.8 ms (1.066) |
-| `put-live-bar`                         | 1.8 → 1.8 µs (1.049)   | 3.0 → 3.0 µs (1.023)   |
-| A/A control                            | 1.022                  | 1.006                  |
+| `put-page`                             | 460 → 19.7 µs (0.043)  | 197 → 39.3 µs (0.204)  |
+| `put-page-budget`                      | 457 → 19.9 µs (0.044)  | 183 → 37.6 µs (0.202)  |
+| `fill-month`                           | 4.12 → 0.46 ms (0.113) | 2.06 → 0.95 ms (0.459) |
+| `snapshot-roundtrip`                   | 7.25 → 1.10 ms (0.147) | 3.87 → 1.86 ms (0.475) |
+| `calendar-hydrate-page`                | 1.09 → 0.25 ms (0.229) | 0.72 → 0.22 ms (0.302) |
+| `calendar-put-year-warm`               | 11.6 → 7.7 µs (0.662)  | 17.7 → 12.2 µs (0.692) |
+| `append-bars` (32,768 puts of one bar) | 30.7 → 30.1 ms (0.987) | 80.1 → 77.4 ms (0.967) |
+| `put-live-bar`                         | 1.5 → 1.4 µs (0.970)   | 3.9 → 4.0 µs (0.997)   |
+| A/A control                            | 1.003                  | 0.995                  |
 
-A put of one bar is 2 to 7 % slower, under 0.2 µs each and inside the 10 % gate. Every other case is unchanged.
+No case is slower. In a separate timer, a put of one bar from plain arrays instead of typed ones took 1 to 4 % longer in Bun.
 
-By size, one put of the whole range into an empty cache (1-minute bars, five `f64` fields; a throwaway timer with one process per size, not the benchmark above):
+By size, with 1-minute bars and five `f64` fields (a throwaway timer with one process per size, not the benchmark above). "One go" is one put of the whole range into an empty cache, "day by day" one put per 1,440 bars:
 
-| Bars stored         | Bun              | Node (V8)       |
-| ------------------- | ---------------- | --------------- |
-| 1,440 (a day)       | 0.065 → 0.008 ms | 0.14 → 0.033 ms |
-| 43,200 (a month)    | 2.19 → 0.15 ms   | 2.83 → 0.26 ms  |
-| 525,600 (a year)    | 27.6 → 1.5 ms    | 30.2 → 2.7 ms   |
-| 2,628,000 (5 years) | 153 → 9.6 ms     | 221 → 16.7 ms   |
+| Bars stored         | Bun, one go      | Bun, day by day  | Node, one go     | Node, day by day |
+| ------------------- | ---------------- | ---------------- | ---------------- | ---------------- |
+| 1,440 (a day)       | 0.061 → 0.008 ms | 0.064 → 0.008 ms | 0.065 → 0.014 ms | 0.072 → 0.015 ms |
+| 43,200 (a month)    | 2.11 → 0.15 ms   | 2.15 → 0.32 ms   | 1.86 → 0.21 ms   | 2.12 → 0.44 ms   |
+| 525,600 (a year)    | 27.0 → 1.7 ms    | 29.5 → 4.7 ms    | 25.2 → 2.4 ms    | 29.4 → 6.3 ms    |
+| 2,628,000 (5 years) | 136 → 8.5 ms     | 150 → 23.1 ms    | 126 → 12.4 ms    | 147 → 32.2 ms    |
 
-Both grow with the number of bars. Reads take the same time at every size.
+All grow with the number of bars. Reads take the same time at every size.
+
+A page reloaded over history saved in IndexedDB, to its first read (`reload-first-read` of the end-to-end bench, changed in a scratch clone to save more days and to check the values read):
+
+| 1-minute bars saved | Chromium               |
+| ------------------- | ---------------------- |
+| 2 days              | 12.5 → 11.0 ms (0.880) |
+| 30 days             | 18.0 → 13.7 ms (0.698) |
+| 91 days             | 23.4 → 13.5 ms (0.574) |
+| 365 days            | 50.9 → 20.8 ms (0.414) |
 
 ## Pre-review, not the gate
 
@@ -178,7 +189,7 @@ On `f1ed834a`. Every finding is accepted. The first, second and fourth have test
 | R5-2 | P1  | The second size check of a payload's buffers used `instanceof`, which can run a proxy of the caller's that shrinks another buffer                                                             | accepted | It uses the built-in getter alone                                                                 |
 | R5-3 | P1  | `validateSnapshot(..., true)` gave each payload a set of its own, so two could keep one buffer (no caller did this)                                                                           | accepted | Only `false` or a set shared by the whole load can be passed                                      |
 | R5-4 | P1  | On a UTC calendar grid the timestamps after a bad one were still read                                                                                                                         | accepted | There is no look-ahead in UTC, so each is converted as it is read; §4.3 states what is read where |
-| R5-5 | P2  | The changelog gave timings from before the columns were copied again                                                                                                                          | accepted | Measured again on the code of this round                                                          |
+| R5-5 | P2  | The changelog gave timings from before the columns were copied again                                                                                                                          | accepted | Measured again on the final code (above)                                                          |
 
 A fresh Claude check of `36a60caa` (6,400 puts on zoned calendar grids against `main`, 2,532 of them longer than a table block, and 288 payloads with proxies) found one imprecise sentence in §4.3, corrected.
 
