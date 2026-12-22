@@ -9,7 +9,6 @@ import {
   describeGrid,
   type Grid,
   gridOf,
-  isAligned,
   msOf,
   type SlotRange,
   slotsOf,
@@ -61,12 +60,6 @@ const typedArrayGetter = <T>(key: PropertyKey) =>
  */
 const typedArrayKind = typedArrayGetter<string | undefined>(Symbol.toStringTag);
 
-/** From this many points a batch's own columns are views, not copies. */
-export const VIEW_FROM = 16;
-
-const typedArrayBuffer = typedArrayGetter<ArrayBuffer>("buffer");
-const typedArrayOffset = typedArrayGetter<number>("byteOffset");
-
 /** A typed array's element count, from the %TypedArray% getter as the tag. */
 const typedArrayLength = typedArrayGetter<number>("length");
 
@@ -84,30 +77,6 @@ function isNumericArray(value: unknown): value is NumericArray {
   if (Array.isArray(value)) return true;
   const kind = typedArrayKind.call(value);
   return kind !== undefined && !kind.startsWith("Big");
-}
-
-/**
- * Whether other code can change `values` while the put runs: elements of an
- * array may be accessors, and shared memory belongs to every agent. (Another
- * realm's buffer counts as shared, which costs a copy and is safe.)
- */
-const mayChange = (values: NumericArray): boolean =>
-  Array.isArray(values) ||
-  !(typedArrayBuffer.call(values) instanceof ArrayBuffer);
-
-/**
- * The first `n` of timestamps that may change, each read once, so that every
- * check and the conversion see the same values. It ends at the first that is
- * no number, where the conversion stops: an array can be long and empty.
- */
-function firstReading(timestamps: NumericArray, n: number): number[] {
-  const own: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const t = timestamps[i] as number;
-    own.push(t);
-    if (typeof t !== "number") break;
-  }
-  return own;
 }
 
 function timestampsOf(batch: PutBatch): NumericArray {
@@ -157,7 +126,9 @@ function fieldArraysOf(batch: PutBatch, names: string[]): NumericArray[] {
  * The timestamps as slots, throwing for the first timestamp that breaks a
  * rule: at one index, misalignment is reported before the order. The
  * conversion is one call that decides the grid kind once (§4.3) and stops at
- * that timestamp.
+ * that timestamp. It reads each once, and what follows goes by the slots: an
+ * accessor may answer differently the next time. Only the message for a
+ * timestamp off the grid reads that one again.
  */
 function slotsOfTimestamps(
   timestamps: NumericArray,
@@ -167,9 +138,10 @@ function slotsOfTimestamps(
   const slots = new Float64Array(n);
   const i = slotsOf(timestamps as ArrayLike<number>, n, grid, slots);
   if (i === n) return slots;
-  const t = timestamps[i] as number;
-  if (isAligned(t, grid)) {
-    const previous = timestamps[i - 1] as number;
+  const slot = slots[i] as number;
+  if (!Number.isNaN(slot)) {
+    const t = msOf(slot, grid);
+    const previous = msOf(slots[i - 1] as number, grid);
     const code = t === previous ? "duplicate" : "unsorted";
     throw new PutError(
       `timestamp ${t} at index ${i} ${code === "duplicate" ? "repeats" : "is below"} its predecessor ${previous}`,
@@ -181,6 +153,7 @@ function slotsOfTimestamps(
       },
     );
   }
+  const t = timestamps[i] as number;
   const expected = describeGrid(grid);
   const where =
     grid.calendar === undefined ? `on the grid ${expected}` : expected;
@@ -271,36 +244,50 @@ function scanInto(
   }
 }
 
-/** Timestamps are ascending, so only the two ends can fall outside. */
-function assertInside(timestamps: NumericArray, n: number, range: Range): void {
+/** Slots are ascending, so only the two ends can fall outside. */
+function assertInside(slots: Float64Array, grid: Grid, range: Range): void {
+  const n = slots.length;
   if (n === 0) return;
-  const first = timestamps[0] as number;
-  const last = timestamps[n - 1] as number;
+  const at = (i: number) => msOf(slots[i] as number, grid);
+  const first = at(0);
+  const last = at(n - 1);
   let i = -1;
   if (first < range.start) i = 0;
   else if (last > range.end) {
     // First timestamp past the end.
     i = n - 1;
-    while (i > 0 && (timestamps[i - 1] as number) > range.end) i--;
+    while (i > 0 && at(i - 1) > range.end) i--;
   }
   if (i === -1) return;
   throw new PutError(
-    `timestamp ${timestamps[i]} at index ${i} is outside the put range [${range.start}, ${range.end}]`,
+    `timestamp ${at(i)} at index ${i} is outside the put range [${range.start}, ${range.end}]`,
     {
       code: "range-mismatch",
       offenderIndex: i,
-      offenderTimestamp: timestamps[i] as number,
+      offenderTimestamp: at(i),
       expected: `${range.start} <= t <= ${range.end}`,
     },
   );
 }
 
 /**
+ * Throws when a getter read since the lengths were compared has detached or
+ * resized a typed array. Not a closure in `validateBatch`: making one for
+ * each put slowed a put of one bar by about 7 %.
+ */
+function assertUnresized(name: string, values: NumericArray, n: number): void {
+  if (Array.isArray(values) || typedArrayLength.call(values) === n) return;
+  structural(
+    "length-mismatch",
+    `field "${name}" changed length during the put`,
+  );
+}
+
+/**
  * Validates a consumer batch and converts it to slot terms. Throws PutError
  * naming the first offender, or InvalidRangeError for a malformed range.
- * Field values are checked (N68) and come back in the schema's dtypes: fresh
- * arrays, or, for a long column already of its dtype, a view of the batch's
- * own, which the caller copies from. `meta` is not looked at here.
+ * Field values are checked (N68) and copied into fresh arrays of the
+ * schema's dtypes. `meta` is not looked at here.
  */
 export function validateBatch(
   batch: PutBatch,
@@ -309,9 +296,9 @@ export function validateBatch(
   grid: Grid = gridOf(config),
 ): ValidatedBatch {
   const names = Object.keys(config.fields);
-  const given = timestampsOf(batch);
+  const timestamps = timestampsOf(batch);
   const arrays = fieldArraysOf(batch, names);
-  const n = lengthOf(given);
+  const n = lengthOf(timestamps);
   names.forEach((name, c) => {
     const length = lengthOf(arrays[c] as NumericArray);
     if (length !== n) {
@@ -325,60 +312,43 @@ export function validateBatch(
   const inside = isObject(range)
     ? { start: range.start, end: range.end }
     : range;
-  const timestamps = mayChange(given) ? firstReading(given, n) : given;
   // Slots now, before any field array is read: a field's getter may rewrite
   // the timestamps, and the batch is converted with the ones checked here.
   const slots = slotsOfTimestamps(timestamps, n, grid);
   let authority: SlotRange | undefined;
   if (inside !== undefined) {
     authority = snapIn(inside, grid);
-    assertInside(timestamps, n, inside);
+    assertInside(slots, grid, inside);
   }
 
-  // (5) Values (N68): field by field in schema order, each converted
-  // before anything is stored.
+  // (5) Values (N68): field by field in schema order, each copied into a
+  // fresh array of its dtype before anything is kept.
   const fields: Record<string, FieldArray> = {};
   names.forEach((name, c) => {
     const dtype = config.fields[name] as Dtype;
     const values = arrays[c] as NumericArray;
     const Field = FIELD_ARRAYS[dtype];
-    // A getter read since the lengths were compared may have detached or
-    // resized a typed array.
-    if (!Array.isArray(values) && typedArrayLength.call(values) !== n) {
-      structural(
-        "length-mismatch",
-        `field "${name}" changed length during the put`,
-      );
-    }
-    let data: FieldArray;
+    assertUnresized(name, values, n);
+    const data = new Field(n);
+    // Anything but a number[] is a numeric typed array (fieldArraysOf), whose
+    // every element is a number: a float field takes it as it is, and an
+    // integer field's own storage array holds only valid values. The element
+    // type is the tag (§4.3), never `constructor`, which a caller can
+    // redefine; the tag also recognizes an array from another realm. Every
+    // other array is scanned, and an empty one, which may be detached, is not
+    // touched.
     if (
-      n >= VIEW_FROM &&
-      !mayChange(values) &&
-      typedArrayKind.call(values) === Field.name
+      n > 0 &&
+      !Array.isArray(values) &&
+      (dtype[0] === "f" || typedArrayKind.call(values) === Field.name)
     ) {
-      // The field's own storage type holds only valid values, and the store
-      // copies what it keeps: a plain view, which no subclass can redefine.
-      data = new Field(
-        typedArrayBuffer.call(values),
-        typedArrayOffset.call(values),
-        n,
-      );
-    } else {
-      data = new Field(n);
-      // Anything but a number[] is a numeric typed array (fieldArraysOf),
-      // whose every element is a number: a float field takes it as it is, and
-      // an integer field's own storage array holds only valid values. The
-      // element type is the tag (§4.3), never `constructor`, which a caller
-      // can redefine; the tag also recognizes an array from another realm.
-      // Every other array is scanned.
-      if (
-        !Array.isArray(values) &&
-        (dtype[0] === "f" || typedArrayKind.call(values) === Field.name)
-      ) {
-        data.set(values);
-      } else scanInto(data, name, dtype, values, slots, grid);
-    }
+      data.set(values);
+    } else scanInto(data, name, dtype, values, slots, grid);
     setOwn(fields, name, data);
   });
+  // Again: a later field's getter may have done it to one already copied.
+  for (let c = 0; c < names.length; c++) {
+    assertUnresized(names[c] as string, arrays[c] as NumericArray, n);
+  }
   return { points: { slots, fields }, authority };
 }

@@ -1,13 +1,13 @@
 # Step 187 — faster puts and loads
 
-Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 2 · Status: in review · Verdict after triage: pending
+Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 3 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- The columns of a batch of 16 points or more are viewed rather than copied first, and segments copy, clear and count in blocks (architecture §4.2, §4.3).
+- Segments copy, clear and count in blocks of slots instead of one slot at a time (architecture §4.2, §4.3).
 - A page put again over the bars it already stored is written in place.
 - A load from IndexedDB gives its structured clones up, so a full page's columns become the segment without a copy (§4.10.5).
-- What is read and reported does not change. Two things do: a payload writes every `NaN` with one bit pattern (§4.2), and a page put again keeps its spare capacity, so a memory budget may evict differently (§4.3). A put of fewer than 16 points copies its columns as before.
+- What is read and reported does not change. Two things do: a payload writes every `NaN` with one bit pattern (§4.2), and a page put again keeps its spare capacity, so a memory budget may evict differently (§4.3). A batch's columns are copied first, as before.
 - Changelog: one `Changed` entry.
 
 ## For the approver: three size budgets go up
@@ -110,7 +110,7 @@ On `6bda5623`. R2-1 and R2-2 are the area of R1-1 again (a caller's value read t
 | R2-1 | P0  | On a calendar grid in a zone a misaligned first read still passed (also on `main`)               | accepted             | The timestamps are copied, each read once, before any check; §4.3                                                                                                                                                                                                             |
 | R2-2 | P0  | A range end that changes between reads let coverage be withdrawn (also on `main`)                | accepted             | Both ends are read once, before the timestamps are converted; §4.3                                                                                                                                                                                                            |
 | R2-3 | P1  | A false `consecutive` hint wrote values at the wrong slots                                       | accepted             | The hint is removed from `Columns`; slots are always checked                                                                                                                                                                                                                  |
-| R2-4 | P1  | A long column in shared memory could change between the warning scan and the copy                | accepted             | Only a column in an ordinary `ArrayBuffer` is viewed; §4.3                                                                                                                                                                                                                    |
+| R2-4 | P1  | A long column in shared memory could change between the warning scan and the copy                | accepted             | Only a column in an ordinary `ArrayBuffer` is viewed; §4.3. Superseded in round 3: none is                                                                                                                                                                                    |
 | R2-5 | P1  | A stored page with another form of `NaN` loads with `rewrite: false` though a flush would differ | accepted, documented | §4.10.5 step 7 now excepts the bits of a `NaN`. The values are equal and any reader takes them, so nothing is lost by leaving the page; detecting it would scan every value of every load. `main` already did this in JavaScriptCore, where storing a `NaN` rewrites its bits |
 | R2-6 | P1  | A load without a memory budget summed the bytes of the segments it took over                     | accepted             | Summed only when a total is kept                                                                                                                                                                                                                                              |
 
@@ -124,6 +124,19 @@ A fresh Claude check of `87aeb29e` found, fixed in the next commit with tests th
 | C-6 | P1  | Copying the timestamps first let a long empty array take gigabytes before it was rejected (new in `87aeb29e`)               | accepted | Copied after the lengths are compared, up to the first that is no number |
 | C-7 | P3  | A range that is not an object got a misleading message                                                                      | accepted | The message is `main`'s again                                            |
 | C-8 | P3  | This file repeated a section, and §4.2 gave `owned` too narrow a type                                                       | accepted | Corrected                                                                |
+
+## Round 3 — reviewer verdict: block
+
+On `1fd32f52`. R3-2 is R2-4 again, the third finding about looking at the caller's array instead of copying it, so the cause is removed: every column is copied once on entry, as on `main`, and nothing in the engine reads the caller's memory after that. This costs part of the gain of a long put (measured below). Each accepted finding but R3-2, whose path no longer exists, has a test in `block-review.test.ts` that failed first.
+
+| #    | Sev | Finding                                                                                    | Decision | Resolution                                                                                                                                                                         |
+| ---- | --- | ------------------------------------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R3-1 | P0  | Two pages of one load that name the same buffer both kept it                               | accepted | The buffers already kept are remembered for the whole load, not per page                                                                                                           |
+| R3-2 | P0  | Shared memory with a changed prototype was still viewed                                    | accepted | No column is viewed; `VIEW_FROM` and the checks around it are gone                                                                                                                 |
+| R3-3 | P0  | A later timestamp's getter that throws hid the first invalid timestamp                     | accepted | On a fixed grid each timestamp is read in order, up to the first that fails. A calendar grid still reads ahead, as on `main`                                                       |
+| R3-4 | P1  | A sparse batch of length 2^32 - 1 allocates all its slots before it is rejected            | rejected | Read against `main`: `slotsOfTimestamps` there makes the same allocation (`new Float64Array(n)`) for the same batch, so this step does not change it. Nothing is stored either way |
+| R3-5 | P1  | A payload buffer that claims a false `byteLength` made hydration throw a bare `RangeError` | accepted | Its size is measured through a typed array over it                                                                                                                                 |
+| R3-6 | P3  | An empty column, detached by a getter, threw a bare `TypeError`                            | accepted | An empty column is not touched                                                                                                                                                     |
 
 ## Contract-test changes
 

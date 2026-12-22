@@ -346,18 +346,17 @@ function checkSegments(
   value: unknown,
   request: SlotRange,
   options: SegmentOptions,
-  owned: boolean,
+  owned: boolean | Set<ArrayBufferLike>,
 ): Segment[] {
   if (!Array.isArray(value)) fail("segments must be an array");
   const out: Segment[] = [];
-  const taken = owned && new Set<ArrayBufferLike>();
   let lastEnd: number | undefined;
   for (const [i, payload] of value.entries()) {
     // Keeps segmentFromPayload's own message (§4.5).
     const segment = segmentFromPayload(
       payload as DenseSegmentPayload,
       options,
-      taken,
+      owned,
     );
     const extent = segment.extent;
     if (extent === undefined) fail(`segments[${i}] holds no point`);
@@ -384,7 +383,7 @@ export function validateSnapshot(
   input: unknown,
   config: ResolvedCacheConfig,
   grid: Grid = gridOf(config),
-  owned = false,
+  owned: boolean | Set<ArrayBufferLike> = false,
 ): ValidSnapshot {
   checkEnvelope(input, config);
   checkCharge(input, grid);

@@ -131,7 +131,8 @@ export function restore(
     inner,
     pages,
     record,
-    stored.owned === true,
+    // One set for the load: two pages of one clone may name one buffer.
+    stored.owned === true && new Set(),
   );
   return record.setAside ? { ...result, rewrite: true } : result;
 }
@@ -176,13 +177,16 @@ function firstWithinBudget(
   return first;
 }
 
+/** The buffers a load has taken over so far, or false when it copies. */
+type Owned = Set<ArrayBufferLike> | false;
+
 /** Applies every valid page, ascending (§4.10.5 steps 5–7). */
 function restorePages(
   state: CacheState,
   inner: CacheInternals,
   pages: readonly unknown[],
   record: StoredMeta,
-  owned: boolean,
+  owned: Owned,
 ): RestoreResult {
   const { version } = record;
   const parts: SlotRange[] = [];
@@ -284,7 +288,7 @@ function acceptPage(
   page: unknown,
   version: string | undefined,
   after: number | undefined,
-  owned: boolean,
+  owned: Owned,
 ): { page: number; snapshot: ValidSnapshot } | undefined {
   if (
     !isRecord(page) ||
@@ -312,7 +316,7 @@ function pageSnapshotOf(
   input: unknown,
   page: number,
   version: string | undefined,
-  owned: boolean,
+  owned: Owned,
 ): ValidSnapshot | undefined {
   let snapshot: ValidSnapshot;
   try {
@@ -341,7 +345,7 @@ function restorePage(
   inner: CacheInternals,
   valid: ValidSnapshot,
   parts: SlotRange[],
-  owned: boolean,
+  owned: Owned,
 ): boolean {
   let whole = isHull(valid);
   // Counted first: a segment the store keeps can take in the next part.
@@ -364,7 +368,7 @@ function restorePart(
   inner: CacheInternals,
   valid: ValidSnapshot,
   part: SlotRange,
-  owned: boolean,
+  owned: Owned,
 ): number {
   const adopted = owned ? adoptPart(inner, valid, part) : undefined;
   if (adopted !== undefined) return adopted;

@@ -585,6 +585,17 @@ export function withGridOf<T>(
   return heldAfter(grid, use);
 }
 
+/** The first `n` elements, up to and with the first that is no number. */
+function numbersOf(values: ArrayLike<number>, n: number): number[] {
+  const own: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const v = values[i] as number;
+    own.push(v);
+    if (typeof v !== "number") break;
+  }
+  return own;
+}
+
 /**
  * One calendar grid (§4.1): slot numbering, the supported domain, the two
  * primitives and the tables of slot starts. Internal to this module's
@@ -984,16 +995,20 @@ class Calendar {
   /**
    * Converts the first `n` timestamps of a put into `out`, after the fill
    * rule: the index of the first one that is no slot's start or is not above
-   * its predecessor, or `n`.
+   * its predecessor, or `n`. `out` holds NaN there in the first case, and the
+   * slot in the second.
    */
-  slotsOf(timestamps: ArrayLike<number>, n: number, out: Float64Array): number {
+  slotsOf(given: ArrayLike<number>, n: number, out: Float64Array): number {
+    // The fill rule looks ahead, so elements that may be accessors are copied
+    // first and read once, up to the first that is no number.
+    const timestamps = Array.isArray(given) ? numbersOf(given, n) : given;
     let i = 0;
     while (i < n) {
       const end = this.#run(timestamps, i, n, true);
       for (; i < end; i++) {
         const k = this.slotIfAligned(timestamps[i] as number);
-        if (Number.isNaN(k) || (i > 0 && k <= (out[i - 1] as number))) return i;
         out[i] = k;
+        if (Number.isNaN(k) || (i > 0 && k <= (out[i - 1] as number))) return i;
       }
     }
     return n;
@@ -1123,7 +1138,8 @@ export function inDomain(slot: number, g: Grid): boolean {
 /**
  * A put's timestamps as slots (§4.3), the grid kind decided once: converts
  * the first `n` into `out` and returns the index of the first that is not
- * aligned or not above its predecessor, or `n`.
+ * aligned or not above its predecessor, or `n`. `out` holds NaN there in the
+ * first case, and the slot in the second. Each timestamp is read once.
  */
 export function slotsOf(
   timestamps: ArrayLike<number>,
@@ -1141,9 +1157,10 @@ export function slotsOf(
     if (t === previous + g.interval && t <= Number.MAX_SAFE_INTEGER) {
       slot += 1;
     } else {
-      // Also false for the first: no number is at or below NaN.
-      if (!fixedAligned(t, g) || t <= previous) return i;
-      slot = fixedFloor(t, g);
+      slot = fixedAligned(t, g) ? fixedFloor(t, g) : Number.NaN;
+      out[i] = slot;
+      // `previous` is NaN for the first, which nothing is at or below.
+      if (Number.isNaN(slot) || t <= previous) return i;
     }
     previous = t;
     out[i] = slot;

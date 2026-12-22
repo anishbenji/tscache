@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CacheState } from "../src/engine/cache";
 import { resolveCacheConfig } from "../src/engine/validate";
-import { PutError } from "../src/errors";
+import { PutError, TscacheError } from "../src/errors";
 import { cacheRecordOf, pageRecordsOf } from "../src/persist/records";
 import { DenseSegment } from "../src/segment/dense";
 import type { CacheConfig, Dtype } from "../src/types";
@@ -119,6 +119,60 @@ it("counts no bytes for a page it takes over without a memory budget", () => {
   expect(into.get(everything)).toEqual(source.get(everything));
 });
 
+it("reports the first bad timestamp without reading past it", () => {
+  const timestamps = Object.defineProperty([0.5, ...slots(16)], 1, {
+    get: () => {
+      throw new Error("read too far");
+    },
+  });
+  expect(() => cache().put({ timestamps, fields: { v: slots(17) } })).toThrow(
+    expect.objectContaining({ code: "misaligned", offenderIndex: 0 }),
+  );
+});
+
+it("accepts an empty put whose empty column was detached", () => {
+  const state = cache();
+  const v = new Float64Array(0);
+  const range = {
+    start: 0,
+    get end() {
+      structuredClone(null, { transfer: [v.buffer] });
+      return 9;
+    },
+  };
+  state.put({ timestamps: [], fields: { v } }, { range });
+  expect(state.coverage(everything)).toEqual([{ start: 0, end: 9 }]);
+});
+
+it("refuses a payload whose buffer is shorter than it claims", () => {
+  const source = cache();
+  source.put({ timestamps: slots(N), fields: { v: slots(N) } });
+  const snapshot = source.snapshot({ start: 0, end: N - 1 });
+  const data = new ArrayBuffer((N - 1) * 8);
+  Object.defineProperty(data, "byteLength", { value: N * 8 });
+  for (const { fields } of snapshot.segments) {
+    for (const field of fields) field.data = data;
+  }
+  expect(() => cache().hydrate(snapshot)).toThrow(TscacheError);
+});
+
+it("shares no buffer between two pages that name the same one", () => {
+  const options = { segmentSlotCap: N };
+  const source = cache("f64", options);
+  source.put({ timestamps: slots(2 * N), fields: { v: slots(2 * N) } });
+  const pages = pageRecordsOf(source);
+  const [first, second] = pages.map((p) => p.snapshot.segments[0]?.fields[0]);
+  if (first === undefined || second === undefined) throw new Error("2 pages");
+  second.data = first.data;
+  // One clone of both, which keeps the alias, as the memory store makes.
+  const records = structuredClone({ cache: cacheRecordOf(source), pages });
+  const into = cache("f64", options);
+  into.restore({ ...records, owned: true });
+  into.put({ timestamps: [3], fields: { v: [99] } });
+  const got = into.get(everything).fields.v ?? [];
+  expect([got[3], got[N + 3]]).toEqual([99, 3]);
+});
+
 describe("a column that changes length while the put reads another", () => {
   it.each([
     ["a short one", 4, "f64", Float64Array],
@@ -156,10 +210,10 @@ describe("a column that changes length while the put reads another", () => {
 });
 
 it("stops reading timestamps at the first that is no number", () => {
-  let reads = 0;
+  const read = new Set<number>();
   const timestamps = new Proxy([0, 1, undefined, ...slots(1000)] as number[], {
     get(target, key, receiver) {
-      if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+      if (typeof key === "string" && /^\d+$/.test(key)) read.add(Number(key));
       return Reflect.get(target, key, receiver);
     },
   });
@@ -167,12 +221,12 @@ it("stops reading timestamps at the first that is no number", () => {
   expect(() => cache().put({ timestamps, fields: { v } })).toThrow(
     expect.objectContaining({ code: "misaligned", offenderIndex: 2 }),
   );
-  expect(reads).toBe(3);
-  reads = 0;
+  expect([...read]).toEqual([0, 1, 2]);
+  read.clear();
   expect(() => cache().put({ timestamps, fields: { v: [1] } })).toThrow(
     expect.objectContaining({ code: "length-mismatch" }),
   );
-  expect(reads).toBe(0);
+  expect(read.size).toBe(0);
 });
 
 it("names a range that is not an object", () => {

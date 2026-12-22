@@ -34,7 +34,7 @@ import type {
   ResolvedCacheConfig,
   Snapshot,
 } from "../types";
-import { VIEW_FROM, validateBatch } from "./batch";
+import { validateBatch } from "./batch";
 import { pageRange, SegmentStore } from "./merge";
 import type { SlotWarning } from "./overlap";
 import { collect, read } from "./read";
@@ -455,18 +455,6 @@ export class CacheState {
       this.grid,
     );
     const meta = this.#validateMeta(batch.meta);
-    // Such columns may be views of the caller's arrays, and a getter read
-    // since may have detached one.
-    if (points.slots.length >= VIEW_FROM) {
-      for (const name of Object.keys(points.fields)) {
-        if (getOwn(points.fields, name)?.length !== points.slots.length) {
-          throw new PutError(`field "${name}" changed length during the put`, {
-            code: "length-mismatch",
-            offenderIndex: -1,
-          });
-        }
-      }
-    }
     return this.#mutating(() => this.#putValid(points, authority, meta));
   }
 

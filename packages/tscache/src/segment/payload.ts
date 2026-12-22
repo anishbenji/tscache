@@ -234,7 +234,11 @@ function checkFields(
     }
     const bytes = count * FIELD_ARRAYS[dtype].BYTES_PER_ELEMENT;
     const buffer: unknown = entry.data;
-    if (!(buffer instanceof ArrayBuffer) || buffer.byteLength !== bytes) {
+    // Measured through a view: a buffer can claim another `byteLength`.
+    if (
+      !(buffer instanceof ArrayBuffer) ||
+      new Uint8Array(buffer).length !== bytes
+    ) {
       fail(`field "${name}" data must be an ArrayBuffer of ${bytes} bytes`);
     }
     data.set(name, buffer);

@@ -1,6 +1,6 @@
-// A long own-dtype column is viewed, not copied (architecture §4.3, Values):
-// a getter that takes its buffer away while the batch is still being
-// validated must reject the put and change nothing.
+// A getter that takes a column's buffer away while the batch is still being
+// validated must reject the put and change nothing (architecture §4.3,
+// Values).
 import { describe, expect, it } from "vitest";
 import { CacheState } from "../src/engine/cache";
 import { resolveCacheConfig } from "../src/engine/validate";
