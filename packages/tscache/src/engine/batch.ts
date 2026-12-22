@@ -1,7 +1,8 @@
 /**
  * Put validation (docs/architecture.md §2.4, §4.3): checks a consumer batch
  * against the cache's config and converts it to slot terms. A rejected batch
- * is rejected whole, and nothing here mutates or keeps its input.
+ * is rejected whole, and nothing here mutates its input. The result may view
+ * it (`assertIntact`).
  */
 
 import { PutError, type PutErrorCode, show } from "../errors";
@@ -276,7 +277,8 @@ const VIEW_FROM = 16;
  * column is copied once, into the segments, and not twice. Undefined when it
  * is in shared memory, which another agent can change between the checks and
  * the copy. Nothing else can: only code run by this call could, and none of
- * the caller's runs after `assertIntact`.
+ * the application's runs after `assertIntact` until the values are stored.
+ * What a clear starts there is the shipped store opener, which only imports.
  */
 function viewOf(
   values: NumericArray,
