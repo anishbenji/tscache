@@ -300,7 +300,7 @@ function viewOf(
 /**
  * Throws when a column that is a view of the caller's array has lost its
  * length: a getter of the batch detached or shrank it after its turn. One that
- * grew still shows the values that were checked, as a copy would. To be called
+ * grew still shows the batch's length of it, as a copy would. To be called
  * after the last read of the batch and before anything changes.
  */
 export function assertIntact({ slots, fields }: Columns): void {
