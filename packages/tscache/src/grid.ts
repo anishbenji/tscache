@@ -1131,12 +1131,48 @@ export function slotsOf(
   out: Float64Array,
 ): number {
   if (g.calendar !== undefined) return g.calendar.slotsOf(timestamps, n, out);
+  let previous = Number.NaN;
+  let slot = 0;
   for (let i = 0; i < n; i++) {
     const t = timestamps[i] as number;
-    if (!fixedAligned(t, g)) return i;
-    out[i] = fixedFloor(t, g);
+    // One interval after an aligned timestamp is the next slot. The two
+    // remainders below are calls into libm in V8, and most bars need none.
+    if (t === previous + g.interval && t <= Number.MAX_SAFE_INTEGER) {
+      slot += 1;
+    } else {
+      if (!fixedAligned(t, g)) return i;
+      slot = fixedFloor(t, g);
+    }
+    previous = t;
+    out[i] = slot;
   }
   return n;
+}
+
+/**
+ * The slots of the first `n` timestamps, one at least, when they are
+ * consecutive points of a fixed grid: one pass, which also settles alignment
+ * and order. Undefined says nothing about them.
+ */
+export function consecutiveSlots(
+  timestamps: ArrayLike<number>,
+  n: number,
+  g: Grid,
+): Float64Array | undefined {
+  const first = timestamps[0] as number;
+  if (g.calendar !== undefined || !fixedAligned(first, g)) {
+    return undefined;
+  }
+  const { interval } = g;
+  const out = new Float64Array(n);
+  const slot = fixedFloor(first, g);
+  let t = first;
+  for (let i = 0; i < n; i++) {
+    if (timestamps[i] !== t || t > Number.MAX_SAFE_INTEGER) return undefined;
+    out[i] = slot + i;
+    t += interval;
+  }
+  return out;
 }
 
 /** A read's ascending slots as timestamps, in place (§4.4), the grid kind decided once. */

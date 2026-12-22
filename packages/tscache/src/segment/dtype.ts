@@ -3,7 +3,7 @@ import type { Dtype, FieldArray } from "../types";
 /** The construct signatures every field array shares. */
 export interface FieldArrayConstructor {
   new (length: number): FieldArray;
-  new (buffer: ArrayBuffer): FieldArray;
+  new (buffer: ArrayBuffer, offset?: number, length?: number): FieldArray;
   readonly BYTES_PER_ELEMENT: number;
 }
 

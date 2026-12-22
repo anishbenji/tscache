@@ -12,7 +12,8 @@
 
 import { type Grid, msOf, type SlotRange } from "../grid";
 import type { Dtype, FieldArray } from "../types";
-import { assertPoints, assertSlot, assertSlotRange } from "./assert";
+import { assertPoints, assertSlot, assertSlotRange, isRun } from "./assert";
+import { copyBits, countBits, fillBits } from "./bits";
 import { FIELD_ARRAYS, type FieldArrayConstructor } from "./dtype";
 import { getOwn, setOwn } from "./own";
 import {
@@ -24,7 +25,7 @@ import {
 } from "./types";
 
 /** Smallest allocation, so a segment built point by point grows in few steps. */
-const MIN_CAPACITY = 64;
+export const MIN_CAPACITY = 64;
 
 interface Column {
   name: string;
@@ -79,6 +80,37 @@ export class DenseSegment implements Segment {
     this.#rowBytes = rowBytes;
   }
 
+  /**
+   * A segment that takes over a payload's buffers instead of copying them:
+   * `count` slots from `first`, whose checked `mask` has its first and last
+   * bits set. The caller owns the buffers and gives them up. Values stored
+   * under absent slots are zeroed, which keeps the buffers canonical.
+   */
+  static adopt(
+    options: SegmentOptions,
+    first: number,
+    count: number,
+    mask: Uint8Array,
+    data: ReadonlyMap<string, ArrayBuffer>,
+  ): DenseSegment {
+    const segment = new DenseSegment(options);
+    for (const column of segment.#columns) {
+      column.data = new column.ctor(data.get(column.name) as ArrayBuffer);
+    }
+    segment.#mask = mask;
+    segment.#base = first;
+    segment.#capacity = count;
+    segment.#extent = { start: first, end: first + count - 1 };
+    segment.#size = countBits(mask, 0, count);
+    if (segment.#size !== count) {
+      for (let i = 0; i < count; i++) {
+        if (segment.#has(first + i)) continue;
+        for (const column of segment.#columns) column.data[i] = 0;
+      }
+    }
+    return segment;
+  }
+
   get extent(): SlotRange | undefined {
     return this.#extent && { ...this.#extent };
   }
@@ -121,11 +153,7 @@ export class DenseSegment implements Segment {
     // A tight extent holding as many points as it spans has every slot set.
     const extent = this.#extent as SlotRange;
     if (this.#size === extent.end - extent.start + 1) return end - start + 1;
-    let count = 0;
-    for (let slot = start; slot <= end; slot++) {
-      if (this.#has(slot)) count++;
-    }
-    return count;
+    return countBits(this.#mask, start - this.#base, end - this.#base + 1);
   }
 
   slice(range: SlotRange): Columns {
@@ -139,6 +167,23 @@ export class DenseSegment implements Segment {
     return count === end - start + 1
       ? this.#copySpan(start, count)
       : this.#gather(start, end, count);
+  }
+
+  hasGapOver(k: number): boolean {
+    const extent = this.#extent;
+    // Fewer than k + 1 absent slots in all cannot make a longer gap.
+    if (
+      extent === undefined ||
+      extent.end - extent.start + 1 - this.#size <= k
+    ) {
+      return false;
+    }
+    let gap = 0;
+    for (let slot = extent.start; slot <= extent.end; slot++) {
+      gap = this.#has(slot) ? 0 : gap + 1;
+      if (gap > k) return true;
+    }
+    return false;
   }
 
   countIn(range: SlotRange): number {
@@ -294,15 +339,11 @@ export class DenseSegment implements Segment {
     const start = Math.max(extent.start, authority.start);
     const end = Math.min(extent.end, authority.end);
     if (start > end) return;
-    for (let slot = start; slot <= end; slot++) {
-      if (!this.#has(slot)) continue;
-      const i = slot - this.#base;
-      (this.#mask[i >> 3] as number) &= ~(1 << (i & 7));
-      this.#size--;
-    }
-    for (const column of this.#columns) {
-      column.data.fill(0, start - this.#base, end - this.#base + 1);
-    }
+    const from = start - this.#base;
+    const to = end - this.#base + 1;
+    this.#size -= countBits(this.#mask, from, to);
+    fillBits(this.#mask, from, to, false);
+    for (const column of this.#columns) column.data.fill(0, from, to);
   }
 
   /**
@@ -338,12 +379,10 @@ export class DenseSegment implements Segment {
     });
     let size = 0;
     if (kept !== undefined) {
-      for (let slot = kept.start; slot <= kept.end; slot++) {
-        if (!this.#has(slot)) continue;
-        const i = slot - base;
-        (mask[i >> 3] as number) |= 1 << (i & 7);
-        size++;
-      }
+      const from = kept.start - this.#base;
+      const count = kept.end - kept.start + 1;
+      copyBits(this.#mask, from, count, mask, kept.start - base);
+      size = countBits(this.#mask, from, from + count);
     }
     // Commit phase: assignments only.
     for (let c = 0; c < buffers.length; c++) {
@@ -376,6 +415,19 @@ export class DenseSegment implements Segment {
   /** Stores validated points; the buffers already hold their slots. */
   #write(points: Columns): void {
     const { slots } = points;
+    const n = slots.length;
+    if (n === 0) return;
+    const from = (slots[0] as number) - this.#base;
+    // One copy per column, as `#copySpan` reads them. A few points are
+    // cheaper to store one by one than to start a copy for.
+    if (n >= 8 && isRun(slots)) {
+      this.#size += n - countBits(this.#mask, from, from + n);
+      fillBits(this.#mask, from, from + n, true);
+      for (const column of this.#columns) {
+        column.data.set(getOwn(points.fields, column.name) as FieldArray, from);
+      }
+      return;
+    }
     // Indexed: JSC iterates a typed array with for…of several times slower.
     for (let k = 0; k < slots.length; k++) {
       const i = (slots[k] as number) - this.#base;
@@ -399,10 +451,8 @@ export class DenseSegment implements Segment {
     }
     const count = extent.end - extent.start + 1;
     const mask = new Uint8Array(Math.ceil(count / 8));
-    for (let i = 0; i < count; i++) {
-      if (this.#has(extent.start + i)) (mask[i >> 3] as number) |= 1 << (i & 7);
-    }
     const from = extent.start - this.#base;
+    copyBits(this.#mask, from, count, mask, 0);
     const fields = this.#columns.map((column) => {
       const data = new column.ctor(count);
       data.set(column.data.subarray(from, from + count));

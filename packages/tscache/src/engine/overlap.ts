@@ -19,6 +19,8 @@ export interface Incoming {
   slots: Float64Array;
   names: readonly string[];
   columns: readonly FieldArray[];
+  /** As `Columns.consecutive`. */
+  consecutive: boolean;
 }
 
 /** NaN equals NaN: an unreported value that stays unreported did not change. */

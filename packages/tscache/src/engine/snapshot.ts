@@ -346,13 +346,19 @@ function checkSegments(
   value: unknown,
   request: SlotRange,
   options: SegmentOptions,
+  owned: boolean,
 ): Segment[] {
   if (!Array.isArray(value)) fail("segments must be an array");
   const out: Segment[] = [];
+  const taken = owned && new Set<ArrayBufferLike>();
   let lastEnd: number | undefined;
   for (const [i, payload] of value.entries()) {
     // Keeps segmentFromPayload's own message (§4.5).
-    const segment = segmentFromPayload(payload as DenseSegmentPayload, options);
+    const segment = segmentFromPayload(
+      payload as DenseSegmentPayload,
+      options,
+      taken,
+    );
     const extent = segment.extent;
     if (extent === undefined) fail(`segments[${i}] holds no point`);
     if (extent.start < request.start || extent.end > request.end) {
@@ -371,12 +377,14 @@ function checkSegments(
  * Validates an incoming snapshot against the cache in the documented order
  * (§4.5): envelope, the lookup charge, range, metadata, coverage, segments
  * and, for format 2, the stored slot indices. Throws TscacheError at the
- * first failure; never changes anything.
+ * first failure; never changes anything, except that with `owned` the
+ * segments it returns may hold the input's own buffers.
  */
 export function validateSnapshot(
   input: unknown,
   config: ResolvedCacheConfig,
   grid: Grid = gridOf(config),
+  owned = false,
 ): ValidSnapshot {
   checkEnvelope(input, config);
   checkCharge(input, grid);
@@ -387,6 +395,7 @@ export function validateSnapshot(
     input.segments,
     request,
     segmentOptions(config, grid),
+    owned,
   );
   if (grid.calendar !== undefined) checkAnchors(input, request, coverage);
   return { range: request, ...meta, coverage, segments };

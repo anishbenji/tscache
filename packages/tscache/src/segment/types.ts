@@ -14,6 +14,11 @@ import type { DenseSegmentPayload, Dtype, FieldArray } from "../types";
 export interface Columns {
   slots: Float64Array;
   fields: Record<string, FieldArray>;
+  /**
+   * Set by whoever built or checked `slots` when they are consecutive safe
+   * integers, so that no later step walks them again to find out.
+   */
+  consecutive?: boolean;
 }
 
 export type { DenseSegmentPayload } from "../types";
@@ -54,6 +59,8 @@ export interface Segment {
 
   /** How many points `slice(range)` would return, without copying any. */
   countIn(range: SlotRange): number;
+  /** Whether more than `k` slots in a row inside the extent hold no point. */
+  hasGapOver(k: number): boolean;
 
   /**
    * Writes the points `slice(range)` would return into `out`, from index

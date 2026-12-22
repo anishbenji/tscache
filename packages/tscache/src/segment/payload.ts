@@ -11,7 +11,8 @@ import type {
   FieldArray,
   ResolvedCalendarInterval,
 } from "../types";
-import { DenseSegment } from "./dense";
+import { countBits } from "./bits";
+import { DenseSegment, MIN_CAPACITY } from "./dense";
 import { FIELD_ARRAYS } from "./dtype";
 import { setOwn } from "./own";
 import type {
@@ -275,10 +276,15 @@ function presentPoints(
  * shares nothing with the payload's owner. Throws TscacheError for an
  * invalid payload. The result's extent is the tight bounds of the present
  * points, whatever padding the payload carried.
+ *
+ * With `owned` the caller gives the payload up, and a long enough payload
+ * without padding becomes the segment without a copy. Payloads that may name
+ * each other's buffers are decoded with one set, which collects those taken.
  */
 export function segmentFromPayload(
   payload: DenseSegmentPayload,
   options: SegmentOptions,
+  owned: boolean | Set<ArrayBufferLike> = false,
 ): Segment {
   if (typeof payload !== "object" || payload === null) {
     fail("payload must be an object");
@@ -287,6 +293,29 @@ export function segmentFromPayload(
   const [first, count] = checkSpan(payload, options);
   const mask = checkMask(payload, count);
   const data = checkFields(payload, count, options);
+  // A shorter one is merged: it costs little, and a segment that small would
+  // hold less than its smallest allocation, which the memory budget counts.
+  if (
+    count >= MIN_CAPACITY &&
+    countBits(mask, 0, 1) + countBits(mask, count - 1, count) === 2
+  ) {
+    // A buffer becomes one column's: a payload can name it for two fields,
+    // for its mask too, or as another payload does. One with absent slots is
+    // copied, since those are zeroed and another may still read them.
+    const full = countBits(mask, 0, count) === count;
+    const taken = typeof owned === "object" ? owned : new Set();
+    for (const [name, buffer] of data) {
+      if (!owned || !full || taken.has(buffer)) data.set(name, buffer.slice(0));
+      else taken.add(buffer);
+    }
+    return DenseSegment.adopt(
+      options,
+      first,
+      count,
+      new Uint8Array(mask),
+      data,
+    );
+  }
   const segment = new DenseSegment(options);
   segment.mergeFrom(presentPoints(mask, first, count, data, options));
   return segment;

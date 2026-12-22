@@ -18,6 +18,13 @@ may break the API, a patch release never does.
 
 ### Changed
 
+- **Storing bars is faster.** Putting a page of bars again takes about a
+  seventh of the time in Chromium and a thirtieth in Bun, whose engine is
+  Safari's; filling an empty month takes under half and about a ninth.
+  Restoring a stored or server-rendered history is about four times as fast
+  for a page. Results are the same. Putting one bar at a time takes up to 7 %
+  longer, less than 0.2 µs a bar. The worker, the in-process hosting and
+  `@anishbenji/tscache/engine` each grow by about 1 kB compressed.
 - The Solid examples (`examples/solid-lwcharts`, `examples/solid-uplot`,
   `examples/solid-ssr`) reconnect through the integrations' shared
   connection, with the new `integrations/solid/connected-client.ts`. While a

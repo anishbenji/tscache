@@ -233,8 +233,9 @@ What to notice:
 - The engine is synchronous and has no timers: every method runs to completion inside the call, and
   `Engine.clearAll` empties every cache but keeps the caches and their configs.
 - `CacheState.put` validates the whole batch before it changes anything (`validateBatch`: alignment,
-  strictly ascending timestamps, field lengths, the put's range), copying the values into fresh arrays
-  of the schema's dtypes.
+  strictly ascending timestamps, field lengths, the put's range) and converts the values to
+  the schema's dtypes. A long column that already has its dtype is viewed, not copied: the store copies
+  it once.
 - `CacheState.#putValid` then runs in a fixed order: a differing version clears the cache
   (`CacheState.#applyVersion`); the points are written; the watermark advances; the put's claim,
   minus the provisional slots, is recorded as coverage; and only then is the version clear reported.
@@ -257,7 +258,7 @@ Read:
 - [`packages/tscache/src/grid.ts#snapOut`](https://github.com/anishbenji/tscache/blob/main/packages/tscache/src/grid.ts)
 - [`packages/tscache/src/grid.ts#snapIn`](https://github.com/anishbenji/tscache/blob/main/packages/tscache/src/grid.ts)
 - [`packages/tscache/src/engine/merge.ts#SegmentStore.put`](https://github.com/anishbenji/tscache/blob/main/packages/tscache/src/engine/merge.ts)
-- [`packages/tscache/src/engine/merge.ts#SegmentStore.#together`](https://github.com/anishbenji/tscache/blob/main/packages/tscache/src/engine/merge.ts)
+- [`packages/tscache/src/engine/merge.ts#SegmentStore.#insertChunks`](https://github.com/anishbenji/tscache/blob/main/packages/tscache/src/engine/merge.ts)
 - [`packages/tscache/src/engine/merge.ts#SegmentStore.#carve`](https://github.com/anishbenji/tscache/blob/main/packages/tscache/src/engine/merge.ts)
 - [`packages/tscache/src/segment/dense.ts#DenseSegment`](https://github.com/anishbenji/tscache/blob/main/packages/tscache/src/segment/dense.ts)
 - [`packages/tscache/src/segment/dense.ts#DenseSegment.mergeFrom`](https://github.com/anishbenji/tscache/blob/main/packages/tscache/src/segment/dense.ts)
@@ -272,8 +273,9 @@ What to notice:
   range arithmetic on integer slots. A read or an invalidation snaps outward (`snapOut`), a put's
   authority inward (`snapIn`).
 - `SegmentStore.put` first removes the stored points inside the put's authority
-  (`SegmentStore.#carve`), then writes the batch one write run at a time, in ascending slot order.
-  `SegmentStore.#together` cuts the batch into write runs (N70): consecutive batch points on the same
+  (`SegmentStore.#carve`), then writes the batch one write run at a time, in ascending slot order;
+  a page put again over its own bars is written straight over them (`SegmentStore.#overwrite`).
+  `SegmentStore.#insertChunks` cuts the batch into write runs (N70): consecutive batch points on the same
   page with at most `gapSplitK` slots between them, counted on the batch alone. The layout rule is the
   file comment at the top of `merge.ts`: two present points share a segment when they lie on the same
   page and at most `gapSplitK` slots between them hold no point.

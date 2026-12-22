@@ -6,6 +6,7 @@
 
 import { PutError, type PutErrorCode, show } from "../errors";
 import {
+  consecutiveSlots,
   describeGrid,
   type Grid,
   gridOf,
@@ -59,6 +60,12 @@ const typedArrayGetter = <T>(key: PropertyKey) =>
  * another realm (an iframe, a different worker global) is recognized too.
  */
 const typedArrayKind = typedArrayGetter<string | undefined>(Symbol.toStringTag);
+
+/** From this many points a batch's own columns are views, not copies. */
+export const VIEW_FROM = 16;
+
+const typedArrayBuffer = typedArrayGetter<ArrayBuffer>("buffer");
+const typedArrayOffset = typedArrayGetter<number>("byteOffset");
 
 /** A typed array's element count, from the %TypedArray% getter as the tag. */
 const typedArrayLength = typedArrayGetter<number>("length");
@@ -275,8 +282,9 @@ function assertInside(timestamps: NumericArray, n: number, range: Range): void {
 /**
  * Validates a consumer batch and converts it to slot terms. Throws PutError
  * naming the first offender, or InvalidRangeError for a malformed range.
- * Field values are checked (N68) and copied into fresh arrays of the
- * schema's dtypes. `meta` is not looked at here.
+ * Field values are checked (N68) and come back in the schema's dtypes: fresh
+ * arrays, or, for a long column already of its dtype, a view of the batch's
+ * own, which the caller copies from. `meta` is not looked at here.
  */
 export function validateBatch(
   batch: PutBatch,
@@ -299,34 +307,61 @@ export function validateBatch(
   });
   // Slots now, before any field array is read: a field's getter may rewrite
   // the timestamps, and the batch is converted with the ones checked here.
-  const slots = slotsOfTimestamps(timestamps, n, grid);
+  const run =
+    n >= VIEW_FROM ? consecutiveSlots(timestamps, n, grid) : undefined;
+  const slots = run ?? slotsOfTimestamps(timestamps, n, grid);
   let authority: SlotRange | undefined;
   if (range !== undefined) {
     authority = snapIn(range, grid);
     assertInside(timestamps, n, range);
   }
 
-  // (5) Values (N68): field by field in schema order, each copied into a
-  // fresh array of its dtype before anything is kept.
+  // (5) Values (N68): field by field in schema order, each converted
+  // before anything is stored.
   const fields: Record<string, FieldArray> = {};
   names.forEach((name, c) => {
     const dtype = config.fields[name] as Dtype;
     const values = arrays[c] as NumericArray;
     const Field = FIELD_ARRAYS[dtype];
-    const data = new Field(n);
-    // Anything but a number[] is a numeric typed array (fieldArraysOf), whose
-    // every element is a number: a float field takes it as it is, and an
-    // integer field's own storage array holds only valid values. The element
-    // type is the tag (§4.3), never `constructor`, which a caller can
-    // redefine; the tag also recognizes an array from another realm. Every
-    // other array is scanned.
+    let data: FieldArray;
     if (
+      n >= VIEW_FROM &&
       !Array.isArray(values) &&
-      (dtype[0] === "f" || typedArrayKind.call(values) === Field.name)
+      typedArrayKind.call(values) === Field.name
     ) {
-      data.set(values);
-    } else scanInto(data, name, dtype, values, slots, grid);
+      // The field's own storage type holds only valid values, and the store
+      // copies what it keeps: a plain view, which no subclass can redefine.
+      // A getter read since the lengths were compared may have detached or
+      // shrunk the array, whose offset then reads 0.
+      if (typedArrayLength.call(values) !== n) {
+        structural(
+          "length-mismatch",
+          `field "${name}" was detached during the put`,
+        );
+      }
+      data = new Field(
+        typedArrayBuffer.call(values),
+        typedArrayOffset.call(values),
+        n,
+      );
+    } else {
+      data = new Field(n);
+      // Anything but a number[] is a numeric typed array (fieldArraysOf),
+      // whose every element is a number: a float field takes it as it is, and
+      // an integer field's own storage array holds only valid values. The
+      // element type is the tag (§4.3), never `constructor`, which a caller
+      // can redefine; the tag also recognizes an array from another realm.
+      // Every other array is scanned.
+      if (
+        !Array.isArray(values) &&
+        (dtype[0] === "f" || typedArrayKind.call(values) === Field.name)
+      ) {
+        data.set(values);
+      } else scanInto(data, name, dtype, values, slots, grid);
+    }
     setOwn(fields, name, data);
   });
-  return { points: { slots, fields }, authority };
+  const points: Columns = { slots, fields };
+  if (run !== undefined) points.consecutive = true;
+  return { points, authority };
 }
