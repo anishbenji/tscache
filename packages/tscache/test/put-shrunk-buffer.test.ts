@@ -1,4 +1,5 @@
-// A getter that takes a column's buffer away while the batch is still being
+// A long column may be a view of the caller's array (put-views.test.ts), so a
+// getter that takes a column's buffer away while the batch is still being
 // validated must reject the put and change nothing (architecture §4.3,
 // Values).
 import { describe, expect, it } from "vitest";

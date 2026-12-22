@@ -234,7 +234,8 @@ What to notice:
   `Engine.clearAll` empties every cache but keeps the caches and their configs.
 - `CacheState.put` validates the whole batch before it changes anything (`validateBatch`: alignment,
   strictly ascending timestamps, field lengths, the put's range) and converts the values to
-  the schema's dtypes, in fresh arrays: nothing of the caller's is kept.
+  the schema's dtypes. A long column that already has its dtype is viewed, not copied, unless it is in
+  shared memory: the store copies it once, and nothing of the caller's is kept.
 - `CacheState.#putValid` then runs in a fixed order: a differing version clears the cache
   (`CacheState.#applyVersion`); the points are written; the watermark advances; the put's claim,
   minus the provisional slots, is recorded as coverage; and only then is the version clear reported.

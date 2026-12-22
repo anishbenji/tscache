@@ -1079,6 +1079,11 @@ function fixedAligned(t: number, g: FixedGrid): boolean {
   return r === g.alignmentOffset || r === g.alignmentOffset - g.interval;
 }
 
+/** The slot `t` starts, or NaN when `t` is no slot's start. */
+function fixedSlot(t: number, g: FixedGrid): number {
+  return fixedAligned(t, g) ? fixedFloor(t, g) : Number.NaN;
+}
+
 /**
  * Timestamp of a fixed slot: alignmentOffset + slot * interval.
  *
@@ -1178,26 +1183,32 @@ export function slotsOf(
   out: Float64Array,
 ): BadTimestamp | undefined {
   if (g.calendar !== undefined) return g.calendar.slotsOf(timestamps, n, out);
+  if (n === 0) return undefined;
+  const { interval } = g;
+  const MAX = Number.MAX_SAFE_INTEGER;
+  let t = timestamps[0] as number;
   let previous = Number.NaN;
-  let slot = 0;
-  for (let i = 0; i < n; i++) {
-    const t = timestamps[i] as number;
-    // One interval after an aligned timestamp is the next slot. The two
-    // remainders below are calls into libm in V8, and most bars need none.
-    if (t === previous + g.interval && t <= Number.MAX_SAFE_INTEGER) {
-      slot += 1;
-    } else {
-      slot = fixedAligned(t, g) ? fixedFloor(t, g) : Number.NaN;
-      out[i] = slot;
-      // `previous` is NaN for the first, which nothing is at or below.
-      if (Number.isNaN(slot) || t <= previous) {
-        return { index: i, timestamp: t };
-      }
-    }
-    previous = t;
+  let i = 0;
+  // One pass per run of consecutive slots.
+  for (;;) {
+    const slot = fixedSlot(t, g);
     out[i] = slot;
+    // `previous` is NaN for the first, which nothing is at or below.
+    if (Number.isNaN(slot) || t <= previous) return { index: i, timestamp: t };
+    // Most bars follow the one before, which a product and a sum settle; the
+    // remainders above are calls into libm in V8. `room` keeps both exact.
+    const from = i;
+    const first = t;
+    const room = Math.floor(Math.min(MAX, MAX - first) / interval);
+    for (i++; i < n; i++) {
+      t = timestamps[i] as number;
+      const k = i - from;
+      if (k > room || t !== first + k * interval) break;
+      out[i] = slot + k;
+    }
+    if (i === n) return undefined;
+    previous = first + (i - from - 1) * interval;
   }
-  return undefined;
 }
 
 /** A read's ascending slots as timestamps, in place (§4.4), the grid kind decided once. */

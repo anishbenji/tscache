@@ -1,13 +1,13 @@
 # Step 187 — faster puts and loads
 
-Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 4 · Status: in review · Verdict after triage: pending
+Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 5 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
 - Segments copy, clear and count in blocks of slots instead of one slot at a time (architecture §4.2, §4.3).
 - A page put again over the bars it already stored is written in place.
 - A load from IndexedDB gives its structured clones up, so a full page's columns become the segment without a copy (§4.10.5).
-- What is read and reported does not change. Two things do: a payload writes every `NaN` with one bit pattern (§4.2), and a page put again keeps its spare capacity, so a memory budget may evict differently (§4.3). A batch's columns are copied first, as before.
+- What is read and reported does not change. Two things do: a payload writes every `NaN` with one bit pattern (§4.2), and a page put again keeps its spare capacity, so a memory budget may evict differently (§4.3). A column of 16 values or more that already has its field's dtype is stored straight from the caller's array, unless that is in shared memory (§4.3).
 - Changelog: one `Changed` entry.
 
 ## For the approver: three size budgets go up
@@ -167,6 +167,35 @@ Each of the four rounds found another way in which data that throws or changes w
 | C-13 | P3  | The message for a misaligned timestamp read it again, and could name a valid one                    | accepted | `slotsOf` returns the value it read                                 |
 
 With C-11, the test of C-2 (`hydrates the bytes of a mask, whatever length it claims`) became `refuses a payload whose mask …`: §4.2 refuses a mask of the wrong length, and a false `length` no longer hides one.
+
+## Round 5 — reviewer verdict: block
+
+On `f1ed834a`. Every finding is accepted. The first, second and fourth have tests in `block-review.test.ts` that failed first; the third is settled by its type.
+
+| #    | Sev | Finding                                                                                                                                                                                       | Decision | Resolution                                                                                        |
+| ---- | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------- |
+| R5-1 | P0  | In a zone, a timestamp in a typed array was read by the look-ahead and again by the conversion, so a zone lookup (the test seam) or another agent could change it in between (also on `main`) | accepted | All are read once, into the output, and converted there                                           |
+| R5-2 | P1  | The second size check of a payload's buffers used `instanceof`, which can run a proxy of the caller's that shrinks another buffer                                                             | accepted | It uses the built-in getter alone                                                                 |
+| R5-3 | P1  | `validateSnapshot(..., true)` gave each payload a set of its own, so two could keep one buffer (no caller did this)                                                                           | accepted | Only `false` or a set shared by the whole load can be passed                                      |
+| R5-4 | P1  | On a UTC calendar grid the timestamps after a bad one were still read                                                                                                                         | accepted | There is no look-ahead in UTC, so each is converted as it is read; §4.3 states what is read where |
+| R5-5 | P2  | The changelog gave timings from before the columns were copied again                                                                                                                          | accepted | Measured again on the code of this round                                                          |
+
+A fresh Claude check of `36a60caa` (6,400 puts on zoned calendar grids against `main`, 2,532 of them longer than a table block, and 288 payloads with proxies) found one imprecise sentence in §4.3, corrected.
+
+### What later rounds are judged by
+
+The approver decided on 2026-12-23 that a finding may be rejected as unrealistic, but only when that is certain. A finding is rejected on that ground only if both hold, and its row says how each was checked:
+
+- It needs an object made to misbehave during one synchronous call: a getter, proxy or altered prototype that throws, changes its answer or changes memory. Data from a server, a worker or IndexedDB cannot be one, since JSON and structured clones carry none of these.
+- Nothing an application does by accident gives the same result. Reactive arrays (proxies that answer the same each time), shared memory, detached or resized buffers, damaged stored records and ordinary bad bars are realistic, and are fixed.
+
+## After round 5 — the view is back, by a stricter rule
+
+The approver asked on 2026-12-23 whether an optimization dropped in review could be had after all. Each was looked at again with what the rounds taught:
+
+- **Viewing a long column instead of copying it (dropped in round 3): restored.** Of the findings against it, only shared memory (R2-4) can happen to an application. R3-2 showed that `instanceof` cannot tell shared memory; the `byteLength` getter of `ArrayBuffer` can, since it throws for it. What is left is a buffer that changes while the call runs, which only a getter of the batch can do: `assertIntact` checks the lengths after the last read, `meta` included, and before anything changes. After that no code of the caller's runs before the values are in the segments. Each of the five findings has a guard in `put-views.test.ts` or `block-review.test.ts`, and each guard was removed once to see its test fail.
+- **The `consecutive` hint (dropped in round 2): not restored.** It would save the second check of the slots' order, about 15 µs of a page of 32,768 in Bun and less in V8, for a value that nothing verifies.
+- **New: runs of timestamps.** `slotsOf` now places each timestamp of a run by its distance from the run's first instead of from the one before, so no sum waits for the last. In V8 that takes a quarter of the time. The run is bounded so that every product and sum is an exact integer.
 
 ## Contract-test changes
 

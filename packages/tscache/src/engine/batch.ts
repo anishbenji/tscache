@@ -14,7 +14,15 @@ import {
   slotsOf,
   snapIn,
 } from "../grid";
-import { FIELD_ARRAYS } from "../segment/dtype";
+import { FIELD_ARRAYS, type FieldArrayConstructor } from "../segment/dtype";
+import {
+  byteLengthOf,
+  sizeOf,
+  typedArrayBuffer,
+  typedArrayKind,
+  typedArrayLength,
+  typedArrayOffset,
+} from "../segment/intrinsic";
 import { getOwn, setOwn } from "../segment/own";
 import type { Columns } from "../segment/types";
 import type {
@@ -45,23 +53,6 @@ function structural(code: PutErrorCode, message: string): never {
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
-
-/** A %TypedArray%.prototype getter: it reads the internal slots, which no subclass can override. */
-const typedArrayGetter = <T>(key: PropertyKey) =>
-  Object.getOwnPropertyDescriptor(
-    Object.getPrototypeOf(Uint8Array.prototype),
-    key,
-  )?.get as (this: unknown) => T;
-
-/**
- * The typed-array kind of a value ("Float64Array", …), or undefined. Read
- * from the %TypedArray% tag getter, not `instanceof`, so an array made in
- * another realm (an iframe, a different worker global) is recognized too.
- */
-const typedArrayKind = typedArrayGetter<string | undefined>(Symbol.toStringTag);
-
-/** A typed array's element count, from the %TypedArray% getter as the tag. */
-const typedArrayLength = typedArrayGetter<number>("length");
 
 /**
  * The element count of a `number[]` or a typed array. A typed array's is
@@ -270,24 +261,86 @@ function assertInside(slots: Float64Array, grid: Grid, range: Range): void {
   );
 }
 
-/**
- * Throws when a getter read since the lengths were compared has detached or
- * resized a typed array. Not a closure in `validateBatch`: making one for
- * each put slowed a put of one bar by about 7 %.
- */
-function assertUnresized(name: string, values: NumericArray, n: number): void {
-  if (Array.isArray(values) || typedArrayLength.call(values) === n) return;
+function resized(name: string): never {
   structural(
     "length-mismatch",
     `field "${name}" changed length during the put`,
   );
 }
 
+/** From this many points a column may be a view; a shorter one costs as much to view as to copy. */
+const VIEW_FROM = 16;
+
+/**
+ * A view of a typed array that already is what `Field` stores, so that a long
+ * column is copied once, into the segments, and not twice. Undefined when it
+ * is in shared memory, which another agent can change between the checks and
+ * the copy. Nothing else can: only code run by this call could, and none of
+ * the caller's runs after `assertIntact`.
+ */
+function viewOf(
+  values: NumericArray,
+  Field: FieldArrayConstructor,
+  n: number,
+): FieldArray | undefined {
+  const buffer = typedArrayBuffer.call(values);
+  return sizeOf(buffer, byteLengthOf) === undefined
+    ? undefined
+    : new Field(buffer as ArrayBuffer, typedArrayOffset.call(values), n);
+}
+
+/**
+ * Throws when a column that is a view of the caller's array has lost its
+ * length: a getter of the batch detached or resized it after its turn. To be
+ * called after the last read of the batch and before anything changes.
+ */
+export function assertIntact({ slots, fields }: Columns): void {
+  if (slots.length < VIEW_FROM) return;
+  for (const name of Object.keys(fields)) {
+    if (getOwn(fields, name)?.length !== slots.length) resized(name);
+  }
+}
+
+/** One field's checked values as an array of its dtype: a fresh one, or a view. */
+function columnOf(
+  values: NumericArray,
+  name: string,
+  dtype: Dtype,
+  slots: Float64Array,
+  grid: Grid,
+): FieldArray {
+  const n = slots.length;
+  const Field = FIELD_ARRAYS[dtype];
+  if (Array.isArray(values)) {
+    const data = new Field(n);
+    scanInto(data, name, dtype, values, slots, grid);
+    return data;
+  }
+  // A getter read since the lengths were compared may have detached or
+  // resized it.
+  if (typedArrayLength.call(values) !== n) resized(name);
+  // A numeric typed array (fieldArraysOf), whose every element is a number: a
+  // float field takes it as it is, and an integer field's own storage array
+  // holds only valid values. The element type is the tag (§4.3), never
+  // `constructor`, which a caller can redefine; the tag also recognizes an
+  // array from another realm. Every other array is scanned.
+  const same = typedArrayKind.call(values) === Field.name;
+  const view = same && n >= VIEW_FROM ? viewOf(values, Field, n) : undefined;
+  if (view !== undefined) return view;
+  const data = new Field(n);
+  // An empty one, which may be detached, is not touched.
+  if (n === 0) return data;
+  if (same || dtype[0] === "f") data.set(values);
+  else scanInto(data, name, dtype, values, slots, grid);
+  return data;
+}
+
 /**
  * Validates a consumer batch and converts it to slot terms. Throws PutError
  * naming the first offender, or InvalidRangeError for a malformed range.
- * Field values are checked (N68) and copied into fresh arrays of the
- * schema's dtypes. `meta` is not looked at here.
+ * Field values are checked (N68) and given as arrays of the schema's dtypes,
+ * of which a long one may be a view of the caller's (`assertIntact`). `meta`
+ * is not looked at here.
  */
 export function validateBatch(
   batch: PutBatch,
@@ -321,34 +374,12 @@ export function validateBatch(
     assertInside(slots, grid, inside);
   }
 
-  // (5) Values (N68): field by field in schema order, each copied into a
-  // fresh array of its dtype before anything is kept.
+  // (5) Values (N68): field by field in schema order, before anything is kept.
   const fields: Record<string, FieldArray> = {};
   names.forEach((name, c) => {
     const dtype = config.fields[name] as Dtype;
     const values = arrays[c] as NumericArray;
-    const Field = FIELD_ARRAYS[dtype];
-    assertUnresized(name, values, n);
-    const data = new Field(n);
-    // Anything but a number[] is a numeric typed array (fieldArraysOf), whose
-    // every element is a number: a float field takes it as it is, and an
-    // integer field's own storage array holds only valid values. The element
-    // type is the tag (§4.3), never `constructor`, which a caller can
-    // redefine; the tag also recognizes an array from another realm. Every
-    // other array is scanned, and an empty one, which may be detached, is not
-    // touched.
-    if (
-      n > 0 &&
-      !Array.isArray(values) &&
-      (dtype[0] === "f" || typedArrayKind.call(values) === Field.name)
-    ) {
-      data.set(values);
-    } else scanInto(data, name, dtype, values, slots, grid);
-    setOwn(fields, name, data);
+    setOwn(fields, name, columnOf(values, name, dtype, slots, grid));
   });
-  // Again: a later field's getter may have done it to one already copied.
-  for (let c = 0; c < names.length; c++) {
-    assertUnresized(names[c] as string, arrays[c] as NumericArray, n);
-  }
   return { points: { slots, fields }, authority };
 }

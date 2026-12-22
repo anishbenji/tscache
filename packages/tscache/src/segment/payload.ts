@@ -15,6 +15,7 @@ import type {
 import { countBits } from "./bits";
 import { DenseSegment, MIN_CAPACITY } from "./dense";
 import { FIELD_ARRAYS } from "./dtype";
+import { byteLengthOf, sizeOf, typedArrayLength } from "./intrinsic";
 import { setOwn } from "./own";
 import type {
   Columns,
@@ -50,29 +51,6 @@ export function kindOf(value: unknown): string {
 
 function fail(message: string): never {
   throw new TscacheError(`invalid segment payload: ${message}`);
-}
-
-type Getter = ((this: unknown) => number) | undefined;
-const byteLengthOf = Object.getOwnPropertyDescriptor(
-  ArrayBuffer.prototype,
-  "byteLength",
-)?.get as Getter;
-const lengthOf = Object.getOwnPropertyDescriptor(
-  Object.getPrototypeOf(Uint8Array.prototype),
-  "length",
-)?.get as Getter;
-
-/**
- * The size of a buffer or an array by the built-in getter, whatever it claims:
- * 0 when it is detached, and undefined when it only has the prototype of one,
- * as shared memory or a proxy can.
- */
-function sizeOf(value: object, getter: Getter): number | undefined {
-  try {
-    return getter?.call(value);
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -198,7 +176,10 @@ function checkSpan(
 function checkMask(p: DenseSegmentPayload, count: number): Uint8Array {
   const { mask } = p;
   const bytes = Math.ceil(count / 8);
-  if (!(mask instanceof Uint8Array) || sizeOf(mask, lengthOf) !== bytes) {
+  if (
+    !(mask instanceof Uint8Array) ||
+    sizeOf(mask, typedArrayLength) !== bytes
+  ) {
     fail(`mask must be a Uint8Array of ${bytes} bytes`);
   }
   const own = new Uint8Array(bytes);
@@ -284,7 +265,7 @@ function checkFields(
   // built-in getter alone: `instanceof` can run a proxy of the caller's.
   for (const [name, dtype] of schema) {
     const bytes = count * FIELD_ARRAYS[dtype].BYTES_PER_ELEMENT;
-    if (sizeOf(data.get(name) as ArrayBuffer, byteLengthOf) !== bytes) {
+    if (sizeOf(data.get(name), byteLengthOf) !== bytes) {
       failSize(name, bytes);
     }
   }
