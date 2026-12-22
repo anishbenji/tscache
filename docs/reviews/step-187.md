@@ -1,13 +1,13 @@
 # Step 187 — faster puts and loads
 
-Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 0 · Status: in review · Verdict after triage: pending
+Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 1 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- A batch of consecutive timestamps (16 points or more) is settled in one pass, its columns are viewed rather than copied first, and segments copy, clear and count in blocks (architecture §4.2, §4.3).
+- The columns of a batch of 16 points or more are viewed rather than copied first, a batch of consecutive slots is marked as one, and segments copy, clear and count in blocks (architecture §4.2, §4.3).
 - A page put again over the bars it already stored is written in place.
 - A load from IndexedDB gives its structured clones up, so a full page's columns become the segment without a copy (§4.10.5).
-- No result, event or stored byte changes. A put of fewer than 16 points takes the path it took before.
+- What is read and reported does not change. Two things do: a payload writes every `NaN` with one bit pattern (§4.2), and a page put again keeps its spare capacity, so a memory budget may evict differently (§4.3). A put of fewer than 16 points copies its columns as before.
 - Changelog: one `Changed` entry.
 
 ## For the approver: three size budgets go up
@@ -22,7 +22,7 @@ By the rule in `docs/benchmarking.md`; `bun run size` measures them.
 
 ## Measured against `main`
 
-`bun scripts/bench.ts compare --base f0c56bbb --runtime bun,chromium --rounds 12` on `81611cca`, the same code before `adopt` was split in two (Apple Silicon; head/base, lower is faster):
+`bun scripts/bench.ts compare --base f0c56bbb --runtime bun,chromium --rounds 12` on `81611cca`, the same code before `adopt` was split in two (Apple Silicon; head/base, lower is faster). To be measured again once the review has settled:
 
 | Case                                   | Bun                    | Chromium               |
 | -------------------------------------- | ---------------------- | ---------------------- |
@@ -79,6 +79,31 @@ A second fresh Claude review, on `81611cca` and `97aee276`: 0 P0, 1 P1 (tests on
 | B-3 | P3  | "Overwrite in place" was documented without its conditions                                             | accepted | Conditions added to §4.3                                                                              |
 
 `bun run ci` also refused `SegmentStore.adopt` for its complexity; it is now two methods with the same behaviour.
+
+## Contract-test changes
+
+None. Codex wrote `fast-put-contract.test.ts` and `owned-load-contract.test.ts` from the architecture change, in a clone without the implementation. They found two faults in it: `adopt` failed on an empty segment, and accepted two pages.
+
+## Round 1 — reviewer verdict: block
+
+On `7cc66a9d`. Every finding was reproduced by a failing test first (`block-review.test.ts`), except the documentation one.
+
+| #    | Sev | Finding                                                                     | Decision | Resolution                                                                                                       |
+| ---- | --- | --------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
+| R1-1 | P0  | A second scan let a timestamp that was misaligned on its first read pass    | accepted | fixed in e6827928: the extra scan is gone, `slotsOf` reads each timestamp once and the order is checked on slots |
+| R1-2 | P0  | Hydration called the payload buffer's own `slice()`, which can return zeros | accepted | fixed in e6827928: copied through typed arrays                                                                   |
+| R1-3 | P1  | A payload's `NaN` bits depended on how the bars were batched (N15)          | accepted | fixed in e6827928: `transferPayload` writes one form of `NaN`; §4.2                                              |
+| R1-4 | P1  | Taking over a page looked at every segment for each coverage part           | accepted | fixed in e6827928: binary search, as the copying path                                                            |
+| R1-5 | P2  | The text on overwriting in place left out its effect on eviction            | accepted | §4.3 and the changelog                                                                                           |
+
+A fresh Claude check of `e6827928` confirmed the five and found, fixed in the next commit:
+
+| #   | Sev | Finding                                                                                                              | Decision | Resolution                                       |
+| --- | --- | -------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------ |
+| C-1 | P1  | The range check read the timestamps again, so a put it should have rejected could withdraw coverage (also on `main`) | accepted | Checked on the converted slots; tested both ways |
+| C-2 | P3  | A mask with a `length` of its own made hydration throw a bare `RangeError`                                           | accepted | Copied by index, as it is checked; tested        |
+| C-3 | P3  | §4.3 gave a factor for the kept capacity that was too low                                                            | accepted | The factor is gone                               |
+| C-4 | P3  | This file's scope was out of date                                                                                    | accepted | Corrected above                                  |
 
 ## Contract-test changes
 

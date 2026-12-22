@@ -53,6 +53,50 @@ describe("timestamps that change between reads", () => {
   });
 });
 
+describe("a range and timestamps that change between reads", () => {
+  const range = { start: 0, end: 15 };
+  const put = (reads: number[]) => {
+    const state = cache();
+    state.put({ timestamps: slots(16), fields: { v: slots(16) } }, { range });
+    const batch = {
+      timestamps: changing(slots(16), 15, reads),
+      fields: { v: slots(16).map(() => 7) },
+    };
+    return { state, again: () => state.put(batch, { range }) };
+  };
+
+  it("rejects a point converted outside it, and keeps the coverage", () => {
+    const { state, again } = put([40, 15]);
+    expect(again).toThrow(
+      expect.objectContaining({
+        code: "range-mismatch",
+        offenderIndex: 15,
+        offenderTimestamp: 40,
+      }),
+    );
+    expect(state.coverage(everything)).toEqual([range]);
+    expect(state.get(range).fields.v?.[3]).toBe(3);
+  });
+
+  it("accepts points converted inside it", () => {
+    const { state, again } = put([15, 99]);
+    again();
+    expect(state.get(range).fields.v?.[15]).toBe(7);
+  });
+});
+
+it("hydrates the bytes of a mask, whatever length it claims", () => {
+  const source = cache();
+  source.put({ timestamps: slots(N), fields: { v: slots(N) } });
+  const snapshot = source.snapshot({ start: 0, end: N - 1 });
+  const mask = new Uint8Array(N / 4).fill(0xff);
+  Object.defineProperty(mask, "length", { value: N / 8 });
+  for (const segment of snapshot.segments) segment.mask = mask;
+  const into = cache();
+  into.hydrate(snapshot);
+  expect(into.get(everything)).toEqual(source.get(everything));
+});
+
 it("hydrates the bytes of a buffer, whatever its slice returns", () => {
   const source = cache("f32");
   source.put({ timestamps: slots(N), fields: { v: slots(N).map(() => 17) } });

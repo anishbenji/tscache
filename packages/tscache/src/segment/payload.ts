@@ -12,7 +12,7 @@ import type {
   FieldArray,
   ResolvedCalendarInterval,
 } from "../types";
-import { countBits } from "./bits";
+import { copyBits, countBits } from "./bits";
 import { DenseSegment, MIN_CAPACITY } from "./dense";
 import { FIELD_ARRAYS } from "./dtype";
 import { setOwn } from "./own";
@@ -277,7 +277,7 @@ function presentPoints(
  * a payload's owner can override the first, and its `constructor` can decide
  * what older engines allocate for the second.
  */
-function copied<T extends FieldArray | Uint8Array>(from: T, into: T): T {
+function copied(from: FieldArray, into: FieldArray): FieldArray {
   into.set(from);
   return into;
 }
@@ -323,7 +323,9 @@ export function segmentFromPayload(
       if (keep) taken.add(buffer);
       columns.set(name, keep ? stored : copied(stored, new ctor(count)));
     }
-    const bits = copied(mask, new Uint8Array(Math.ceil(count / 8)));
+    // By index, as it was checked: its owner can redefine its length.
+    const bits = new Uint8Array(Math.ceil(count / 8));
+    copyBits(mask, 0, count, bits, 0);
     return DenseSegment.adopt(options, first, count, bits, columns);
   }
   const segment = new DenseSegment(options);

@@ -134,8 +134,8 @@ function fieldArraysOf(batch: PutBatch, names: string[]): NumericArray[] {
  * rule: at one index, misalignment is reported before the order. The
  * conversion runs first, in one call that decides the grid kind once
  * (§4.3), and stops at the first timestamp off the grid; the order of the
- * slots is then checked up to it. A timestamp counts as it was converted: one
- * that reads differently again (an accessor) changes nothing but the message.
+ * slots is then checked up to it. A timestamp counts as it was converted: an
+ * accessor that answers differently again changes at most the message.
  */
 function slotsOfTimestamps(
   timestamps: NumericArray,
@@ -149,8 +149,8 @@ function slotsOfTimestamps(
     const before = slots[i - 1] as number;
     if (slot > before) continue;
     const code = slot === before ? "duplicate" : "unsorted";
-    const t = timestamps[i] as number;
-    const previous = timestamps[i - 1] as number;
+    const t = msOf(slot, grid);
+    const previous = msOf(before, grid);
     throw new PutError(
       `timestamp ${t} at index ${i} ${code === "duplicate" ? "repeats" : "is below"} its predecessor ${previous}`,
       {
@@ -258,25 +258,30 @@ function scanInto(
   }
 }
 
-/** Timestamps are ascending, so only the two ends can fall outside. */
-function assertInside(timestamps: NumericArray, n: number, range: Range): void {
+/**
+ * Slots are ascending, so only the two ends can fall outside. Checked on the
+ * timestamps the slots stand for, never on a second read of the batch's own.
+ */
+function assertInside(slots: Float64Array, grid: Grid, range: Range): void {
+  const n = slots.length;
   if (n === 0) return;
-  const first = timestamps[0] as number;
-  const last = timestamps[n - 1] as number;
+  const at = (i: number) => msOf(slots[i] as number, grid);
+  const first = at(0);
+  const last = at(n - 1);
   let i = -1;
   if (first < range.start) i = 0;
   else if (last > range.end) {
     // First timestamp past the end.
     i = n - 1;
-    while (i > 0 && (timestamps[i - 1] as number) > range.end) i--;
+    while (i > 0 && at(i - 1) > range.end) i--;
   }
   if (i === -1) return;
   throw new PutError(
-    `timestamp ${timestamps[i]} at index ${i} is outside the put range [${range.start}, ${range.end}]`,
+    `timestamp ${at(i)} at index ${i} is outside the put range [${range.start}, ${range.end}]`,
     {
       code: "range-mismatch",
       offenderIndex: i,
-      offenderTimestamp: timestamps[i] as number,
+      offenderTimestamp: at(i),
       expected: `${range.start} <= t <= ${range.end}`,
     },
   );
@@ -314,7 +319,7 @@ export function validateBatch(
   let authority: SlotRange | undefined;
   if (range !== undefined) {
     authority = snapIn(range, grid);
-    assertInside(timestamps, n, range);
+    assertInside(slots, grid, range);
   }
 
   // (5) Values (N68): field by field in schema order, each converted
