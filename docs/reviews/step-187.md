@@ -1,6 +1,6 @@
 # Step 187 — faster puts and loads
 
-Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 6 · Status: in review · Verdict after triage: pending
+Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 7 · Status: settled · Verdict after triage: merge
 
 ## Scope
 
@@ -231,6 +231,15 @@ A fresh Claude check of `9c1d86e5` compared 1,788,560 batches with `main` on fix
 | ---- | --- | ----------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | C-16 | P3  | The accepting case of the new test also passed before the fix     | accepted | Both cases now give the exact number of lookups                                                                                                  |
 | C-17 | P3  | `offenderTimestamp` of a rejected `-0` is `0`, and `-0` on `main` | rejected | The two are equal by `===`, name the same instant and print the same message; the offender is read from its slot so that no getter can change it |
+
+## Round 7 — reviewer verdict: merge
+
+On `dedb51b7`. No P0 to P2, so the review is settled; both notes were triaged, and only documents changed after it.
+
+| #    | Sev | Finding                                                                                           | Decision | Resolution                                                                                                                          |
+| ---- | --- | ------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| R7-1 | P3  | C-17 reopened: `offenderTimestamp` of a rejected `-0` is `+0`                                     | rejected | As C-17: the same instant, the same message, equal by `===`. No timestamp of an application is `-0` for a reason it could want back |
+| R7-2 | P3  | The fill rule in §4.1 still said that an order error is found after every timestamp was converted | accepted | The conversion stops at the run with the offender, for all three errors                                                             |
 
 ## Contract-test changes
 
