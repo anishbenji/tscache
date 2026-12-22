@@ -19,6 +19,11 @@ const cache = (options: object = {}) =>
     }),
   );
 const stored = (state: CacheState) => Array.from(state.get(all).fields.v ?? []);
+type Resizable = ArrayBuffer & { resize(byteLength: number): void };
+const ResizableBuffer = ArrayBuffer as unknown as new (
+  byteLength: number,
+  options: { maxByteLength: number },
+) => Resizable;
 const filled = (value: number) => new Array<number>(N).fill(value);
 
 describe("a column stored from the caller's array", () => {
@@ -101,21 +106,32 @@ describe("a column stored from the caller's array", () => {
     );
     expect(stored(state)).toEqual(filled(1));
   });
+
+  // Codex round 6, R6-1: as a column that was copied, it keeps what was checked.
+  it("stores the values it was checked with when reading `meta` makes it longer", () => {
+    const state = cache();
+    const buffer = new ResizableBuffer(N * 8, { maxByteLength: N * 16 });
+    const v = new Float64Array(buffer).fill(7);
+    const meta = {
+      get version() {
+        buffer.resize(N * 16);
+        v.fill(9, N);
+        return "2";
+      },
+    };
+    state.put({ timestamps: stamps, fields: { v }, meta }, { range: all });
+    expect(v).toHaveLength(2 * N);
+    expect(stored(state)).toEqual(filled(7));
+  });
 });
 
 describe("a short column that a getter resizes before its turn", () => {
-  type Resizable = ArrayBuffer & { resize(byteLength: number): void };
-  const Buffer = ArrayBuffer as unknown as new (
-    byteLength: number,
-    options: { maxByteLength: number },
-  ) => Resizable;
-
   it.each([
     ["shrinks", 1],
     ["grows", 5],
   ])("rejects the put when it %s", (_, to) => {
     const state = cache({ fields: { u: "f64", v: "f64" } });
-    const buffer = new Buffer(24, { maxByteLength: 64 });
+    const buffer = new ResizableBuffer(24, { maxByteLength: 64 });
     const v = new Float64Array(buffer).fill(7);
     const u = Object.defineProperty([1, 1, 1], 1, {
       get() {

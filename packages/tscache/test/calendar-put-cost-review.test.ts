@@ -71,3 +71,39 @@ it.each(cases)(
     ).toEqual(new Float64Array(timestamps));
   },
 );
+
+// Step 187, Codex round 6, R6-2: the check of a put's range goes by slots. A
+// timestamp converted back would cost lookups again on a grid without tables.
+it.each([
+  { what: "holds every bar", bars: 0, code: undefined },
+  { what: "ends after the second bar", bars: 2, code: "range-mismatch" },
+])(
+  "a put with a range that $what makes as many extra lookups for 200 bars as for 20",
+  ({ bars, code }) => {
+    const { interval, offset, start } = zones[0];
+    const extra = (count: number) => {
+      const lookupsOf = (ranged: boolean) => {
+        const { context, lookups } = probe(() => offset);
+        const timestamps = slots(40 * BLOCK, 40 * BLOCK + count - 1).map(start);
+        const range = {
+          start: timestamps[0] as number,
+          end: timestamps.at((bars || count) - 1) as number,
+        };
+        const put = () =>
+          engine(interval, {}, context).put(
+            ID,
+            batch(timestamps),
+            ranged ? { range } : undefined,
+          );
+        if (ranged && code !== undefined) {
+          expect(put).toThrow(
+            expect.objectContaining({ code, offenderIndex: bars }),
+          );
+        } else put();
+        return lookups.length;
+      };
+      return lookupsOf(true) - lookupsOf(false);
+    };
+    expect(extra(200)).toBe(extra(20));
+  },
+);

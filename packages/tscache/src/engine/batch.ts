@@ -236,27 +236,33 @@ function scanInto(
   }
 }
 
-/** Slots are ascending, so only the two ends can fall outside. */
-function assertInside(slots: Float64Array, grid: Grid, range: Range): void {
+/**
+ * Throws for the first timestamp outside `range`, whose grid points are
+ * `inside`. By slot: on a zoned grid, a timestamp converted back may cost
+ * lookups again, so only the one reported is.
+ */
+function assertInside(
+  slots: Float64Array,
+  grid: Grid,
+  range: Range,
+  inside: SlotRange | undefined,
+): void {
   const n = slots.length;
   if (n === 0) return;
-  const at = (i: number) => msOf(slots[i] as number, grid);
-  const first = at(0);
-  const last = at(n - 1);
+  // Slots are ascending, so only the two ends can fall outside.
   let i = -1;
-  if (first < range.start) i = 0;
-  else if (last > range.end) {
-    // First timestamp past the end.
-    i = n - 1;
-    while (i > 0 && at(i - 1) > range.end) i--;
+  if (inside === undefined || (slots[0] as number) < inside.start) i = 0;
+  else if ((slots[n - 1] as number) > inside.end) {
+    i = slots.findIndex((slot) => slot > inside.end);
   }
   if (i === -1) return;
+  const t = msOf(slots[i] as number, grid);
   throw new PutError(
-    `timestamp ${at(i)} at index ${i} is outside the put range [${range.start}, ${range.end}]`,
+    `timestamp ${t} at index ${i} is outside the put range [${range.start}, ${range.end}]`,
     {
       code: "range-mismatch",
       offenderIndex: i,
-      offenderTimestamp: at(i),
+      offenderTimestamp: t,
       expected: `${range.start} <= t <= ${range.end}`,
     },
   );
@@ -293,8 +299,9 @@ function viewOf(
 
 /**
  * Throws when a column that is a view of the caller's array has lost its
- * length: a getter of the batch detached or resized it after its turn. To be
- * called after the last read of the batch and before anything changes.
+ * length: a getter of the batch detached or shrank it after its turn. One that
+ * grew still shows the values that were checked, as a copy would. To be called
+ * after the last read of the batch and before anything changes.
  */
 export function assertIntact({ slots, fields }: Columns): void {
   if (slots.length < VIEW_FROM) return;
@@ -391,7 +398,7 @@ export function validateBatch(
   let authority: SlotRange | undefined;
   if (inside !== undefined) {
     authority = snapIn(inside, grid);
-    assertInside(slots, grid, inside);
+    assertInside(slots, grid, inside, authority);
   }
 
   // (5) Values (N68): field by field in schema order, before anything is kept.

@@ -1,6 +1,6 @@
 # Step 187 — faster puts and loads
 
-Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 5 · Status: in review · Verdict after triage: pending
+Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 6 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
@@ -22,7 +22,7 @@ Set by the rule in `docs/benchmarking.md` during the review; `bun run size` meas
 
 ## Measured against `main`
 
-All of it on `420ac834`, the last commit that changes `src/` after round 5 (Apple Silicon, 2026-12-23).
+All of it on `420ac834`, the code after round 5 (Apple Silicon, 2026-12-23). The fix of round 6 changes only how a put with a range compares its ends.
 
 `bun scripts/bench.ts compare --base f0c56bbb --runtime bun,chromium --rounds 16` (head/base, lower is faster):
 
@@ -215,6 +215,15 @@ A fresh Claude check of `ba6b3d9c` tried to break this: 512,706 puts with one ac
 | ---- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | C-14 | P3  | A version clear can call the store opener between `assertIntact` and the copy, so an opener that writes to the put's own column changes what is stored | rejected: unrealistic | An application cannot pass an opener: `createServer(…, openStore)` is exported for tests, and both hostings use `lazyIdbStore`, which only starts an `import()`. Every other hook on the path was followed and reaches internal code only. The comment on `viewOf` names it |
 | C-15 | P3  | The header of `batch.ts` said that its result keeps nothing of the input                                                                               | accepted              | Corrected                                                                                                                                                                                                                                                                   |
+
+## Round 6
+
+On `208df50f`. Verdict: merge after fixes. Codex found no reason to reopen a rejected finding.
+
+| #    | Sev | Finding                                                                                                                                                               | Decision                           | Resolution                                                                                                                                                                                                                                                         |
+| ---- | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R6-1 | P1  | A viewed column over a resizable buffer that a getter of `meta` grows is stored, where §4.3 says `length-mismatch`                                                    | code: rejected; document: accepted | Run on `main` and here, for viewed and copied columns of 8 and 64 values: all four store the values that were checked, and nothing of the growth. A rejection would be a new rule for `put`. The sentence in §4.3 claimed too much and now says so; a test pins it |
+| R6-2 | P1  | With a range, the check of its ends turned slots back into timestamps, on a zoned grid with new lookups: 816 instead of 408 for 100 daily bars whose range ends early | accepted                           | The range is compared by slot, and only the timestamp reported is converted. `calendar-put-cost-review.test.ts` counts the lookups                                                                                                                                 |
 
 ## Contract-test changes
 
