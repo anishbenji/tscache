@@ -12,7 +12,7 @@
  */
 
 import { type Grid, gridOf, type SlotRange } from "../grid";
-import { assertPoints } from "../segment/assert";
+import { assertPoints, isRun } from "../segment/assert";
 import { DenseSegment } from "../segment/dense";
 import { FIELD_ARRAYS, type FieldArrayConstructor } from "../segment/dtype";
 import { getOwn, setOwn } from "../segment/own";
@@ -195,7 +195,6 @@ export class SegmentStore {
     if (
       !this.#warn &&
       authority !== undefined &&
-      points.consecutive === true &&
       this.#overwrite(incoming, authority)
     ) {
       return [];
@@ -227,7 +226,7 @@ export class SegmentStore {
     if (segment === undefined) return false;
     const { start, end } = extentOf(segment);
     if (start > authority.start || end < authority.end) return false;
-    segment.mergeFrom(this.#columns(slots, 0, slots.length, columns, true));
+    segment.mergeFrom(this.#columns(slots, 0, slots.length, columns));
     this.#onWrite?.(this.#page(start));
     return true;
   }
@@ -239,8 +238,9 @@ export class SegmentStore {
    * cut from the batch alone, so stored points never decide where it ends.
    */
   #insertChunks(incoming: Incoming): void {
-    const { slots, columns, consecutive } = incoming;
+    const { slots, columns } = incoming;
     const n = slots.length;
+    const consecutive = isRun(slots);
     let from = 0;
     while (from < n) {
       let k = from + 1;
@@ -256,7 +256,7 @@ export class SegmentStore {
           a = b;
         }
       }
-      this.#insert(this.#columns(slots, from, k, columns, consecutive));
+      this.#insert(this.#columns(slots, from, k, columns));
       from = k;
     }
   }
@@ -279,7 +279,7 @@ export class SegmentStore {
     let bytes = 0;
     for (const segment of segments) {
       this.#segments.push(segment);
-      bytes += segment.bytes;
+      if (this.#total !== undefined) bytes += segment.bytes;
     }
     this.#counted(bytes);
     for (const segment of segments) {
@@ -384,12 +384,7 @@ export class SegmentStore {
       converted.set(values);
       return converted;
     });
-    return {
-      slots: points.slots,
-      names: this.#names,
-      columns,
-      consecutive: points.consecutive === true,
-    };
+    return { slots: points.slots, names: this.#names, columns };
   }
 
   /**
@@ -402,7 +397,6 @@ export class SegmentStore {
     from: number,
     to: number,
     columns: readonly FieldArray[],
-    consecutive = false,
   ): Columns {
     const whole = from === 0 && to === slots.length;
     const fields: Record<string, FieldArray> = {};
@@ -414,11 +408,7 @@ export class SegmentStore {
         whole ? column : column.subarray(from, to),
       );
     }
-    return {
-      slots: whole ? slots : slots.subarray(from, to),
-      fields,
-      consecutive,
-    };
+    return { slots: whole ? slots : slots.subarray(from, to), fields };
   }
 
   #page(slot: number): number {

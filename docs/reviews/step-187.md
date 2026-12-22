@@ -1,10 +1,10 @@
 # Step 187 — faster puts and loads
 
-Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 1 · Status: in review · Verdict after triage: pending
+Branch: `feat/187-fast-puts` · Reviewer: GPT-6.2 Sol (high) · Rounds: 2 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- The columns of a batch of 16 points or more are viewed rather than copied first, a batch of consecutive slots is marked as one, and segments copy, clear and count in blocks (architecture §4.2, §4.3).
+- The columns of a batch of 16 points or more are viewed rather than copied first, and segments copy, clear and count in blocks (architecture §4.2, §4.3).
 - A page put again over the bars it already stored is written in place.
 - A load from IndexedDB gives its structured clones up, so a full page's columns become the segment without a copy (§4.10.5).
 - What is read and reported does not change. Two things do: a payload writes every `NaN` with one bit pattern (§4.2), and a page put again keeps its spare capacity, so a memory budget may evict differently (§4.3). A put of fewer than 16 points copies its columns as before.
@@ -79,6 +79,21 @@ A second fresh Claude review, on `81611cca` and `97aee276`: 0 P0, 1 P1 (tests on
 | B-3 | P3  | "Overwrite in place" was documented without its conditions                                             | accepted | Conditions added to §4.3                                                                              |
 
 `bun run ci` also refused `SegmentStore.adopt` for its complexity; it is now two methods with the same behaviour.
+
+## Round 2 — reviewer verdict: block
+
+On `6bda5623`. R2-1 and R2-2 are the area of R1-1 again (a caller's value read twice), so it was redesigned rather than patched: `validateBatch` copies whatever may change under it and reads the ends of the range once, before any check. R2-3 likewise: the `consecutive` hint is gone, and each step derives it from slots it has checked. Each fix has a test in `block-review.test.ts` that failed first, except R2-3, whose input can no longer be written.
+
+| #    | Sev | Finding                                                                                          | Decision             | Resolution                                                                                                                                                                                                                                                                    |
+| ---- | --- | ------------------------------------------------------------------------------------------------ | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R2-1 | P0  | On a calendar grid in a zone a misaligned first read still passed (also on `main`)               | accepted             | The timestamps are copied, each read once, before any check; §4.3                                                                                                                                                                                                             |
+| R2-2 | P0  | A range end that changes between reads let coverage be withdrawn (also on `main`)                | accepted             | Both ends are read once, before the timestamps are converted; §4.3                                                                                                                                                                                                            |
+| R2-3 | P1  | A false `consecutive` hint wrote values at the wrong slots                                       | accepted             | The hint is removed from `Columns`; slots are always checked                                                                                                                                                                                                                  |
+| R2-4 | P1  | A long column in shared memory could change between the warning scan and the copy                | accepted             | Only a column in an ordinary `ArrayBuffer` is viewed; §4.3                                                                                                                                                                                                                    |
+| R2-5 | P1  | A stored page with another form of `NaN` loads with `rewrite: false` though a flush would differ | accepted, documented | §4.10.5 step 7 now excepts the bits of a `NaN`. The values are equal and any reader takes them, so nothing is lost by leaving the page; detecting it would scan every value of every load. `main` already did this in JavaScriptCore, where storing a `NaN` rewrites its bits |
+| R2-6 | P1  | A load without a memory budget summed the bytes of the segments it took over                     | accepted             | Summed only when a total is kept                                                                                                                                                                                                                                              |
+
+`slotsOf` now also stops at a timestamp that is not above its predecessor, which replaces a second pass over the batch.
 
 ## Contract-test changes
 

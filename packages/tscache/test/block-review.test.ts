@@ -53,6 +53,61 @@ describe("timestamps that change between reads", () => {
   });
 });
 
+it("rejects a misaligned first read on a calendar grid in a zone", () => {
+  const interval = { unit: "day", zone: "America/New_York" } as const;
+  const state = new CacheState(
+    resolveCacheConfig({ id: "c", interval, fields: { v: "f64" } }),
+  );
+  // Midnights in New York in January 2026: five hours behind UTC.
+  const days = slots(20).map((d) => Date.UTC(2026, 0, 1 + d, 5));
+  for (const at of [0, 7, 19]) {
+    const aligned = days[at] as number;
+    const timestamps = changing([...days], at, [aligned + 1, aligned]);
+    expect(() => state.put({ timestamps, fields: { v: slots(20) } })).toThrow(
+      expect.objectContaining({ code: "misaligned", offenderIndex: at }),
+    );
+  }
+  expect(state.coverage({ start: 0, end: Date.UTC(2027, 0) })).toEqual([]);
+});
+
+it("compares and stores one copy of a column in shared memory", () => {
+  const state = cache("i32", { warnOnOverlapDiff: true });
+  const range = { start: 0, end: 15 };
+  state.put({ timestamps: slots(16), fields: { v: slots(16) } }, { range });
+  const shared = new Int32Array(new SharedArrayBuffer(64));
+  shared.set(slots(16));
+  // Stands in for another agent: writes once the warnings were computed.
+  const { mergeFrom } = DenseSegment.prototype;
+  const seen = vi.spyOn(DenseSegment.prototype, "mergeFrom");
+  seen.mockImplementation(function (this: DenseSegment, ...args) {
+    shared.fill(9);
+    mergeFrom.apply(this, args);
+  });
+  const { warnings } = state.put(
+    { timestamps: slots(16), fields: { v: shared } },
+    { range },
+  );
+  seen.mockRestore();
+  expect(warnings).toEqual([]);
+  expect(Array.from(state.get(range).fields.v ?? [])).toEqual(slots(16));
+});
+
+it("counts no bytes for a page it takes over without a memory budget", () => {
+  const source = cache();
+  source.put({ timestamps: slots(N), fields: { v: slots(N) } });
+  const records = structuredClone({
+    cache: cacheRecordOf(source),
+    pages: pageRecordsOf(source),
+  });
+  const bytes = vi.spyOn(DenseSegment.prototype, "bytes", "get");
+  const into = cache();
+  into.restore({ ...records, owned: true });
+  const reads = bytes.mock.calls.length;
+  bytes.mockRestore();
+  expect(reads).toBe(0);
+  expect(into.get(everything)).toEqual(source.get(everything));
+});
+
 describe("a range and timestamps that change between reads", () => {
   const range = { start: 0, end: 15 };
   const put = (reads: number[]) => {
@@ -76,6 +131,36 @@ describe("a range and timestamps that change between reads", () => {
     );
     expect(state.coverage(everything)).toEqual([range]);
     expect(state.get(range).fields.v?.[3]).toBe(3);
+  });
+
+  it("uses the ends of the range as they were first read", () => {
+    const { state } = put([15]);
+    let reads = 0;
+    const shifting = {
+      start: 0,
+      get end() {
+        return reads++ === 0 ? 15 : 40;
+      },
+    };
+    const batch = { timestamps: [0, 40], fields: { v: [7, 7] } };
+    expect(() => state.put(batch, { range: shifting })).toThrow(PutError);
+    expect(state.coverage(everything)).toEqual([range]);
+    expect(state.get(range).fields.v?.[0]).toBe(0);
+  });
+
+  it("is not fooled by an end that rewrites the timestamps", () => {
+    const { state } = put([15]);
+    const timestamps = Float64Array.of(0, 40);
+    const rewriting = {
+      start: 0,
+      get end() {
+        timestamps[1] = timestamps[1] === 40 ? 15 : 40;
+        return 15;
+      },
+    };
+    const batch = { timestamps, fields: { v: [7, 7] } };
+    state.put(batch, { range: rewriting });
+    expect(Array.from(state.get(everything).timestamps)).toEqual([0, 15]);
   });
 
   it("accepts points converted inside it", () => {

@@ -40,6 +40,9 @@ may break the API, a patch release never does.
 
 ### Fixed
 
+- A `put` reads its timestamps and the ends of its range once, so an object
+  whose getters answer differently each time can no longer store a timestamp
+  off the grid or make the cache forget what it covers.
 - `decodeSnapshot` throws `TscacheError` for an input whose values cannot be
   read (a revoked proxy, or an object with a getter that throws), as it does
   for any other invalid input. It used to let the original error through; the

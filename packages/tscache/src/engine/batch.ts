@@ -9,12 +9,12 @@ import {
   describeGrid,
   type Grid,
   gridOf,
+  isAligned,
   msOf,
   type SlotRange,
   slotsOf,
   snapIn,
 } from "../grid";
-import { isRun } from "../segment/assert";
 import { FIELD_ARRAYS } from "../segment/dtype";
 import { getOwn, setOwn } from "../segment/own";
 import type { Columns } from "../segment/types";
@@ -86,6 +86,19 @@ function isNumericArray(value: unknown): value is NumericArray {
   return kind !== undefined && !kind.startsWith("Big");
 }
 
+/**
+ * Whether other code can change `values` while the put runs: elements of an
+ * array may be accessors, and shared memory belongs to every agent. (Another
+ * realm's buffer counts as shared, which costs a copy and is safe.)
+ */
+const mayChange = (values: NumericArray): boolean =>
+  Array.isArray(values) ||
+  !(typedArrayBuffer.call(values) instanceof ArrayBuffer);
+
+/**
+ * The batch's timestamps. Ones that may change are copied, each read once:
+ * every check below and the conversion then see the same values.
+ */
 function timestampsOf(batch: PutBatch): NumericArray {
   if (!isObject(batch)) {
     structural("field-mismatch", `batch must be an object, got ${show(batch)}`);
@@ -100,7 +113,11 @@ function timestampsOf(batch: PutBatch): NumericArray {
       "batch timestamps must be a number[] or a Float64Array",
     );
   }
-  return timestamps;
+  if (!mayChange(timestamps)) return timestamps;
+  const own: number[] = [];
+  const n = lengthOf(timestamps);
+  for (let i = 0; i < n; i++) own.push(timestamps[i] as number);
+  return own;
 }
 
 /** The batch's field arrays in schema order; names must match the schema exactly. */
@@ -132,10 +149,8 @@ function fieldArraysOf(batch: PutBatch, names: string[]): NumericArray[] {
 /**
  * The timestamps as slots, throwing for the first timestamp that breaks a
  * rule: at one index, misalignment is reported before the order. The
- * conversion runs first, in one call that decides the grid kind once
- * (§4.3), and stops at the first timestamp off the grid; the order of the
- * slots is then checked up to it. A timestamp counts as it was converted: an
- * accessor that answers differently again changes at most the message.
+ * conversion is one call that decides the grid kind once (§4.3) and stops at
+ * that timestamp.
  */
 function slotsOfTimestamps(
   timestamps: NumericArray,
@@ -143,14 +158,12 @@ function slotsOfTimestamps(
   grid: Grid,
 ): Float64Array {
   const slots = new Float64Array(n);
-  const misaligned = slotsOf(timestamps as ArrayLike<number>, n, grid, slots);
-  for (let i = 1; i < misaligned; i++) {
-    const slot = slots[i] as number;
-    const before = slots[i - 1] as number;
-    if (slot > before) continue;
-    const code = slot === before ? "duplicate" : "unsorted";
-    const t = msOf(slot, grid);
-    const previous = msOf(before, grid);
+  const i = slotsOf(timestamps as ArrayLike<number>, n, grid, slots);
+  if (i === n) return slots;
+  const t = timestamps[i] as number;
+  if (isAligned(t, grid)) {
+    const previous = timestamps[i - 1] as number;
+    const code = t === previous ? "duplicate" : "unsorted";
     throw new PutError(
       `timestamp ${t} at index ${i} ${code === "duplicate" ? "repeats" : "is below"} its predecessor ${previous}`,
       {
@@ -161,23 +174,16 @@ function slotsOfTimestamps(
       },
     );
   }
-  if (misaligned < n) {
-    const t = timestamps[misaligned] as number;
-    const expected = describeGrid(grid);
-    const where =
-      grid.calendar === undefined ? `on the grid ${expected}` : expected;
-    throw new PutError(
-      `timestamp ${show(t)} at index ${misaligned} is not ${where}`,
-      {
-        code: "misaligned",
-        offenderIndex: misaligned,
-        // A non-number offender has no numeric value to report.
-        ...(typeof t === "number" ? { offenderTimestamp: t } : {}),
-        expected,
-      },
-    );
-  }
-  return slots;
+  const expected = describeGrid(grid);
+  const where =
+    grid.calendar === undefined ? `on the grid ${expected}` : expected;
+  throw new PutError(`timestamp ${show(t)} at index ${i} is not ${where}`, {
+    code: "misaligned",
+    offenderIndex: i,
+    // A non-number offender has no numeric value to report.
+    ...(typeof t === "number" ? { offenderTimestamp: t } : {}),
+    expected,
+  });
 }
 
 /** The rejection of the field value at index `i` (N68). */
@@ -258,30 +264,25 @@ function scanInto(
   }
 }
 
-/**
- * Slots are ascending, so only the two ends can fall outside. Checked on the
- * timestamps the slots stand for, never on a second read of the batch's own.
- */
-function assertInside(slots: Float64Array, grid: Grid, range: Range): void {
-  const n = slots.length;
+/** Timestamps are ascending, so only the two ends can fall outside. */
+function assertInside(timestamps: NumericArray, n: number, range: Range): void {
   if (n === 0) return;
-  const at = (i: number) => msOf(slots[i] as number, grid);
-  const first = at(0);
-  const last = at(n - 1);
+  const first = timestamps[0] as number;
+  const last = timestamps[n - 1] as number;
   let i = -1;
   if (first < range.start) i = 0;
   else if (last > range.end) {
     // First timestamp past the end.
     i = n - 1;
-    while (i > 0 && at(i - 1) > range.end) i--;
+    while (i > 0 && (timestamps[i - 1] as number) > range.end) i--;
   }
   if (i === -1) return;
   throw new PutError(
-    `timestamp ${at(i)} at index ${i} is outside the put range [${range.start}, ${range.end}]`,
+    `timestamp ${timestamps[i]} at index ${i} is outside the put range [${range.start}, ${range.end}]`,
     {
       code: "range-mismatch",
       offenderIndex: i,
-      offenderTimestamp: at(i),
+      offenderTimestamp: timestamps[i] as number,
       expected: `${range.start} <= t <= ${range.end}`,
     },
   );
@@ -313,13 +314,15 @@ export function validateBatch(
       );
     }
   });
+  // Read once and first: an end's getter could change a value checked below.
+  const inside = range && { start: range.start, end: range.end };
   // Slots now, before any field array is read: a field's getter may rewrite
   // the timestamps, and the batch is converted with the ones checked here.
   const slots = slotsOfTimestamps(timestamps, n, grid);
   let authority: SlotRange | undefined;
-  if (range !== undefined) {
-    authority = snapIn(range, grid);
-    assertInside(slots, grid, range);
+  if (inside !== undefined) {
+    authority = snapIn(inside, grid);
+    assertInside(timestamps, n, inside);
   }
 
   // (5) Values (N68): field by field in schema order, each converted
@@ -332,7 +335,7 @@ export function validateBatch(
     let data: FieldArray;
     if (
       n >= VIEW_FROM &&
-      !Array.isArray(values) &&
+      !mayChange(values) &&
       typedArrayKind.call(values) === Field.name
     ) {
       // The field's own storage type holds only valid values, and the store
@@ -367,7 +370,5 @@ export function validateBatch(
     }
     setOwn(fields, name, data);
   });
-  const points: Columns = { slots, fields };
-  if (n >= VIEW_FROM && isRun(slots)) points.consecutive = true;
-  return { points, authority };
+  return { points: { slots, fields }, authority };
 }

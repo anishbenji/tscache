@@ -94,11 +94,7 @@ function slice(points: Columns, from: number, to: number): Columns {
     const values = getOwn(points.fields, name) as FieldArray;
     setOwn(fields, name, values.subarray(from, to));
   }
-  return {
-    slots: points.slots.subarray(from, to),
-    fields,
-    consecutive: points.consecutive === true,
-  };
+  return { slots: points.slots.subarray(from, to), fields };
 }
 
 /**
@@ -657,8 +653,6 @@ export class CacheState {
    */
   #apply(valid: ValidSnapshot, part: SlotRange): void {
     const points = collect(valid.segments, part, this.config.fields);
-    // As many points as slots: every slot.
-    points.consecutive = points.slots.length === part.end - part.start + 1;
     this.#evicted?.subtract(part);
     try {
       this.#store.put(points, part);

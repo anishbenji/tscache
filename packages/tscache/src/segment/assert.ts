@@ -25,17 +25,24 @@ export function assertSlotRange(r: SlotRange, what: string): void {
   }
 }
 
+/** How many slots from the first are consecutive safe integers; 0 when it is none. */
+function runLength(slots: Float64Array): number {
+  const n = slots.length;
+  const first = slots[0] as number;
+  if (!Number.isSafeInteger(first)) return 0;
+  const end = Math.min(n, Number.MAX_SAFE_INTEGER - first + 1);
+  let i = 1;
+  while (i < end && slots[i] === first + i) i++;
+  return i;
+}
+
 function assertAscending(slots: Float64Array): void {
-  // NaN, not -Infinity: no slot is its successor, so the first is checked.
-  let previous = Number.NaN;
+  // Most batches are one run, which a comparison per slot settles.
+  let i = runLength(slots);
+  let previous = i === 0 ? Number.NEGATIVE_INFINITY : (slots[i - 1] as number);
   // Indexed: JSC iterates a typed array with for…of several times slower.
-  for (let i = 0; i < slots.length; i++) {
+  for (; i < slots.length; i++) {
     const slot = slots[i] as number;
-    // The next consecutive slot, as most are: nothing else to check.
-    if (slot === previous + 1 && slot <= Number.MAX_SAFE_INTEGER) {
-      previous = slot;
-      continue;
-    }
     assertSlot(slot, "point slot");
     if (slot <= previous) {
       throw new RangeError(
@@ -79,7 +86,7 @@ export function assertPoints(
 ): void {
   if (authority !== undefined) assertSlotRange(authority, "authority");
   const { slots } = points;
-  if (points.consecutive !== true || !isRun(slots)) assertAscending(slots);
+  assertAscending(slots);
   assertFields(points, names);
   if (authority === undefined || slots.length === 0) return;
   const first = slots[0] as number;

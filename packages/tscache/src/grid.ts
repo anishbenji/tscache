@@ -983,7 +983,8 @@ class Calendar {
 
   /**
    * Converts the first `n` timestamps of a put into `out`, after the fill
-   * rule: the index of the first one that is no slot's start, or `n`.
+   * rule: the index of the first one that is no slot's start or is not above
+   * its predecessor, or `n`.
    */
   slotsOf(timestamps: ArrayLike<number>, n: number, out: Float64Array): number {
     let i = 0;
@@ -991,7 +992,7 @@ class Calendar {
       const end = this.#run(timestamps, i, n, true);
       for (; i < end; i++) {
         const k = this.slotIfAligned(timestamps[i] as number);
-        if (Number.isNaN(k)) return i;
+        if (Number.isNaN(k) || (i > 0 && k <= (out[i - 1] as number))) return i;
         out[i] = k;
       }
     }
@@ -1122,7 +1123,7 @@ export function inDomain(slot: number, g: Grid): boolean {
 /**
  * A put's timestamps as slots (§4.3), the grid kind decided once: converts
  * the first `n` into `out` and returns the index of the first that is not
- * aligned, or `n`.
+ * aligned or not above its predecessor, or `n`.
  */
 export function slotsOf(
   timestamps: ArrayLike<number>,
@@ -1140,7 +1141,8 @@ export function slotsOf(
     if (t === previous + g.interval && t <= Number.MAX_SAFE_INTEGER) {
       slot += 1;
     } else {
-      if (!fixedAligned(t, g)) return i;
+      // Also false for the first: no number is at or below NaN.
+      if (!fixedAligned(t, g) || t <= previous) return i;
       slot = fixedFloor(t, g);
     }
     previous = t;

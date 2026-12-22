@@ -14,11 +14,6 @@ import type { DenseSegmentPayload, Dtype, FieldArray } from "../types";
 export interface Columns {
   slots: Float64Array;
   fields: Record<string, FieldArray>;
-  /**
-   * Set by whoever built or checked `slots` when they are consecutive safe
-   * integers, so that no later step walks them again to find out.
-   */
-  consecutive?: boolean;
 }
 
 export type { DenseSegmentPayload } from "../types";
