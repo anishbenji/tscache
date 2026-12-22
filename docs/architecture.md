@@ -1066,6 +1066,9 @@ Internal modules: not exported from any package entry. Contract tests (step ④)
 interface Columns {
   slots: Float64Array;
   fields: Record<string, FieldArray>;
+  /** Set by whoever built or checked `slots` when they are consecutive, so
+   *  that no later step walks them again to find out (step 187). */
+  consecutive?: boolean;
 }
 
 interface Segment {
@@ -1090,6 +1093,10 @@ interface Segment {
 
   /** How many points slice(range) would return, without copying any. */
   countIn(range: SlotRange): number;
+
+  /** Whether more than `k` slots in a row inside the extent hold no point;
+   *  false for an empty segment (step 187). */
+  hasGapOver(k: number): boolean;
 
   /** Writes the points slice(range) would return into `out` from index
    *  `at`, ascending, and returns how many. `out` holds the schema's fields,
@@ -1124,7 +1131,9 @@ class DenseSegment implements Segment {
 }
 
 // segment/payload.ts
-/** Rebuilds a segment from a payload, copying its buffers. */
+/** Rebuilds a segment from a payload, copying its buffers. With `owned`
+ *  (default false) the caller gives the payload up, and the segment may keep
+ *  its field buffers instead of copying them (step 187). */
 function segmentFromPayload(
   payload: DenseSegmentPayload,
   options: {
@@ -1132,6 +1141,7 @@ function segmentFromPayload(
     fields: Readonly<Record<string, Dtype>>;
     slotCap: number;
   },
+  owned?: boolean,
 ): Segment;
 ```
 
@@ -1142,6 +1152,7 @@ Rules:
 - **Programming errors** throw `RangeError`: a slot or range that is not made of safe integers or has start > end; a `sliceInto` offset that is not a non-negative safe integer, or an `out` too short to hold the points from it (checked before anything is written); `points` whose slots are not strictly ascending safe integers, whose field names are not exactly the schema's, or whose field arrays differ in length from `slots`; a point outside `authority`; `transferPayload()` on an empty segment. None is reachable from consumer input, which put validation rejects first.
 - **Payload layout.** `start` is the timestamp of `extent.start`; `count` is the extent's slot count; `mask` is a `Uint8Array` of exactly `ceil(count / 8)` bytes in which slot `i` of the extent is bit `i & 7` of byte `i >> 3`, with unused trailing bits zero; `fields` follows the schema's JavaScript key order (`Object.entries`: canonical array-index names, such as `"0"` and `"12"`, first, ascending, then the others in the order they were added, `"-1"` and `"01"` among them), each `data` an `ArrayBuffer` of exactly `count × bytes-per-element`, with the values of absent slots zero. Equal segments therefore produce equal payloads. Field data is little-endian, which is the native order of every supported platform; no byte swapping is done. The payload is a plain structured-cloneable object.
 - **Decoding.** `segmentFromPayload` throws `TscacheError` with a descriptive message for an invalid payload: a `format` other than its grid's (1 for a fixed grid, 2 for a calendar grid, N114), `layout` other than `'dense'`, `interval` or `alignmentOffset` differing from the grid (format 1) or a `grid` that does not name the cache's calendar interval (format 2), `start` not aligned, a format 2 `startSlot` that is not the slot of `start` (N113), `count` not a positive safe integer or greater than `slotCap`, a mask of the wrong type or length or with trailing bits set, fields that do not match the schema's names and dtypes with correctly sized buffers, or a `start` and `count` whose last slot has no safe-integer timestamp (on a calendar grid: lies outside the domain, §4.1). `start` is converted once, so decoding a format 2 payload costs one anchor's conversion. Field entries may come in any order (a schema declared in a different key order names the same fields); re-encoding restores schema order. Values stored under absent mask bits are ignored, since presence is decided by the mask alone; re-encoding writes zeros. The decoded segment's extent is the tight bounds of the present points, and `segmentFromPayload(s.transferPayload(), …)` is equal to `s` in every observable way.
+- **Owned payloads (step 187).** `owned` changes no result and no rejection: the segment equals the one decoded without it, `transferPayload()` included, whatever the payload holds under absent slots. A payload that names one buffer for two fields, or for a field and the mask, still gives columns that share nothing with each other. Without `owned` the segment shares nothing with the payload. `bytes` follows the capacity the decoder allocated or kept, so it may differ between the two.
 
 Out of step ④ by design: gap-split K and segment selection (step ⑤), the overlap-difference warning (step ⑤ builds it from `slice`, so it costs nothing when off), ms conversion of results and concatenation across segments (step ⑥).
 
@@ -1153,7 +1164,9 @@ Internal modules: not exported from any package entry. Contract tests (step ⑤)
 // engine/batch.ts
 /** Validates a consumer batch against the cache's config and converts it to
  *  slot terms. Rejects the whole batch (§2.4) by throwing; never mutates or
- *  keeps its input. `authority` is the inward snap of `range` (N13), and
+ *  keeps its input: a field array of `points` may be a view of the batch's
+ *  own typed array (Values, below), which the caller of `validateBatch`
+ *  copies from before it returns to the consumer. `authority` is the inward snap of `range` (N13), and
  *  undefined when no range was given or the range holds no grid point. */
 function validateBatch(
   batch: PutBatch,
@@ -1178,6 +1191,10 @@ class SegmentStore {
    *  exactly `points` (N11). Returns the overlap warnings, always empty when
    *  `warnOnOverlapDiff` is off. */
   put(points: Columns, authority?: SlotRange): SlotWarning[];
+  /** Takes over `segments` (ascending, on one page) as they are, when they
+   *  come after every stored one and already have the layout below; otherwise
+   *  changes nothing and returns false (step 187, for `restore`). */
+  adopt(segments: readonly Segment[]): boolean;
   /** Drops every segment. */
   clear(): void;
 }
@@ -1193,7 +1210,7 @@ Rules for `validateBatch`:
   - _Integer fields:_ `v` is accepted when it is an integer (`Math.trunc(v) === v`) inside the dtype's range, both ends included: `i32` [−2 147 483 648, 2 147 483 647], `u32` [0, 4 294 967 295], `i16` [−32 768, 32 767], `u16` [0, 65 535], `i8` [−128, 127], `u8` [0, 255]. It is stored as given; `-0` is accepted (stored as `0`), and so is an integral float such as `2.0`. A fraction (`1.5`, `-1.5`, `0.5` and `255.9` for `u8`), `NaN`, `Infinity`, `-Infinity`, and a value outside the range (`256` or `-1` for `u8`, `2 ** 31` for `i32`) reject the batch with `expected` set to `` `an integer in [${min}, ${max}]` `` (for `u8`, `"an integer in [0, 255]"`). Fractions are rejected rather than truncated by user decision 38 (option B, 2026-11-10; see N68). Typed arrays of another element type are checked by the same rule: a `Float64Array` holding `NaN` or `300` for a `u8` field, a `Float32Array` holding `1.5` for an `i32` field, an `Int32Array` holding `300` for a `u8` field and a `Uint32Array` holding `2 ** 31` for an `i32` field all reject, while a `Float64Array` of integers in range is accepted. An implementation may skip the scan when every value of the source element type is in range (an `Int8Array` for an `i16` field); the outcome is the same.
   - _The error._ `PutError` with `code: 'field-mismatch'`, `offenderIndex` the element's index, `offenderTimestamp` the batch timestamp at that index, `offenderField` the field's name, and `expected` as above. The message names the field in double quotes and its dtype, the value as `show()` prints it (`errors.ts`; it never calls the value's own conversion, so a symbol or a null-prototype object still yields this error), the value's `typeof` in parentheses when it is neither a number nor `null` (so the string `"1"` is not mistaken for the number), the index, the timestamp and `expected`, for example `field "close" (f64) value null at index 1, t = 60000: expected a number`, `field "close" (f64) value 1 (string) at index 0, t = 0: expected a number` and `field "flags" (u8) value 300 at index 2, t = 120000: expected an integer in [0, 255]`. Tests match the named parts, not the whole text.
   - This replaces the former rule that an element which cannot be converted to a number (a symbol, an object whose conversion throws) rejects with `offenderIndex: -1`: such an element is now a non-number and is reported with its index. A whole field that is not an array, or is a BigInt typed array or a `DataView`, is still a structural reject (1) with `offenderIndex: -1`.
-  - After the checks, each field is copied into a fresh array of the schema's dtype, as before; for every accepted value the copy stores exactly the value stated above. Timestamps are unaffected by this rule (they follow (3)).
+  - After the checks, each field is copied into a fresh array of the schema's dtype, as before; for every accepted value the copy stores exactly the value stated above. Timestamps are unaffected by this rule (they follow (3)). Amended in step 187: a long batch's typed array of the field's own dtype is not copied first but viewed, and `put` copies its values once, into the segments, before it returns. The consumer's arrays are therefore never kept and never changed: what they do to them after `put` returned changes nothing stored. If a getter of the batch detaches or shrinks such an array while `put` still validates, `put` throws `PutError` `'length-mismatch'` with `offenderIndex: -1` and changes nothing.
 - **Cost of the value check.** At most one pass over each checked field array, with no allocation beyond the copy the batch already makes; a typed array of the field's own dtype costs nothing extra, so a caller that already holds typed arrays stays on the fast path. The performance budgets (`docs/benchmarking.md`: the exact budgets and the put cases `put-page`, `put-live-bar`, `append-bars`, `fill-month`) and the entry size budgets (`scripts/size.ts`) must hold; a budget that has to move is changed as `docs/benchmarking.md` describes, with the reason.
 - **Empty batch.** Zero timestamps is legal. With a range it states that the range holds no points; without one it does nothing.
 - **Not here.** `meta` (`version`, `finalizedUntil`) is validated and applied in step ⑦.
@@ -1322,7 +1339,13 @@ class CacheState {
   /** §2.8: applies a snapshot where nothing is known; one synchronous call. */
   hydrate(snapshot: Snapshot): HydrateResult;
   /** §4.10.5: applies stored records into a cache that knows nothing. */
-  restore(stored: { cache: unknown; pages: readonly unknown[] }): RestoreResult;
+  restore(stored: {
+    cache: unknown;
+    pages: readonly unknown[];
+    /** The caller gives the records up; the cache may keep their buffers
+     *  (step 187). The persister sets it: IndexedDB made the clones for it. */
+    owned?: boolean;
+  }): RestoreResult;
   /** Covered sub-ranges of the range (snapped outward), in ms, without
    *  reading points; the orchestrator's flank check uses it. */
   coverage(range: Range): Range[];
@@ -2128,7 +2151,13 @@ interface RestoreResult {
 class CacheState {
   // …§4.5, plus:
   /** Applies stored (untrusted) records into a cache that knows nothing; one synchronous call. */
-  restore(stored: { cache: unknown; pages: readonly unknown[] }): RestoreResult;
+  restore(stored: {
+    cache: unknown;
+    pages: readonly unknown[];
+    /** The caller gives the records up; the cache may keep their buffers
+     *  (step 187). The persister sets it: IndexedDB made the clones for it. */
+    owned?: boolean;
+  }): RestoreResult;
 }
 ```
 
@@ -2140,6 +2169,7 @@ class CacheState {
 4. **Watermark.** The record's `finalizedUntil` advances the watermark as a put's `meta.finalizedUntil` does (N17: forwards only; a value at or below the cache's is ignored). The cache covers nothing, so the advance subtracts nothing. When the watermark after this step differs from the record's (`finalizedUntil` absent counting as a value of its own), `restore` reports a `watermark` change through `onChange` (§4.10.4), so the next flush writes the cache record; it reports nothing else.
 5. **Pages,** ascending. On a calendar grid in a zone other than `"UTC"`, a load first bounds its offset lookups (N113, amended 2026-11-21): the page records' charges (§4.5, rule 1b, each from the shape of its `snapshot` alone) are added newest first, after 12 for the cache record's watermark when it has one, and every page from the one that takes the sum past the context's lookup budget (524,288) is skipped, as an invalid page is, with no lookup made for it; `rewrite` is then true (`firstWithinBudget`). The skipped pages are not kept for later sessions: `Persister#load` requests a full rewrite, which deletes every stored page of the cache (`deletePages: [EVERY_PAGE]`) and writes what memory holds, so they are gone from IndexedDB once that rewrite succeeds. A page charges 24, plus 36 for each coverage range and 12 for each payload (`chargeOf`), and a page record has at least one payload for each coverage range that holds points: one per store segment in it (§4.10.2). A page of bars with one coverage range and no gap longer than `gapSplitK` charges 72, so the budget holds at most about 7,280 pages of bars. Ranges that hold points, packed many to a page, charge at least 48 each, so it holds at most about 10,900 of them; only ranges that hold no points, at 36 each, reach about 14,500. Each longer gap inside a range adds a payload, and so lowers these figures. A fixed grid and a calendar grid in `"UTC"` have no lookup budget. A cache beyond the budget loads its newest pages only; a forged record can exceed it too. A page record is valid when it is an object whose `cacheId` is the cache's, whose `page` is a safe integer, and whose `snapshot` passes `hydrate`'s validation (§4.5, steps (1)–(6)) against this cache, with every slot of its `range` in page `page`, `snapshot.version` equal to `R` (both absent counts as equal), and no `snapshot.finalizedUntil` (a page snapshot never carries one, §4.10.2). An invalid page is skipped and sets `rewrite: true`; the others are still applied. Only the cache record moves the watermark (step 4): nothing a page record holds can.
 6. **Parts.** For each valid page, ascending: its coverage ranges in slots, minus the slots at or after `volatileFrom` (after step 4) when the cache has a watermark, are the parts. Each part is written with the page's decoded points inside it as authority (`store.put(points, part)`, a replace, N11) and then covered, exactly as `hydrate` applies a part (§4.5, application steps (3)–(4)); since the cache covers nothing and pages are disjoint, nothing else is subtracted. A part clipped by the volatile region (a record written by a session without a watermark, under a config that sets one) sets `rewrite: true`: memory refuses coverage the record claims. Points outside every part are not written; warnings are dropped.
+   With `owned` (step 187) the cache may keep a page's decoded segments as they are instead of writing their points, when each lies inside one part and they already follow the store's layout (§4.3, N14, N15). Nothing observable differs from the same `restore` without `owned`, except `bytes` (§4.2).
 7. **Result.** `applied` lists every part in ms, ascending, with adjacent ones (on neighbouring pages) merged. `rewrite` is false exactly when every record was applied in full, and then `recordsOf(S)` (§4.10.2) equals `stored`, apart from the cache record's `finalizedUntil` where step 4 reported a change.
 
 A write that fails part-way (an allocation failure, §4.3) withdraws its part's coverage and rethrows, as in `hydrate` (§4.5); the persister then stops the cache with `'error'`.
