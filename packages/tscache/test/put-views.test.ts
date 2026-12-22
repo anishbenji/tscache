@@ -103,6 +103,35 @@ describe("a column stored from the caller's array", () => {
   });
 });
 
+describe("a short column that a getter resizes before its turn", () => {
+  type Resizable = ArrayBuffer & { resize(byteLength: number): void };
+  const Buffer = ArrayBuffer as unknown as new (
+    byteLength: number,
+    options: { maxByteLength: number },
+  ) => Resizable;
+
+  it.each([
+    ["shrinks", 1],
+    ["grows", 5],
+  ])("rejects the put when it %s", (_, to) => {
+    const state = cache({ fields: { u: "f64", v: "f64" } });
+    const buffer = new Buffer(24, { maxByteLength: 64 });
+    const v = new Float64Array(buffer).fill(7);
+    const u = Object.defineProperty([1, 1, 1], 1, {
+      get() {
+        buffer.resize(to * 8);
+        return 1;
+      },
+    });
+    const batch = { timestamps: [0, 1, 2], fields: { u, v } };
+    expect(() => state.put(batch)).toThrow(
+      expect.objectContaining({ code: "length-mismatch", offenderIndex: -1 }),
+    );
+    expect(state.coverage(all)).toEqual([]);
+    expect(state.get(all).timestamps).toHaveLength(0);
+  });
+});
+
 describe("a put's timestamps on a fixed grid", () => {
   const MAX = Number.MAX_SAFE_INTEGER;
   const convert = (timestamps: ArrayLike<number>, interval: number, by = 0) => {

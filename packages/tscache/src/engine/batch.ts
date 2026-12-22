@@ -318,14 +318,22 @@ function columnOf(
     scanInto(data, name, dtype, values, slots, grid);
     return data;
   }
-  // A getter read since the lengths were compared may have detached or
-  // resized it.
-  if (typedArrayLength.call(values) !== n) resized(name);
   // A numeric typed array (fieldArraysOf), whose every element is a number: a
   // float field takes it as it is, and an integer field's own storage array
   // holds only valid values. The element type is the tag (§4.3), never
   // `constructor`, which a caller can redefine; the tag also recognizes an
   // array from another realm. Every other array is scanned.
+  // A getter read since the lengths were compared may have detached or
+  // resized it, which is asked again, or shows as an element too few or many.
+  if (n < VIEW_FROM && dtype[0] === "f") {
+    // By element: a live feed puts one bar at a time, and a call into the
+    // engine for each getter and copy would cost more than the bar.
+    const data = new Field(n);
+    for (let i = 0; i < n; i++) data[i] = values[i] ?? resized(name);
+    if (values[n] !== undefined) resized(name);
+    return data;
+  }
+  if (typedArrayLength.call(values) !== n) resized(name);
   const same = typedArrayKind.call(values) === Field.name;
   const view = same && n >= VIEW_FROM ? viewOf(values, Field, n) : undefined;
   if (view !== undefined) return view;
