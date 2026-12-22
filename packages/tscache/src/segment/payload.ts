@@ -12,7 +12,7 @@ import type {
   FieldArray,
   ResolvedCalendarInterval,
 } from "../types";
-import { copyBits, countBits } from "./bits";
+import { countBits } from "./bits";
 import { DenseSegment, MIN_CAPACITY } from "./dense";
 import { FIELD_ARRAYS } from "./dtype";
 import { setOwn } from "./own";
@@ -188,18 +188,23 @@ function checkSpan(
   return [first, count];
 }
 
-/** Checks the mask for `count` slots; returns it, read once. */
+/**
+ * Checks the mask for `count` slots; returns a copy, made by index, since its
+ * owner can redefine its length, or shrink it while the fields are read.
+ */
 function checkMask(p: DenseSegmentPayload, count: number): Uint8Array {
   const { mask } = p;
   const bytes = Math.ceil(count / 8);
   if (!(mask instanceof Uint8Array) || mask.length !== bytes) {
     fail(`mask must be a Uint8Array of ${bytes} bytes`);
   }
+  const own = new Uint8Array(bytes);
+  for (let i = 0; i < bytes; i++) own[i] = mask[i] as number;
   const used = count % 8;
-  if (used !== 0 && (mask[bytes - 1] as number) >> used !== 0) {
+  if (used !== 0 && (own[bytes - 1] as number) >> used !== 0) {
     fail("mask has trailing bits set beyond count");
   }
-  return mask;
+  return own;
 }
 
 type FieldEntry = DenseSegmentPayload["fields"][number];
@@ -228,6 +233,18 @@ function entriesByName(
   return byName;
 }
 
+/** `buffer`, when it is an ArrayBuffer of `bytes` bytes. */
+function sizedBuffer(
+  buffer: unknown,
+  name: string,
+  bytes: number,
+): ArrayBuffer {
+  if (!(buffer instanceof ArrayBuffer) || byteLengthOf(buffer) !== bytes) {
+    fail(`field "${name}" data must be an ArrayBuffer of ${bytes} bytes`);
+  }
+  return buffer;
+}
+
 /**
  * Field data by name, checked against the schema for `count` slots. Entries
  * may come in any order: a schema declared in a different key order names
@@ -251,11 +268,12 @@ function checkFields(
       );
     }
     const bytes = count * FIELD_ARRAYS[dtype].BYTES_PER_ELEMENT;
-    const buffer: unknown = entry.data;
-    if (!(buffer instanceof ArrayBuffer) || byteLengthOf(buffer) !== bytes) {
-      fail(`field "${name}" data must be an ArrayBuffer of ${bytes} bytes`);
-    }
-    data.set(name, buffer);
+    data.set(name, sizedBuffer(entry.data, name, bytes));
+  }
+  // Again: a later entry's getter may have resized or detached one.
+  for (const [name, dtype] of schema) {
+    const bytes = count * FIELD_ARRAYS[dtype].BYTES_PER_ELEMENT;
+    sizedBuffer(data.get(name), name, bytes);
   }
   return data;
 }
@@ -341,10 +359,7 @@ export function segmentFromPayload(
       if (keep) taken.add(buffer);
       columns.set(name, keep ? stored : copied(stored, new ctor(count)));
     }
-    // By index, as it was checked: its owner can redefine its length.
-    const bits = new Uint8Array(Math.ceil(count / 8));
-    copyBits(mask, 0, count, bits, 0);
-    return DenseSegment.adopt(options, first, count, bits, columns);
+    return DenseSegment.adopt(options, first, count, mask, columns);
   }
   const segment = new DenseSegment(options);
   segment.mergeFrom(presentPoints(mask, first, count, data, options));

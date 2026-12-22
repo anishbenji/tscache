@@ -585,17 +585,6 @@ export function withGridOf<T>(
   return heldAfter(grid, use);
 }
 
-/** The first `n` elements, up to and with the first that is no number. */
-function numbersOf(values: ArrayLike<number>, n: number): number[] {
-  const own: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const v = values[i] as number;
-    own.push(v);
-    if (typeof v !== "number") break;
-  }
-  return own;
-}
-
 /**
  * One calendar grid (§4.1): slot numbering, the supported domain, the two
  * primitives and the tables of slot starts. Internal to this module's
@@ -999,9 +988,30 @@ class Calendar {
    * slot in the second.
    */
   slotsOf(given: ArrayLike<number>, n: number, out: Float64Array): number {
+    if (!Array.isArray(given)) return this.#convert(given, n, out);
     // The fill rule looks ahead, so elements that may be accessors are copied
     // first and read once, up to the first that is no number.
-    const timestamps = Array.isArray(given) ? numbersOf(given, n) : given;
+    const own: number[] = [];
+    try {
+      for (let i = 0; i < n; i++) {
+        const t = given[i] as number;
+        own.push(t);
+        if (typeof t !== "number") break;
+      }
+    } catch (error) {
+      // An accessor's error is the caller's only when nothing before is wrong.
+      const i = this.#convert(own, own.length, out);
+      if (i < own.length) return i;
+      throw error;
+    }
+    return this.#convert(own, n, out);
+  }
+
+  #convert(
+    timestamps: ArrayLike<number>,
+    n: number,
+    out: Float64Array,
+  ): number {
     let i = 0;
     while (i < n) {
       const end = this.#run(timestamps, i, n, true);

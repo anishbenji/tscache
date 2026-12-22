@@ -308,13 +308,13 @@ export function validateBatch(
       );
     }
   });
-  // Read once and first: an end's getter could change a value checked below.
-  const inside = isObject(range)
-    ? { start: range.start, end: range.end }
-    : range;
   // Slots now, before any field array is read: a field's getter may rewrite
   // the timestamps, and the batch is converted with the ones checked here.
   const slots = slotsOfTimestamps(timestamps, n, grid);
+  // Its ends are read once, after the timestamps, whose errors come first.
+  const inside = isObject(range)
+    ? { start: range.start, end: range.end }
+    : range;
   let authority: SlotRange | undefined;
   if (inside !== undefined) {
     authority = snapIn(inside, grid);

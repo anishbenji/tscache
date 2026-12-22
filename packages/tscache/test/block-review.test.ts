@@ -7,6 +7,7 @@ import { resolveCacheConfig } from "../src/engine/validate";
 import { PutError, TscacheError } from "../src/errors";
 import { cacheRecordOf, pageRecordsOf } from "../src/persist/records";
 import { DenseSegment } from "../src/segment/dense";
+import type { DenseSegmentPayload } from "../src/segment/types";
 import type { CacheConfig, Dtype } from "../src/types";
 import "./setup-restore";
 
@@ -128,6 +129,102 @@ it("reports the first bad timestamp without reading past it", () => {
   expect(() => cache().put({ timestamps, fields: { v: slots(17) } })).toThrow(
     expect.objectContaining({ code: "misaligned", offenderIndex: 0 }),
   );
+});
+
+describe("a getter that throws after a bad timestamp", () => {
+  const thrown = new Error("read too far");
+  const throwing = {
+    get() {
+      throw thrown;
+    },
+  };
+
+  it.each(["UTC", "America/New_York"])(
+    "is not reported in its place on a calendar grid in %s",
+    (zone) => {
+      const state = new CacheState(
+        resolveCacheConfig({
+          id: "c",
+          interval: { unit: "day", zone },
+          fields: { v: "f64" },
+        }),
+      );
+      const days = slots(3).map((d) => Date.UTC(2026, 0, 1 + d, 5));
+      const late = days.map((t) => t + 1);
+      const put = (values: number[], at: number) => () =>
+        state.put({
+          timestamps: Object.defineProperty([...values], at, throwing),
+          fields: { v: slots(3) },
+        });
+      expect(put(late, 1)).toThrow(
+        expect.objectContaining({ code: "misaligned", offenderIndex: 0 }),
+      );
+      // Nothing before it is wrong: what it threw is the caller's to see.
+      expect(put(days, 0)).toThrow(thrown);
+      if (zone !== "UTC") expect(put(days, 2)).toThrow(thrown);
+      expect(state.coverage({ start: 0, end: Date.UTC(2027, 0) })).toEqual([]);
+    },
+  );
+
+  it("is not reported in its place by an end of the range", () => {
+    const range = Object.defineProperty({ start: 0, end: 1 }, "end", throwing);
+    const put = (t: number) => () =>
+      cache().put({ timestamps: [t], fields: { v: [1] } }, { range });
+    expect(put(0.5)).toThrow(
+      expect.objectContaining({ code: "misaligned", offenderIndex: 0 }),
+    );
+    expect(put(0)).toThrow(thrown);
+  });
+});
+
+describe("a payload whose last field's getter shrinks what was checked", () => {
+  const make = () =>
+    new CacheState(
+      resolveCacheConfig({
+        id: "c",
+        interval: 1,
+        fields: { a: "f64", b: "f64" },
+      }),
+    );
+  /** A snapshot of `N` points, with `swap` applied to its one segment. */
+  const snapshotWith = (swap: (segment: DenseSegmentPayload) => Resizable) => {
+    const source = make();
+    source.put({ timestamps: slots(N), fields: { a: slots(N), b: slots(N) } });
+    const snapshot = source.snapshot({ start: 0, end: N - 1 });
+    const segment = snapshot.segments[0] as DenseSegmentPayload;
+    const shrinking = swap(segment);
+    const last = segment.fields[1] as DenseSegmentPayload["fields"][number];
+    const { data } = last;
+    Object.defineProperty(last, "data", {
+      get() {
+        shrinking.resize(0);
+        return data;
+      },
+    });
+    return snapshot;
+  };
+
+  it("is refused for a field's buffer", () => {
+    const snapshot = snapshotWith((segment) => {
+      const data = resizable(N * 8);
+      (segment.fields[0] as { data: ArrayBuffer }).data = data;
+      return data;
+    });
+    const into = make();
+    expect(() => into.hydrate(snapshot)).toThrow(TscacheError);
+    expect(into.get(everything).timestamps).toHaveLength(0);
+  });
+
+  it("keeps every point for the mask, which was read before", () => {
+    const snapshot = snapshotWith((segment) => {
+      const bits = resizable(N / 8);
+      segment.mask = new Uint8Array(bits).fill(0xff);
+      return bits;
+    });
+    const into = make();
+    into.hydrate(snapshot);
+    expect(into.get(everything).timestamps).toHaveLength(N);
+  });
 });
 
 it("accepts an empty put whose empty column was detached", () => {
@@ -310,8 +407,17 @@ describe("a range and timestamps that change between reads", () => {
       },
     };
     const batch = { timestamps, fields: { v: [7, 7] } };
-    state.put(batch, { range: rewriting });
-    expect(Array.from(state.get(everything).timestamps)).toEqual([0, 15]);
+    // The timestamps are those read before the range: 40 is outside it.
+    expect(() => state.put(batch, { range: rewriting })).toThrow(
+      expect.objectContaining({
+        code: "range-mismatch",
+        offenderIndex: 1,
+        offenderTimestamp: 40,
+      }),
+    );
+    expect(state.coverage(everything)).toEqual([range]);
+    expect(state.get(everything).timestamps).toHaveLength(16);
+    expect(state.get(range).fields.v?.[0]).toBe(0);
   });
 
   it("accepts points converted inside it", () => {
