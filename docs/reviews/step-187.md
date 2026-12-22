@@ -80,25 +80,6 @@ A second fresh Claude review, on `81611cca` and `97aee276`: 0 P0, 1 P1 (tests on
 
 `bun run ci` also refused `SegmentStore.adopt` for its complexity; it is now two methods with the same behaviour.
 
-## Round 2 — reviewer verdict: block
-
-On `6bda5623`. R2-1 and R2-2 are the area of R1-1 again (a caller's value read twice), so it was redesigned rather than patched: `validateBatch` copies whatever may change under it and reads the ends of the range once, before any check. R2-3 likewise: the `consecutive` hint is gone, and each step derives it from slots it has checked. Each fix has a test in `block-review.test.ts` that failed first, except R2-3, whose input can no longer be written.
-
-| #    | Sev | Finding                                                                                          | Decision             | Resolution                                                                                                                                                                                                                                                                    |
-| ---- | --- | ------------------------------------------------------------------------------------------------ | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R2-1 | P0  | On a calendar grid in a zone a misaligned first read still passed (also on `main`)               | accepted             | The timestamps are copied, each read once, before any check; §4.3                                                                                                                                                                                                             |
-| R2-2 | P0  | A range end that changes between reads let coverage be withdrawn (also on `main`)                | accepted             | Both ends are read once, before the timestamps are converted; §4.3                                                                                                                                                                                                            |
-| R2-3 | P1  | A false `consecutive` hint wrote values at the wrong slots                                       | accepted             | The hint is removed from `Columns`; slots are always checked                                                                                                                                                                                                                  |
-| R2-4 | P1  | A long column in shared memory could change between the warning scan and the copy                | accepted             | Only a column in an ordinary `ArrayBuffer` is viewed; §4.3                                                                                                                                                                                                                    |
-| R2-5 | P1  | A stored page with another form of `NaN` loads with `rewrite: false` though a flush would differ | accepted, documented | §4.10.5 step 7 now excepts the bits of a `NaN`. The values are equal and any reader takes them, so nothing is lost by leaving the page; detecting it would scan every value of every load. `main` already did this in JavaScriptCore, where storing a `NaN` rewrites its bits |
-| R2-6 | P1  | A load without a memory budget summed the bytes of the segments it took over                     | accepted             | Summed only when a total is kept                                                                                                                                                                                                                                              |
-
-`slotsOf` now also stops at a timestamp that is not above its predecessor, which replaces a second pass over the batch.
-
-## Contract-test changes
-
-None. Codex wrote `fast-put-contract.test.ts` and `owned-load-contract.test.ts` from the architecture change, in a clone without the implementation. They found two faults in it: `adopt` failed on an empty segment, and accepted two pages.
-
 ## Round 1 — reviewer verdict: block
 
 On `7cc66a9d`. Every finding was reproduced by a failing test first (`block-review.test.ts`), except the documentation one.
@@ -120,13 +101,33 @@ A fresh Claude check of `e6827928` confirmed the five and found, fixed in the ne
 | C-3 | P3  | §4.3 gave a factor for the kept capacity that was too low                                                            | accepted | The factor is gone                               |
 | C-4 | P3  | This file's scope was out of date                                                                                    | accepted | Corrected above                                  |
 
+## Round 2 — reviewer verdict: block
+
+On `6bda5623`. R2-1 and R2-2 are the area of R1-1 again (a caller's value read twice), so it was redesigned rather than patched: `validateBatch` copies whatever may change under it and reads the ends of the range once, before any check. R2-3 likewise: the `consecutive` hint is gone, and each step derives it from slots it has checked. Each fix has a test in `block-review.test.ts` that failed first, except R2-3, whose input can no longer be written, and R2-5, which is settled in the documentation.
+
+| #    | Sev | Finding                                                                                          | Decision             | Resolution                                                                                                                                                                                                                                                                    |
+| ---- | --- | ------------------------------------------------------------------------------------------------ | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R2-1 | P0  | On a calendar grid in a zone a misaligned first read still passed (also on `main`)               | accepted             | The timestamps are copied, each read once, before any check; §4.3                                                                                                                                                                                                             |
+| R2-2 | P0  | A range end that changes between reads let coverage be withdrawn (also on `main`)                | accepted             | Both ends are read once, before the timestamps are converted; §4.3                                                                                                                                                                                                            |
+| R2-3 | P1  | A false `consecutive` hint wrote values at the wrong slots                                       | accepted             | The hint is removed from `Columns`; slots are always checked                                                                                                                                                                                                                  |
+| R2-4 | P1  | A long column in shared memory could change between the warning scan and the copy                | accepted             | Only a column in an ordinary `ArrayBuffer` is viewed; §4.3                                                                                                                                                                                                                    |
+| R2-5 | P1  | A stored page with another form of `NaN` loads with `rewrite: false` though a flush would differ | accepted, documented | §4.10.5 step 7 now excepts the bits of a `NaN`. The values are equal and any reader takes them, so nothing is lost by leaving the page; detecting it would scan every value of every load. `main` already did this in JavaScriptCore, where storing a `NaN` rewrites its bits |
+| R2-6 | P1  | A load without a memory budget summed the bytes of the segments it took over                     | accepted             | Summed only when a total is kept                                                                                                                                                                                                                                              |
+
+`slotsOf` now also stops at a timestamp that is not above its predecessor, which replaces a second pass over the batch.
+
+A fresh Claude check of `87aeb29e` found, fixed in the next commit with tests that failed first:
+
+| #   | Sev | Finding                                                                                                                     | Decision | Resolution                                                               |
+| --- | --- | --------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------ |
+| C-5 | P0  | A short column, or one of another dtype, that a getter shrank after the length check was stored with zeros (also on `main`) | accepted | The length of every typed array is read again before it is used          |
+| C-6 | P1  | Copying the timestamps first let a long empty array take gigabytes before it was rejected (new in `87aeb29e`)               | accepted | Copied after the lengths are compared, up to the first that is no number |
+| C-7 | P3  | A range that is not an object got a misleading message                                                                      | accepted | The message is `main`'s again                                            |
+| C-8 | P3  | This file repeated a section, and §4.2 gave `owned` too narrow a type                                                       | accepted | Corrected                                                                |
+
 ## Contract-test changes
 
 None. Codex wrote `fast-put-contract.test.ts` and `owned-load-contract.test.ts` from the architecture change, in a clone without the implementation. They found two faults in it: `adopt` failed on an empty segment, and accepted two pages.
-
-## Round 1
-
-Pending.
 
 ## Decision concerns
 

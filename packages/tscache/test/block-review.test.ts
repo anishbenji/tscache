@@ -24,6 +24,17 @@ const slots = (n: number, step = 1) =>
   Array.from({ length: n }, (_, i) => i * step);
 const everything = { start: 0, end: 100_000 };
 
+type Resizable = ArrayBuffer & { resize(byteLength: number): void };
+
+/** A resizable buffer (ES2024, which the TypeScript lib here predates). */
+const resizable = (byteLength: number) =>
+  new (
+    ArrayBuffer as unknown as new (
+      byteLength: number,
+      options: { maxByteLength: number },
+    ) => Resizable
+  )(byteLength, { maxByteLength: byteLength });
+
 /** `values`, whose element `at` reads as each of `reads` in turn, then as the last. */
 function changing(values: number[], at: number, reads: number[]): number[] {
   let k = 0;
@@ -106,6 +117,69 @@ it("counts no bytes for a page it takes over without a memory budget", () => {
   bytes.mockRestore();
   expect(reads).toBe(0);
   expect(into.get(everything)).toEqual(source.get(everything));
+});
+
+describe("a column that changes length while the put reads another", () => {
+  it.each([
+    ["a short one", 4, "f64", Float64Array],
+    ["one of another dtype", 16, "f64", Float32Array],
+    ["a long one of its own dtype", 16, "i32", Int32Array],
+  ] as const)("rejects %s and keeps what is stored", (_, n, dtype, Values) => {
+    const state = new CacheState(
+      resolveCacheConfig({
+        id: "c",
+        interval: 1,
+        fields: { first: "f64", later: dtype },
+      }),
+    );
+    const range = { start: 0, end: n - 1 };
+    const fields = { first: slots(n), later: slots(n) };
+    state.put({ timestamps: slots(n), fields }, { range });
+    const size = n * Values.BYTES_PER_ELEMENT;
+    const buffer = resizable(size);
+    const first = Object.defineProperty(slots(n), 0, {
+      get: () => {
+        buffer.resize(size / 2);
+        return 0;
+      },
+    });
+    const batch = {
+      timestamps: slots(n),
+      fields: { first, later: new Values(buffer).fill(5) },
+    };
+    expect(() => state.put(batch, { range })).toThrow(
+      expect.objectContaining({ code: "length-mismatch", offenderIndex: -1 }),
+    );
+    expect(Array.from(state.get(range).fields.later ?? [])).toEqual(slots(n));
+    expect(state.coverage(range)).toEqual([range]);
+  });
+});
+
+it("stops reading timestamps at the first that is no number", () => {
+  let reads = 0;
+  const timestamps = new Proxy([0, 1, undefined, ...slots(1000)] as number[], {
+    get(target, key, receiver) {
+      if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const v = slots(timestamps.length);
+  expect(() => cache().put({ timestamps, fields: { v } })).toThrow(
+    expect.objectContaining({ code: "misaligned", offenderIndex: 2 }),
+  );
+  expect(reads).toBe(3);
+  reads = 0;
+  expect(() => cache().put({ timestamps, fields: { v: [1] } })).toThrow(
+    expect.objectContaining({ code: "length-mismatch" }),
+  );
+  expect(reads).toBe(0);
+});
+
+it("names a range that is not an object", () => {
+  const batch = { timestamps: [0], fields: { v: [0] } };
+  expect(() => cache().put(batch, { range: 5 as never })).toThrow(
+    "range must be an object, got 5",
+  );
 });
 
 describe("a range and timestamps that change between reads", () => {

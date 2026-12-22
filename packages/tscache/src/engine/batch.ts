@@ -96,9 +96,20 @@ const mayChange = (values: NumericArray): boolean =>
   !(typedArrayBuffer.call(values) instanceof ArrayBuffer);
 
 /**
- * The batch's timestamps. Ones that may change are copied, each read once:
- * every check below and the conversion then see the same values.
+ * The first `n` of timestamps that may change, each read once, so that every
+ * check and the conversion see the same values. It ends at the first that is
+ * no number, where the conversion stops: an array can be long and empty.
  */
+function firstReading(timestamps: NumericArray, n: number): number[] {
+  const own: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = timestamps[i] as number;
+    own.push(t);
+    if (typeof t !== "number") break;
+  }
+  return own;
+}
+
 function timestampsOf(batch: PutBatch): NumericArray {
   if (!isObject(batch)) {
     structural("field-mismatch", `batch must be an object, got ${show(batch)}`);
@@ -113,11 +124,7 @@ function timestampsOf(batch: PutBatch): NumericArray {
       "batch timestamps must be a number[] or a Float64Array",
     );
   }
-  if (!mayChange(timestamps)) return timestamps;
-  const own: number[] = [];
-  const n = lengthOf(timestamps);
-  for (let i = 0; i < n; i++) own.push(timestamps[i] as number);
-  return own;
+  return timestamps;
 }
 
 /** The batch's field arrays in schema order; names must match the schema exactly. */
@@ -302,9 +309,9 @@ export function validateBatch(
   grid: Grid = gridOf(config),
 ): ValidatedBatch {
   const names = Object.keys(config.fields);
-  const timestamps = timestampsOf(batch);
+  const given = timestampsOf(batch);
   const arrays = fieldArraysOf(batch, names);
-  const n = lengthOf(timestamps);
+  const n = lengthOf(given);
   names.forEach((name, c) => {
     const length = lengthOf(arrays[c] as NumericArray);
     if (length !== n) {
@@ -315,7 +322,10 @@ export function validateBatch(
     }
   });
   // Read once and first: an end's getter could change a value checked below.
-  const inside = range && { start: range.start, end: range.end };
+  const inside = isObject(range)
+    ? { start: range.start, end: range.end }
+    : range;
+  const timestamps = mayChange(given) ? firstReading(given, n) : given;
   // Slots now, before any field array is read: a field's getter may rewrite
   // the timestamps, and the batch is converted with the ones checked here.
   const slots = slotsOfTimestamps(timestamps, n, grid);
@@ -332,6 +342,14 @@ export function validateBatch(
     const dtype = config.fields[name] as Dtype;
     const values = arrays[c] as NumericArray;
     const Field = FIELD_ARRAYS[dtype];
+    // A getter read since the lengths were compared may have detached or
+    // resized a typed array.
+    if (!Array.isArray(values) && typedArrayLength.call(values) !== n) {
+      structural(
+        "length-mismatch",
+        `field "${name}" changed length during the put`,
+      );
+    }
     let data: FieldArray;
     if (
       n >= VIEW_FROM &&
@@ -340,14 +358,6 @@ export function validateBatch(
     ) {
       // The field's own storage type holds only valid values, and the store
       // copies what it keeps: a plain view, which no subclass can redefine.
-      // A getter read since the lengths were compared may have detached or
-      // shrunk the array, whose offset then reads 0.
-      if (typedArrayLength.call(values) !== n) {
-        structural(
-          "length-mismatch",
-          `field "${name}" was detached during the put`,
-        );
-      }
       data = new Field(
         typedArrayBuffer.call(values),
         typedArrayOffset.call(values),

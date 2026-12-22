@@ -460,7 +460,7 @@ export class CacheState {
     if (points.slots.length >= VIEW_FROM) {
       for (const name of Object.keys(points.fields)) {
         if (getOwn(points.fields, name)?.length !== points.slots.length) {
-          throw new PutError(`field "${name}" was detached during the put`, {
+          throw new PutError(`field "${name}" changed length during the put`, {
             code: "length-mismatch",
             offenderIndex: -1,
           });
