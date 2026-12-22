@@ -127,7 +127,7 @@ A fresh Claude check of `87aeb29e` found, fixed in the next commit with tests th
 
 ## Round 3 — reviewer verdict: block
 
-On `1fd32f52`. R3-2 is R2-4 again, the third finding about looking at the caller's array instead of copying it, so the cause is removed: every column is copied once on entry, as on `main`, and nothing in the engine reads the caller's memory after that. This costs part of the gain of a long put (measured below). Each accepted finding but R3-2, whose path no longer exists, has a test in `block-review.test.ts` that failed first.
+On `1fd32f52`. R3-2 is R2-4 again, the third finding about looking at the caller's array instead of copying it, so the cause is removed: every column is copied once on entry, as on `main`, and nothing in the engine reads the caller's memory after that. This costs part of the gain of a long put (the table above is measured after it). Each accepted finding but R3-2, whose path no longer exists, has a test in `block-review.test.ts` that failed first.
 
 | #    | Sev | Finding                                                                                    | Decision | Resolution                                                                                                                                                                         |
 | ---- | --- | ------------------------------------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -135,8 +135,15 @@ On `1fd32f52`. R3-2 is R2-4 again, the third finding about looking at the caller
 | R3-2 | P0  | Shared memory with a changed prototype was still viewed                                    | accepted | No column is viewed; `VIEW_FROM` and the checks around it are gone                                                                                                                 |
 | R3-3 | P0  | A later timestamp's getter that throws hid the first invalid timestamp                     | accepted | On a fixed grid each timestamp is read in order, up to the first that fails. A calendar grid still reads ahead, as on `main`                                                       |
 | R3-4 | P1  | A sparse batch of length 2^32 - 1 allocates all its slots before it is rejected            | rejected | Read against `main`: `slotsOfTimestamps` there makes the same allocation (`new Float64Array(n)`) for the same batch, so this step does not change it. Nothing is stored either way |
-| R3-5 | P1  | A payload buffer that claims a false `byteLength` made hydration throw a bare `RangeError` | accepted | Its size is measured through a typed array over it                                                                                                                                 |
+| R3-5 | P1  | A payload buffer that claims a false `byteLength` made hydration throw a bare `RangeError` | accepted | Its size comes from the built-in getter, not from the property (see C-9)                                                                                                           |
 | R3-6 | P3  | An empty column, detached by a getter, threw a bare `TypeError`                            | accepted | An empty column is not touched                                                                                                                                                     |
+
+A fresh Claude check of `abc1deab` found, fixed in the next commit:
+
+| #    | Sev | Finding                                                                                                          | Decision | Resolution                                                                                              |
+| ---- | --- | ---------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------- |
+| C-9  | P2  | The fix of R3-5 threw a bare `TypeError` for a detached payload buffer, which `main` refuses with `TscacheError` | accepted | The size comes from the built-in getter; tested, with shared memory that passes as an `ArrayBuffer` too |
+| C-10 | P3  | This file pointed to a measurement that is not there                                                             | accepted | Corrected; the table is measured again before the pull request                                          |
 
 ## Contract-test changes
 

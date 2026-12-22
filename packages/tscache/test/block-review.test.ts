@@ -144,12 +144,35 @@ it("accepts an empty put whose empty column was detached", () => {
   expect(state.coverage(everything)).toEqual([{ start: 0, end: 9 }]);
 });
 
-it("refuses a payload whose buffer is shorter than it claims", () => {
+it.each<[string, () => ArrayBuffer]>([
+  [
+    "is shorter than it claims",
+    () =>
+      Object.defineProperty(new ArrayBuffer((N - 1) * 8), "byteLength", {
+        value: N * 8,
+      }),
+  ],
+  [
+    "is detached",
+    () => {
+      const data = new ArrayBuffer(N * 8);
+      structuredClone(null, { transfer: [data] });
+      return data;
+    },
+  ],
+  [
+    "is shared memory that claims not to be",
+    () =>
+      Object.setPrototypeOf(
+        new SharedArrayBuffer(N * 8),
+        ArrayBuffer.prototype,
+      ),
+  ],
+])("refuses a payload whose buffer %s", (_, make) => {
   const source = cache();
   source.put({ timestamps: slots(N), fields: { v: slots(N) } });
   const snapshot = source.snapshot({ start: 0, end: N - 1 });
-  const data = new ArrayBuffer((N - 1) * 8);
-  Object.defineProperty(data, "byteLength", { value: N * 8 });
+  const data = make();
   for (const { fields } of snapshot.segments) {
     for (const field of fields) field.data = data;
   }

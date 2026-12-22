@@ -52,6 +52,24 @@ function fail(message: string): never {
   throw new TscacheError(`invalid segment payload: ${message}`);
 }
 
+const byteLengthGetter = Object.getOwnPropertyDescriptor(
+  ArrayBuffer.prototype,
+  "byteLength",
+)?.get as (this: ArrayBuffer) => number;
+
+/**
+ * A buffer's size, whatever `byteLength` it claims: 0 when it is detached, and
+ * undefined for shared memory, which can only pass as an `ArrayBuffer` by its
+ * prototype and which the getter refuses.
+ */
+function byteLengthOf(buffer: ArrayBuffer): number | undefined {
+  try {
+    return byteLengthGetter.call(buffer);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Whether a stored `grid` is an object naming exactly the calendar interval
  * `own` (§2.8): field by field, zones as written.
@@ -234,11 +252,7 @@ function checkFields(
     }
     const bytes = count * FIELD_ARRAYS[dtype].BYTES_PER_ELEMENT;
     const buffer: unknown = entry.data;
-    // Measured through a view: a buffer can claim another `byteLength`.
-    if (
-      !(buffer instanceof ArrayBuffer) ||
-      new Uint8Array(buffer).length !== bytes
-    ) {
+    if (!(buffer instanceof ArrayBuffer) || byteLengthOf(buffer) !== bytes) {
       fail(`field "${name}" data must be an ArrayBuffer of ${bytes} bytes`);
     }
     data.set(name, buffer);
