@@ -55,7 +55,8 @@ behaviour and its limits.
 A pushed batch covers only its own span. If a feed drops for a while, the bars it missed stay
 uncovered, and a fetching `get` over that stretch fills them. Note that a put without a range claims its own span, from
 its first to its last timestamp: a batch that skips bars between those two confirms the skipped slots as
-gaps. Push one bar, or one unbroken run of bars, per batch.
+gaps. Push one bar, or one unbroken run of bars, per batch. (A hole of 8,388,608 or more slots, 16 years of
+1-minute bars, is not confirmed: it is more likely a timestamp in the wrong unit.)
 
 <figure class="demo-video">
   <video autoplay muted loop playsinline controls width="960" height="600" aria-describedby="demo-reconnect" style="width: 100%; height: auto">

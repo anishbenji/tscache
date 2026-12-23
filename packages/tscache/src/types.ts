@@ -351,8 +351,9 @@ export interface PutBatch {
 export interface PutOptions {
   /**
    * Authority range; must contain all batch timestamps. Flanks without points
-   * become CONFIRMED real gaps. Default: the batch's own span (N3). A range
-   * that is not on the grid covers only the grid points inside it (N13).
+   * become CONFIRMED real gaps. Default: the batch's own span, without holes of
+   * 8,388,608 or more slots in a row, which stay unknown (N3). A range that is
+   * not on the grid covers only the grid points inside it (N13).
    */
   range?: Range;
 }

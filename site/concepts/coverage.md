@@ -67,7 +67,9 @@ fetch that never settles holds every read that needs one of its slots, so a fetc
 `put` writes points without a fetcher. What it claims:
 
 - **Without `options.range`**, the batch's own span, from its first to its last timestamp. It adds or
-  overwrites the points it carries and removes nothing. This is safe for streaming appends.
+  overwrites the points it carries and removes nothing. This is safe for streaming appends. A hole
+  between two of its points of 8,388,608 slots or more (16 years of 1-minute bars) is not claimed, so
+  one timestamp in the wrong unit does not mark everything up to it as empty.
 - **With `options.range`**, that whole range, which must contain every timestamp of the batch. Slots in
   it without a point become confirmed gaps, and points already inside it that the batch does not carry
   are removed: afterwards the range holds exactly the batch's points. A range that is not on the grid
