@@ -15,6 +15,7 @@
 //   bun scripts/test-clocks.ts           checks the repository
 //   bun scripts/test-clocks.ts <files>   checks those files
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 export interface Rule {
@@ -89,9 +90,8 @@ export function retriesSet(config: string): boolean {
 }
 
 /** The test files git knows: unit tests, the Playwright suites and their pages. */
-function testFiles(): string[] {
-  const listed = Bun.spawnSync([
-    "git",
+export function testFiles(): string[] {
+  const listed = execFileSync("git", [
     "ls-files",
     "--",
     "packages/*/test/**",
@@ -104,7 +104,7 @@ function testFiles(): string[] {
     "e2e/**",
   ]);
   return (
-    listed.stdout
+    listed
       .toString()
       .split("\n")
       .filter((file) => /\.(ts|tsx|js|mjs)$/.test(file))

@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { check, retriesSet } from "./test-clocks";
+import { check, retriesSet, testFiles } from "./test-clocks";
 
 const rules = (text: string) => check("t.test.ts", text).map((f) => f.rule);
 
 describe("test-clocks", () => {
+  it("reads the script tests, in the folder itself and in one below", () => {
+    expect(testFiles()).toEqual(
+      expect.arrayContaining([
+        "scripts/bench.test.ts",
+        "scripts/demo/lines.test.ts",
+        "site/scripts/check-mermaid.test.ts",
+      ]),
+    );
+  });
+
   it("finds wall-clock reads, self-timing and sleeps", () => {
     expect(rules("const t = Date.now();")).toEqual(["wall clock"]);
     expect(rules("const d = new Date();")).toEqual(["wall clock"]);

@@ -1,6 +1,6 @@
 # Step 192 — tests that could not fail, and gaps the audit found
 
-Branch: `chore/192-test-gaps` · Reviewer: GPT-6.2 Sol (high) · Rounds: 0 · Status: in review · Verdict after triage: pending
+Branch: `chore/192-test-gaps` · Reviewer: GPT-6.2 Sol (high) · Rounds: 1 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
@@ -30,9 +30,20 @@ Branch: `chore/192-test-gaps` · Reviewer: GPT-6.2 Sol (high) · Rounds: 0 · St
 
 ## The clock check
 
-`scripts/test-clocks.ts` skipped 11 test files: without `:(glob)`, Git's `**/` in a path pattern needs a folder between the slashes. It now reads them, and they are clean.
+`scripts/test-clocks.ts` skipped 11 test files: without `:(glob)`, Git's `**/` in a path pattern needs a folder between the slashes. It now reads them, and they are clean; a test checks which files it finds.
 
 One item of the approved list was dropped: the 120 ms sleep in `client.test.ts` already carries a `clock-ok` reason that holds.
+
+## Round 1 (`cf3c9bc9`): merge after fixes
+
+All four findings were right. For each, the fault was put into the source: the test as it was let it through, and the test as it is now fails.
+
+| #    | Sev | Finding                                                                                                                             | Decision | Resolution                                                                                                                                                                                                     |
+| ---- | --- | ----------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1-1 | P1  | The memory property test compares points only in the range that a step reads, so a lost point elsewhere can pass as a confirmed gap | accepted | After each step it also compares every covered point, through the cache's state below the engine, which is no use of a page. With coverage left behind by one eviction, all three seeds fail; before, none did |
+| R1-2 | P1  | The test of a clear during a get passes when the answer from before the clear is kept                                               | accepted | It asserts both requests: the missing part, then the whole range                                                                                                                                               |
+| R1-3 | P1  | The test of a load that runs out of memory uses copied pages, and the persister's are adopted                                       | accepted | It runs for both                                                                                                                                                                                               |
+| R1-4 | P1  | The clock check's file patterns have no test                                                                                        | accepted | One test: a file directly in each script folder, and one a folder below. The check lists files through Node, so that Vitest can run it                                                                         |
 
 ## Decision concerns
 

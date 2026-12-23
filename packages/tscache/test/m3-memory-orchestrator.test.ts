@@ -202,6 +202,12 @@ describe("M3 orchestration and engine-level RPC contracts", () => {
     e.clear("a");
     gate.resolve();
     const result = await pending;
+    // What was asked before the clear is dropped (N29), so all of it is asked
+    // again, not only what the clear took.
+    expect(requests.map(({ range }) => range)).toEqual([
+      span(3, 7),
+      span(0, 7),
+    ]);
     expect([...result.timestamps]).toEqual(times(0, 7));
     expect(result.misses).toEqual([]);
     expect(e.memoryStats()).toMatchObject({

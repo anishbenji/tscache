@@ -394,17 +394,20 @@ describe("M3 engine contracts (design §5 tests 1–12)", () => {
       redraw();
       // A read is a use, so a step reads only its own range: reading every
       // range each time would give every step the same order of use, and so
-      // the same evictions. `coverage` is no use and looks at the whole.
+      // the same evictions. `coverage` and the cache's state below the engine
+      // are no use, so they look at the whole.
       const check = (range: Range) => {
         const where = `seed=${seed}, range=${range.start}..${range.end}`;
-        const a = bounded.get("a", range);
-        const b = reference.get("a", range);
+        const all = span(-8, 15);
+        const read = bounded.get("a", range);
+        reference.get("a", range);
+        const a = cacheStateOf(bounded, "a").get(all);
+        const b = cacheStateOf(reference, "a").get(all);
         const rows = (r: GetResult) =>
           new Map([...r.timestamps].map((t, i) => [t, r.fields.value?.[i]]));
         const [inA, inB] = [rows(a), rows(b)];
-        const all = span(-8, 15);
         const known = reference.coverage("a", all);
-        for (const part of [...a.coverage, ...bounded.coverage("a", all)]) {
+        for (const part of [...read.coverage, ...a.coverage]) {
           expect(
             known.some((r) => r.start <= part.start && part.end <= r.end),
             where,
@@ -418,7 +421,13 @@ describe("M3 engine contracts (design §5 tests 1–12)", () => {
             where,
           ).toEqual(slots.map((slot) => inB.get(slot)));
         }
-        expect(a.misses.every((miss) => miss.reason === "uncached")).toBe(true);
+        const got = rows(read);
+        for (const part of read.coverage)
+          for (const slot of times(part.start, part.end))
+            expect(got.get(slot), where).toBe(inB.get(slot));
+        expect(read.misses.every((miss) => miss.reason === "uncached")).toBe(
+          true,
+        );
       };
       // Guaranteed eviction before random operations (no vacuous subset property).
       for (const e of [bounded, reference])
