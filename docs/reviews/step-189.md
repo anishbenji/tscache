@@ -1,10 +1,10 @@
 # Step 189 — the push-email test that failed every flake hunt
 
-Branch: `fix/189-push-email-test` · Reviewer: GPT-6.2 Sol (high) · Rounds: 0 · Status: in review · Verdict after triage: pending
+Branch: `fix/189-push-email-test` · Reviewer: GPT-6.2 Sol (high) · Rounds: 1 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- One test in `scripts/check-push-email.test.ts`, "passes a large clean history, beyond the default output buffer". No product code and no script changes.
+- One test in `scripts/check-push-email.test.ts`, "passes a large clean history, beyond the default output buffer", and since round 1 the check of git's result in `scripts/check-push-email.ts`. No product code changes.
 - Changelog: none; nothing a user of the package sees.
 
 ## Cause
@@ -25,6 +25,12 @@ The limit of 5 s and the 26,000 commits stay. With either `maxBuffer` of `check-
 | This Mac, runs alternated under a load average of 45 (4 each) | 1.8 to 5.4 s | 0.6 to 1.3 s |
 | GitHub, every core busy, this file alone, 20 runs             | not measured | 1.0 to 1.5 s |
 | GitHub, every core busy, every Vitest file, 5 runs            | 5.5 to 6.3 s | 1.0 to 1.3 s |
+
+## Round 1 (`59b3673c`): merge after fixes
+
+| #    | Sev | Finding                                                                                                                                        | Decision | Resolution                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R1-1 | P1  | With the `git log` limit removed, git can exit before the runtime ends it: status 0 beside the error `ENOBUFS`, so the test could pass by luck | accepted | Older than this step. It never happened with git here (50 runs of the script, about 1,440 direct calls), but `dd` writing 1,066,000 bytes at once ended with status 0 beside `ENOBUFS` in most runs under Bun and many under Node, so it is possible. The script now also refuses when the runtime reports an error, which it always does for output over the limit, so neither the check nor its test depends on who is first |
 
 ## Decision concerns
 
