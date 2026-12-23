@@ -1,10 +1,10 @@
 # Step 190 — tests that repeat others or guard nothing that matters
 
-Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 7 · Status: in review · Verdict after triage: pending
+Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 8 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- Removes tests from 116 files, about 7,831 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
+- Removes tests from 110 files, about 7,233 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
 - Removes `heldTables` and the `onFloorStep` hook of `packages/tscache/src/grid.ts`: only removed tests used them. Three constants are no longer exported.
 - The model test and the fault test of the cache run fewer seeds (800 to 200, and four starts to two). Every check below ran with these fewer seeds.
 - Changelog: none; nothing a user of the package sees.
@@ -114,6 +114,18 @@ Again every accepted finding was confirmed as fixed, and no rejected one came ba
 
 With that one message replaced, only the restored test fails in the whole suite.
 
+## Round 8 (`98bd32a7`): merge after fixes
+
+Three of the four files that this round names had drawn a finding before. Going on case by case would only have found the next one, so each file that drew findings in two rounds is now as it is on `main`, and so is `block-review.test.ts`: `persister-quota`, `perf/gate`, `deploy-skew-rpc`, `persist-clear-disk` and `calendar-load-review`. About 600 lines are back. The rejections of R3-5 and R6-3 no longer matter, as their tests are back too.
+
+| #    | Sev | Finding                                                                               | Decision | Resolution                          |
+| ---- | --- | ------------------------------------------------------------------------------------- | -------- | ----------------------------------- |
+| R8-1 | P1  | Nothing tests an ordinary flush that the browser refuses with its own quota exception | accepted | Back with `persister-quota.test.ts` |
+| R8-2 | P1  | Nothing tests that a restore without a memory budget counts no bytes                  | accepted | Back with `block-review.test.ts`    |
+| R8-3 | P1  | Nothing tests a worker URL in an init that is not a string                            | accepted | Back with `deploy-skew-rpc.test.ts` |
+| R8-4 | P1  | Nothing tests that a dedicated worker's init names no worker URL                      | accepted | The same                            |
+| R8-5 | P1  | Nothing tests a `Perf-Accepted` trailer on a branch behind `main`                     | accepted | Back with `perf/gate.test.ts`       |
+
 ## Kept on purpose
 
 - Tests with rigged input (a getter that changes its answer, a revoked proxy) for guards that stay in the code: they are the only tests of those guards.
@@ -146,7 +158,6 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `integrations/test/vue.test.ts`                    |    42 |          | `vue`                                                                                                       |                                        |
 | `batch-realms.test.ts`                             |    25 |          | `hostile-values`                                                                                            |                                        |
 | `batch.test.ts`                                    |     5 | yes      |                                                                                                             | internals, not behaviour               |
-| `block-review.test.ts`                             |    52 |          | `put-shrunk-buffer`                                                                                         | internals, not behaviour               |
 | `bounds.test.ts`                                   |    48 |          | `grid`, `grid.precision`, `grid.snap-in`                                                                    |                                        |
 | `bundler-hints.test.ts`                            |    21 |          |                                                                                                             | internals, not behaviour               |
 | `cache-failures.test.ts`                           |   138 |          | `cache-faults-property`, `cache-model-property`                                                             |                                        |
@@ -163,7 +174,6 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `calendar-events-review.test.ts` (file)            |    90 |          |                                                                                                             | no real cost                           |
 | `calendar-grid.test.ts`                            |    24 | yes      | `calendar-grid`                                                                                             | internals, not behaviour               |
 | `calendar-held-grids.test.ts`                      |    10 |          |                                                                                                             | no real cost                           |
-| `calendar-load-review.test.ts`                     |    79 |          |                                                                                                             | no real cost                           |
 | `calendar-round1-fill.test.ts` (file)              |    68 |          |                                                                                                             | no real cost                           |
 | `calendar-round1-rejected.test.ts` (file)          |    80 |          | `calendar-held-grids`                                                                                       | no real cost                           |
 | `calendar-round1-tables.test.ts` (file)            |    68 |          | `calendar-grid-cost`, `calendar-security-review`                                                            | no real cost                           |
@@ -176,7 +186,6 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `deploy-skew-entry.test.ts`                        |    98 |          | `deploy-skew-rpc`, `generations`                                                                            |                                        |
 | `deploy-skew-features.test.ts`                     |    32 |          | `m7-change-rpc`, `rpc`                                                                                      |                                        |
 | `deploy-skew-late-event.test.ts`                   |   146 |          | `deploy-skew-late-event`, `startup-delivery-rules`                                                          | no real cost                           |
-| `deploy-skew-rpc.test.ts`                          |   335 |          | `deploy-skew-rpc`                                                                                           | internals, not behaviour; no real cost |
 | `dev-warnings.test.ts`                             |    16 |          | `dev-warnings`                                                                                              |                                        |
 | `emitter.test.ts`                                  |    22 | yes      | `emitter`, `engine-events`                                                                                  |                                        |
 | `engine-e2e.test.ts`                               |    22 | yes      | `engine-e2e`, `engine-listeners`                                                                            |                                        |
@@ -205,10 +214,8 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `orchestrator-plan.test.ts`                        |    58 | yes      | `orchestrator-plan`                                                                                         | internals, not behaviour               |
 | `orchestrator-subtraction.test.ts`                 |    50 | yes      | `orchestrator`, `orchestrator-subtraction`                                                                  | internals, not behaviour               |
 | `orchestrator.test.ts`                             |   576 |          | `orchestrator`, `orchestrator-plan`, `orchestrator-subtraction`                                             |                                        |
-| `perf/gate.test.ts`                                |    57 |          |                                                                                                             | no real cost                           |
 | `perf/persist.test.ts`                             |    56 |          | `m3-memory-persistence`, `persister-flush`, `persister-load`                                                |                                        |
 | `perf/setups.test.ts` (file)                       |    55 |          |                                                                                                             | internals, not behaviour               |
-| `persist-clear-disk.test.ts`                       |    27 |          | `persist-clear-disk`                                                                                        | no real cost                           |
 | `persist-clear-only.test.ts`                       |    37 |          | `persist-clear-only`                                                                                        |                                        |
 | `persist-deploy-skew.test.ts`                      |   109 | yes      | `persist-deploy-skew`, `persist-supersede-choices`                                                          |                                        |
 | `persist-hosted.test.ts`                           |   115 |          | `persist-hosted`, `persist-hosted-supersede-orders`, `persister-quota`                                      |                                        |
@@ -218,7 +225,6 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `persister-deferred-cleanup.test.ts`               |   100 |          | `persister-deferred-cleanup`, `persister-supersede-orders`                                                  |                                        |
 | `persister-flush.test.ts`                          |    30 | yes      | `persister-clearall`                                                                                        |                                        |
 | `persister-load.test.ts`                           |    35 | yes      | `persister-load`, `persister-quota`                                                                         |                                        |
-| `persister-quota.test.ts`                          |    47 | yes      | `persister-clearall`, `persister-load`, `persister-quota`                                                   |                                        |
 | `persister-supersede-deletions.test.ts`            |    26 | yes      | `persister-supersede-deletions`                                                                             | no real cost                           |
 | `persister-supersede.test.ts`                      |    87 | yes      | `persister-supersede-deletions`                                                                             |                                        |
 | `put-block-edges.test.ts`                          |    53 |          | `fast-put-contract`                                                                                         | no real cost                           |

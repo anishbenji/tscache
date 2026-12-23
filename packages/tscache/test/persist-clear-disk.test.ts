@@ -111,6 +111,21 @@ describe("clearDisk (§4.10.7, N66)", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it("a clear that commits after the deadline leaves the connection closed once", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const { store, close } = seeded();
+    const gate = store.gate("clearAll");
+    const cleared = tracked(clearDisk(async () => store));
+    await gate.entered;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(cleared.done).toBe(true);
+    expect(close).toHaveBeenCalledTimes(1);
+    gate.release();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(clearCalls(store)).toBe(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it("a call made after its deadline opens nothing", async () => {
     vi.useFakeTimers({ now: 0 });
     await vi.advanceTimersByTimeAsync(5000);
@@ -150,6 +165,18 @@ describe("clearDisk (§4.10.7, N66)", () => {
     expect(clearCalls(store)).toBe(0);
     expect(close).toHaveBeenCalledTimes(1);
     expect(store.records("persist").pages).toHaveLength(1);
+  });
+
+  it("the deadline counts from startedAt", async () => {
+    vi.useFakeTimers({ now: 0 });
+    await vi.advanceTimersByTimeAsync(3000);
+    const { store } = seeded();
+    store.fail("clearAll", Number.POSITIVE_INFINITY);
+    const cleared = tracked(clearDisk(async () => store, { startedAt: 0 }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(cleared.done).toBe(true);
+    // Attempts at 3000 and 4000 ms: 5000 ms from startedAt.
+    expect(clearCalls(store)).toBe(2);
   });
 
   it.each([

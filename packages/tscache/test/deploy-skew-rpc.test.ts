@@ -601,6 +601,71 @@ describe("15: the superseded event (N129, N132)", () => {
       await connect(server, gated.module);
       expect(later).toEqual([gated.module]);
     });
+
+    it(`a module whose first loading port is ${end} during the import is the one the first init-ok announces (R6-3)`, async () => {
+      const firsts: (string | undefined)[] = [];
+      const later: string[] = [];
+      const server = new RpcServer(
+        new Engine(),
+        LIB_VERSION,
+        undefined,
+        undefined,
+        {
+          onFirstInit: (fetcher) => firsts.push(fetcher),
+          onFirstFetcher: (fetcher) => later.push(fetcher),
+        },
+      );
+      const gated = gatedModule(`first-${end}`);
+      const joiner = joining(server, gated.module);
+      await joiner.arrived;
+      await joiner.end(end);
+      gated.release();
+      await gated.loaded;
+      const bare = await connect(server);
+      await barrier(bare.client);
+      expect(firsts).toEqual([gated.module]);
+      expect(later).toEqual([]);
+    });
+  }
+
+  for (const first of [false, true]) {
+    it(`an unnamed worker whose ${first ? "first" : "later"} loading port detaches during the import answers a later peer of another module with it, and its tabs hear superseded (R6-3)`, async () => {
+      const bus = fakeChannels();
+      const old = shared(bus, { startedAt: 1 });
+      const gated = gatedModule(`peer-${String(first)}`);
+      let bare: Awaited<ReturnType<typeof connect>> | undefined;
+      if (!first) bare = await connect(old.server);
+      const joiner = joining(old.server, gated.module);
+      await joiner.arrived;
+      await joiner.end("detached");
+      gated.release();
+      await gated.loaded;
+      bare ??= await connect(old.server);
+      await barrier(bare.client);
+      const before = bus.posts.length;
+      const peer = shared(bus, {
+        startedAt: 2,
+        name: `tscache:${LIB_VERSION}:${moduleB}`,
+      });
+      const named = await connect(peer.server, moduleB);
+      await barrier(bare.client);
+      await barrier(named.client);
+      const announced = bus.posts.slice(0, before);
+      expect(announced.map((m) => m.t)).toEqual(["announce"]);
+      if (first) {
+        expect(announced[0]).toMatchObject({
+          fetcher: new URL(gated.module, workerUrl).href,
+        });
+      } else expect(announced[0]).not.toHaveProperty("fetcher");
+      const after = bus.posts.slice(before);
+      expect(after.map((m) => m.t)).toEqual(["announce", "present"]);
+      expect(after[1]).toMatchObject({
+        t: "present",
+        fetcher: new URL(gated.module, workerUrl).href,
+      });
+      expect(bare.events).toEqual([supersededEvt(LIB_VERSION)]);
+      expect(named.events).toEqual([]);
+    });
   }
 
   it("two tabs with one key share a worker, and a tab without a fetcher beside them supersedes nobody", async () => {
@@ -619,6 +684,85 @@ describe("15: the superseded event (N129, N132)", () => {
 });
 
 describe("16: clearAll across workers (N135)", () => {
+  it("E: clearAll from another worker ends the receiving worker's auth episode (step 142)", async () => {
+    const bus = fakeChannels();
+    const store = new MemoryStore();
+    const sender = shared(bus, {}, store);
+    const receiver = shared(bus, {}, store);
+    const a = await connect(sender.server);
+    const b = await connect(receiver.server, refusingModule, "session-a");
+    await b.client.request("cache", plain);
+    const range = { start: 0, end: 0 };
+    expect(
+      await b.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    const refusal = {
+      t: "evt",
+      scope: "client",
+      event: "authInvalid",
+      payload: {
+        error: { name: "Error", message: "401" },
+        context: "session-a",
+      },
+    };
+    expect(b.events.filter(({ event }) => event === "authInvalid")).toEqual([
+      refusal,
+    ]);
+
+    await a.client.request("clearAll", {});
+    await barrier(b.client);
+    expect(b.events.map(({ event }) => event)).toContain("cacheCleared");
+
+    const c = await connect(receiver.server);
+    await barrier(c.client);
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([]);
+
+    expect(
+      await c.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([
+      refusal,
+    ]);
+  });
+
+  it("E2: the relayed clearAll ends the receiving worker's auth episode before its disk clear settles (step 142, R4-1)", async () => {
+    const bus = fakeChannels();
+    // The receiver's own store, so its gate holds only the receiver's disk clear.
+    const receiverStore = new MemoryStore();
+    const sender = shared(bus, {}, new MemoryStore());
+    const receiver = shared(bus, {}, receiverStore);
+    const a = await connect(sender.server);
+    const b = await connect(receiver.server, refusingModule, "session-a");
+    await b.client.request("cache", plain);
+    const range = { start: 0, end: 0 };
+    expect(
+      await b.client.request("get", { cacheId: plain.id, range }),
+    ).toMatchObject({ misses: [{ range, reason: "auth-pending" }] });
+    expect(b.events.map(({ event }) => event)).toContain("authInvalid");
+
+    const gate = receiverStore.gate("clearAll");
+    await a.client.request("clearAll", {});
+    await gate.entered;
+    // The receiver's disk clear is held open.
+    await barrier(b.client);
+    expect(b.events.map(({ event }) => event)).toContain("cacheCleared");
+
+    const c = await connect(receiver.server);
+    await barrier(c.client);
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([]);
+
+    gate.release();
+    // The receiver relays once its disk clear settled: two posts of the
+    // sender's, one of the receiver's.
+    await vi.waitFor(
+      () =>
+        expect(bus.posts.filter(({ t }) => t === "clearAll")).toHaveLength(3),
+      { timeout: 4000, interval: 1 },
+    );
+    await barrier(c.client);
+    expect(c.events.filter(({ event }) => event === "authInvalid")).toEqual([]);
+  });
+
   it("E3: auth is valid again at the relayed clearAll's memory clear, before its disk clear settles (step 142, R8-3)", async () => {
     // Codex round 8, R8-3: E2 checks that the refusal is forgotten; this
     // checks that fetching resumes too, while the disk clear is still held.
@@ -914,6 +1058,30 @@ describe("17: hello.lib (N136)", () => {
   }
 
   it.each([
+    { lib: "0.1.0", kept: "0.1.0" },
+    { lib: "99.0.0", kept: "99.0.0" },
+    { lib: undefined, kept: undefined },
+    { lib: 7, kept: undefined },
+    { lib: { toString: null }, kept: undefined },
+  ])(
+    "the port client keeps $lib as $kept, and the handshake does not act on it",
+    async ({ lib, kept }) => {
+      const client = await PortClient.connect(helloWith(lib));
+      open.push(client);
+      expect(client.lib).toBe(kept);
+      // Today's features, whatever the lib; and the connection works.
+      expect([...client.features].sort()).toEqual([
+        "cacheChanged",
+        "calendar-grid",
+        "memoryBudget",
+      ]);
+      await expect(client.request("cache", plain)).resolves.toMatchObject({
+        id: "plain",
+      });
+    },
+  );
+
+  it.each([
     { lib: "0.1.0", text: "is tscache 0.1.0" },
     { lib: "99.0.0", text: "is tscache 99.0.0" },
     { lib: undefined, text: "reports no version" },
@@ -997,6 +1165,50 @@ describe("17: hello.lib (N136)", () => {
 describe("31: budget and stats on a superseded worker (N88, N101, N103)", () => {
   const stats = (client: PortClient) =>
     client.request("memoryStats", {}) as Promise<MemoryStats>;
+
+  it("an engine without a budget and without a cache still takes one; any other answers the budget in force", async () => {
+    const a = shared(fakeChannels());
+    const a1 = await connect(a.server);
+    a.server.supersede({ lib: "9.9.9" });
+    const budget = 4 * PAGE_BYTES;
+    expect(await a1.client.request("memoryBudget", { bytes: budget })).toEqual({
+      budget,
+    });
+    expect(await a1.client.request("memoryBudget", { bytes: 1 })).toEqual({
+      budget,
+    });
+
+    const b = shared(fakeChannels());
+    const b1 = await connect(b.server);
+    await b1.client.request("cache", plain);
+    b.server.supersede({ lib: "9.9.9" });
+    expect(await b1.client.request("memoryBudget", { bytes: budget })).toEqual(
+      {},
+    );
+  });
+
+  it("memoryStats answers after the stop what it answered before, and the client's budget warning is unchanged", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { server } = shared(fakeChannels());
+    installOneWorker(server);
+    const budget = 4 * PAGE_BYTES;
+    const first = await make({ workerUrl, memoryBudget: budget });
+    const cache = await first.cache(config());
+    await cache.put(batch([0, 4]));
+    const before = await first.memoryStats();
+    expect(before).toMatchObject({ budget, bytes: 2 * PAGE_BYTES });
+
+    server.supersede({ lib: "9.9.9" });
+    expect(await first.memoryStats()).toEqual(before);
+    expect(warn).not.toHaveBeenCalled();
+    const second = await make({ workerUrl, memoryBudget: PAGE_BYTES });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain(
+      `memoryBudget ${PAGE_BYTES} is not in force`,
+    );
+    expect(await second.memoryStats()).toEqual(before);
+  });
 
   it("neither op waits for a loading persistence chunk, a clearAll in progress or a clear from the channel", async () => {
     const engine = new Engine({ memoryBudget: 4 * PAGE_BYTES });
@@ -1148,6 +1360,14 @@ describe("36: the refusal's code across the port (N141)", () => {
         error: { name: "ConfigError", message, code: "fetcher-conflict" },
       },
     ]);
+    // A client from before the code rebuilds it from the name and the
+    // message alone: the same class, and its prefix check still holds.
+    const wire = (replies[0] as { error: WireError }).error;
+    const old = new ConfigError(wire.message);
+    expect(old.name).toBe(wire.name);
+    expect(old.message.startsWith("this worker already runs fetcher")).toBe(
+      true,
+    );
   });
 
   it("createClient rejects with the coded ConfigError and does not fall back", async () => {
@@ -1170,6 +1390,11 @@ describe("36: the refusal's code across the port (N141)", () => {
     {
       wire: { name: "ConfigError", message: "m", code: "later" },
       code: undefined,
+    },
+    { wire: { name: "ConfigError", message: "m", code: 7 }, code: undefined },
+    {
+      wire: { name: "ConfigError", message: "m", code: "fetcher-conflict" },
+      code: "fetcher-conflict",
     },
   ])("rebuilds $wire with code $code", ({ wire, code }) => {
     const error = fromWireError(wire as WireError);
@@ -1220,6 +1445,41 @@ describe("37: the constructor URL across the port", () => {
     return { server, firsts };
   }
 
+  it.each([
+    ["with a constructor URL", { script: "https://app.example/worker-v1.js" }],
+    ["without a constructor URL", {}],
+  ] as const)("37a: sends init %s", async (_label, init) => {
+    const { port1, port2 } = new MessageChannel();
+    const received = deferred<Init>();
+    port1.addEventListener(
+      "message",
+      (event) => {
+        received.resolve((event as MessageEvent).data as Init);
+        port1.postMessage({ t: "init-ok" });
+      },
+      { once: true },
+    );
+    port1.start();
+    open.push({ dispose: () => port1.close() });
+    const options: Pick<Init, "fetcher"> & { script?: string } = init;
+    const connecting = PortClient.connect(port2 as MessagePortLike, options);
+    port1.postMessage({
+      t: "hello",
+      protocol: PROTOCOL_VERSION,
+      lib: LIB_VERSION,
+      clientId: "c1",
+    } satisfies Hello);
+    open.push(await connecting);
+
+    const message = await received.promise;
+    expect(message).toStrictEqual({
+      t: "init",
+      protocol: PROTOCOL_VERSION,
+      ...init,
+    });
+    if (!("script" in init)) expect("script" in message).toBe(false);
+  });
+
   it("37b: reports the first constructor URL once", async () => {
     const { server, firsts } = reportingServer();
     expect(await rawInit(server, { script: firstUrl })).toEqual({
@@ -1229,6 +1489,20 @@ describe("37: the constructor URL across the port", () => {
       t: "init-ok",
     });
     expect(firsts).toEqual([[undefined, firstUrl]]);
+  });
+
+  it.each([
+    { label: "a number", script: 42 },
+    { label: "null", script: null },
+    { label: "an object", script: {} },
+    { label: "an explicit undefined", script: undefined },
+  ])("37c: treats $label as absent", async ({ script }) => {
+    const { server, firsts } = reportingServer();
+    expect(await rawInit(server, { script })).toEqual({ t: "init-ok" });
+    expect(await rawInit(server, { script: secondUrl })).toEqual({
+      t: "init-ok",
+    });
+    expect(firsts).toEqual([[undefined, undefined]]);
   });
 
   it("37d: ignores the constructor URL of a refused init", async () => {
@@ -1380,6 +1654,41 @@ describe("40: the page resolves the constructor URL", () => {
     );
     expect(inits).toHaveLength(1);
     expect(inits[0]).not.toHaveProperty("script");
+  });
+
+  // Implementer tests (round 1 of step 158, F4): outside an HTML document,
+  // createElement("a") makes an element with no namespace, whose href is a
+  // plain property; the anchor is made in the XHTML namespace instead.
+  it("40i: resolves a relative URL in a document that is not HTML", async () => {
+    vi.stubGlobal("document", {
+      baseURI: "https://app.example/app/page",
+      // An SVG document's element: href returns what was assigned.
+      createElement: () => ({ href: "" }),
+      createElementNS(namespace: string, tag: string) {
+        expect([namespace, tag]).toEqual(["http://www.w3.org/1999/xhtml", "a"]);
+        let href = "";
+        return {
+          get href() {
+            return href;
+          },
+          set href(value: string) {
+            href = new URL(value, "https://app.example/app/page").href;
+          },
+        };
+      },
+    });
+    const inits: Init[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits);
+    expect((await make({ workerUrl: "../dist/worker.js" })).mode).toBe(
+      "shared",
+    );
+    expect(inits).toEqual([
+      {
+        t: "init",
+        protocol: PROTOCOL_VERSION,
+        script: "https://app.example/dist/worker.js",
+      },
+    ]);
   });
 
   // Implementer test (round 1 of step 158, F3): a Trusted Types default
@@ -1574,6 +1883,32 @@ describe("40: the page resolves the constructor URL", () => {
     expect(conversions).toBe(1);
     expect(urls).toEqual(["https://app.example/w.js"]);
     expect(inits).toEqual([{ t: "init", protocol: PROTOCOL_VERSION }]);
+  });
+
+  // Implementer test (security lane 5 of step 158): without native Trusted
+  // Types, markup such as a form named "trustedTypes" holding an input named
+  // "isScriptURL" makes the global's isScriptURL an object; calling it would
+  // throw and step down from the shared hosting.
+  it("40s: opens the shared hosting when trustedTypes.isScriptURL is not a function", async () => {
+    vi.stubGlobal("document", { baseURI: "https://app.example/app/page" });
+    vi.stubGlobal("trustedTypes", { isScriptURL: {} });
+    const inits: Init[] = [];
+    const urls: string[] = [];
+    installOneWorker(new RpcServer(new Engine(), LIB_VERSION), inits, urls);
+    const workerUrl = new URL("https://app.example/worker.js");
+    expect((await make({ workerUrl })).mode).toBe("shared");
+    expect(urls).toEqual([workerUrl.toString()]);
+    expect(inits).toEqual([
+      { t: "init", protocol: PROTOCOL_VERSION, script: workerUrl.toString() },
+    ]);
+  });
+
+  it("40d: omits script in the dedicated worker handshake", async () => {
+    const inits: Init[] = [];
+    installDedicatedWorker(inits);
+    expect((await make({ workerUrl })).mode).toBe("dedicated");
+    expect(inits).toHaveLength(1);
+    expect(inits[0]).not.toHaveProperty("script");
   });
 
   it("40e: supersedes the earlier worker when two constructor URLs redirect to one script", async () => {

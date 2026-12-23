@@ -127,6 +127,22 @@ it("compares and stores one copy of a column in shared memory", () => {
   expect(Array.from(state.get(range).fields.v ?? [])).toEqual(slots(16));
 });
 
+it("counts no bytes for a page it takes over without a memory budget", () => {
+  const source = cache();
+  source.put({ timestamps: slots(N), fields: { v: slots(N) } });
+  const records = structuredClone({
+    cache: cacheRecordOf(source),
+    pages: pageRecordsOf(source),
+  });
+  const bytes = vi.spyOn(DenseSegment.prototype, "bytes", "get");
+  const into = cache();
+  into.restore({ ...records, owned: true });
+  const reads = bytes.mock.calls.length;
+  bytes.mockRestore();
+  expect(reads).toBe(0);
+  expect(into.get(everything)).toEqual(source.get(everything));
+});
+
 it("reports the first bad timestamp without reading past it", () => {
   const timestamps = Object.defineProperty([0.5, ...slots(16)], 1, {
     get: () => {
@@ -353,6 +369,42 @@ it("shares no buffer between two pages that name the same one", () => {
   into.put({ timestamps: [3], fields: { v: [99] } });
   const got = into.get(everything).fields.v ?? [];
   expect([got[3], got[N + 3]]).toEqual([99, 3]);
+});
+
+describe("a column that changes length while the put reads another", () => {
+  it.each([
+    ["a short one", 4, "f64", Float64Array],
+    ["one of another dtype", 16, "f64", Float32Array],
+    ["a long one of its own dtype", 16, "i32", Int32Array],
+  ] as const)("rejects %s and keeps what is stored", (_, n, dtype, Values) => {
+    const state = new CacheState(
+      resolveCacheConfig({
+        id: "c",
+        interval: 1,
+        fields: { first: "f64", later: dtype },
+      }),
+    );
+    const range = { start: 0, end: n - 1 };
+    const fields = { first: slots(n), later: slots(n) };
+    state.put({ timestamps: slots(n), fields }, { range });
+    const size = n * Values.BYTES_PER_ELEMENT;
+    const buffer = resizable(size);
+    const first = Object.defineProperty(slots(n), 0, {
+      get: () => {
+        buffer.resize(size / 2);
+        return 0;
+      },
+    });
+    const batch = {
+      timestamps: slots(n),
+      fields: { first, later: new Values(buffer).fill(5) },
+    };
+    expect(() => state.put(batch, { range })).toThrow(
+      expect.objectContaining({ code: "length-mismatch", offenderIndex: -1 }),
+    );
+    expect(Array.from(state.get(range).fields.later ?? [])).toEqual(slots(n));
+    expect(state.coverage(range)).toEqual([range]);
+  });
 });
 
 it("stops reading timestamps at the first that is no number", () => {

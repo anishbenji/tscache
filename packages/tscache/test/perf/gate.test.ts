@@ -426,6 +426,63 @@ describe("Perf-Accepted trailers in a pull request", () => {
     expect(acceptances(conflicting, git)).toEqual(new Map());
   });
 
+  it("is not voided by a merge whose only conflict is outside the source", async () => {
+    const { git, write } = await scratch();
+    write("README.md", "one\n");
+    write("packages/tscache/src/engine.ts", "a\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    git("checkout", "-q", "-b", "pr");
+    write("packages/tscache/src/engine.ts", "b\n");
+    write("README.md", "pr\n");
+    git(
+      "commit",
+      "-q",
+      "-am",
+      "perf: slower\n\nPerf-Accepted: read-year 1.3 a reason",
+    );
+    git("checkout", "-q", "main");
+    write("README.md", "main\n");
+    git("commit", "-q", "-am", "docs on main");
+    const tip = git("rev-parse", "HEAD");
+    git("checkout", "-q", "pr");
+    try {
+      git("merge", "-q", "--no-edit", "main");
+    } catch {
+      // A conflict in the README only.
+    }
+    write("README.md", "both\n");
+    git("commit", "-q", "-am", "merge main");
+    expect(acceptances(tip, git)).toEqual(new Map([["read-year", 1.3]]));
+  });
+
+  it("stands for a branch behind its base, against the base it contains", async () => {
+    const { git, commit } = await scratch();
+    commit("packages/tscache/src/engine.ts", "base");
+    git("checkout", "-q", "-b", "pr");
+    commit(
+      "packages/tscache/src/engine.ts",
+      "perf: slower\n\nPerf-Accepted: fill-month 1.2 a reason",
+    );
+    // Main moves on and the branch has not merged it: a local compare
+    // against main's tip.
+    git("checkout", "-q", "main");
+    const tip = commit("packages/tscache/src/other.ts", "main moves on");
+    git("checkout", "-q", "pr");
+    expect(acceptances(tip, git)).toEqual(new Map([["fill-month", 1.2]]));
+  });
+
+  it("is not voided by a later change outside the source", async () => {
+    const { git, commit } = await scratch();
+    const base = commit("packages/tscache/src/engine.ts", "base");
+    commit(
+      "packages/tscache/src/engine.ts",
+      "perf: slower put\n\nPerf-Accepted: put-page@bun 1.15 JSC only",
+    );
+    commit("README.md", "docs: say so");
+    expect(acceptances(base, git)).toEqual(new Map([["put-page@bun", 1.15]]));
+  });
+
   it("is voided by uncommitted source, which is what gets benchmarked", async () => {
     const { git, commit, write } = await scratch();
     const base = commit("packages/tscache/src/engine.ts", "base");
