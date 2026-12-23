@@ -232,8 +232,12 @@ describe("release", () => {
     );
   });
 
-  it("refuses a version the file already has, with or without brackets", () => {
-    for (const named of ["## [0.2.0] - 2026-11-17", "## v0.2.0"]) {
+  it("refuses a version the file already has, however its heading shows it", () => {
+    for (const named of [
+      "## [0.2.0] - 2026-11-17",
+      "## v0.2.0",
+      "## ![0.2.0](release.svg)",
+    ]) {
       const older = OLDER.replace("## [0.2.0] - 2026-11-17", named);
       expect(() =>
         release(

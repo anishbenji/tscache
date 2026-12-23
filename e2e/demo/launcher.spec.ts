@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { demoPorts } from "../../scripts/demo/catalog";
+import { STOPPING_LINE } from "../../scripts/demo/lines";
 import { apps as APPS } from "../examples/apps";
 
 // The launcher (scripts/demo.ts) on its own. Every way out stops every
@@ -438,20 +439,23 @@ test("an interrupted recorder stops Chromium and the demo while it records", asy
 });
 
 /**
- * Stands in for ffmpeg: writes its output path (the last argument). The first
- * two of a scenario's three conversions end at once. The last, the GIF,
- * records its pid and runs until it is stopped, and then succeeds, as one that
- * had just finished does: only the recorder's own checks still stand between
- * the signal and the media.
+ * Stands in for ffmpeg: notes the kind of file it writes, and writes it. The
+ * conversion to FAKE_FFMPEG_HOLD records its pid and runs until it is
+ * stopped, and then succeeds, as one that had just finished does: only the
+ * recorder's own checks still stand between the signal and what follows. Left
+ * alone it outlasts the test, but not for long, if the test times out.
  */
 const SLOW_FFMPEG = `#!/usr/bin/env bun
+import { appendFileSync } from "node:fs";
+const { FAKE_FFMPEG_DIR: dir, FAKE_FFMPEG_HOLD: hold } = process.env;
 const output = process.argv[process.argv.length - 1];
+const kind = output.split(".").pop();
+appendFileSync(\`\${dir}/kinds\`, \`\${kind} \`);
 await Bun.write(output, "converted");
-if (!output.endsWith(".gif")) process.exit(0);
+if (kind !== hold) process.exit(0);
 process.on("SIGTERM", () => process.exit(0));
-await Bun.write(\`\${process.env.FAKE_FFMPEG_DIR}/ffmpeg.pid\`, String(process.pid));
-// Past the test's own limit, so only a stop ends it in time.
-await Bun.sleep(600_000);
+await Bun.write(\`\${dir}/ffmpeg.pid\`, String(process.pid));
+await Bun.sleep(130_000);
 `;
 
 /**
@@ -629,6 +633,8 @@ test("a launcher whose app port is taken during the build refuses that app, and 
     // never printed its hub line.
     expect(output).toContain("reference-vanilla: vite preview exited");
     expect(output).not.toContain("tscache demo hub:");
+    // What tells the recorder that the demo's ports are being given up.
+    expect(output).toContain(STOPPING_LINE);
     // Neither the launcher nor the recorder sent that port anything.
     expect(backend.requests()).toEqual([]);
     const recorded = recordedAppPort(hub);
@@ -644,65 +650,72 @@ test("a launcher whose app port is taken during the build refuses that app, and 
   }
 });
 
-test("a recorder stopped during its last conversion leaves the media as they were and stops ffmpeg", async () => {
-  test.setTimeout(120_000);
-  const hub = await freePorts();
-  const apps = appPortsAfter(hub);
-  const temp = await mkdtemp(join(tmpdir(), "tscache-record-tmp-"));
-  const fake = await mkdtemp(join(tmpdir(), "tscache-record-ffmpeg-"));
-  const media = await mkdtemp(join(tmpdir(), "tscache-record-media-"));
-  const ffmpeg = join(fake, "ffmpeg");
-  await writeFile(ffmpeg, SLOW_FFMPEG, { mode: 0o755 });
-  const files = mediaFiles(media, CONVERSION.name);
-  await mkdir(join(media, "docs/media"), { recursive: true });
-  await mkdir(join(media, "site/public/media"), { recursive: true });
-  for (const file of files) await writeFile(file, PREVIOUS);
-  let launched: Launch | undefined;
-  let converting: number | undefined;
-  try {
-    launched = launch(
-      hub,
-      ["--reuse-builds", "--only", CONVERSION.name],
-      {
-        ...CONVERSION.env,
-        RECORD_FFMPEG: ffmpeg,
-        RECORD_MEDIA_ROOT: media,
-        FAKE_FFMPEG_DIR: fake,
-        TMPDIR: temp,
-      },
-      recorderPath,
-    );
-    const pidFile = join(fake, "ffmpeg.pid");
-    await untilConverting(launched, async () =>
-      Boolean(await readFile(pidFile, "utf8").catch(() => "")),
-    );
-    converting = Number(await readFile(pidFile, "utf8"));
-    // SIGTERM to the recorder alone: ffmpeg, in its group, hears nothing,
-    // so only the recorder can stop it.
-    launched.child.kill("SIGTERM");
-    expect(await launched.exit()).toBe(143);
-    expect(running(converting)).toBe(false);
-    for (const file of files) {
-      expect(await readFile(file, "utf8")).toBe(PREVIOUS);
+for (const { which, hold, kinds } of [
+  { which: "first", hold: "mp4", kinds: "mp4 " },
+  { which: "last", hold: "gif", kinds: "mp4 webm gif " },
+]) {
+  test(`a recorder stopped during its ${which} conversion stops ffmpeg, converts no more and leaves the media as they were`, async () => {
+    test.setTimeout(120_000);
+    const hub = await freePorts();
+    const apps = appPortsAfter(hub);
+    const temp = await mkdtemp(join(tmpdir(), "tscache-record-tmp-"));
+    const fake = await mkdtemp(join(tmpdir(), "tscache-record-ffmpeg-"));
+    const media = await mkdtemp(join(tmpdir(), "tscache-record-media-"));
+    const ffmpeg = join(fake, "ffmpeg");
+    await writeFile(ffmpeg, SLOW_FFMPEG, { mode: 0o755 });
+    const files = mediaFiles(media, CONVERSION.name);
+    await mkdir(join(media, "docs/media"), { recursive: true });
+    await mkdir(join(media, "site/public/media"), { recursive: true });
+    for (const file of files) await writeFile(file, PREVIOUS);
+    let launched: Launch | undefined;
+    let converting: number | undefined;
+    try {
+      launched = launch(
+        hub,
+        ["--reuse-builds", "--only", CONVERSION.name],
+        {
+          ...CONVERSION.env,
+          RECORD_FFMPEG: ffmpeg,
+          RECORD_MEDIA_ROOT: media,
+          FAKE_FFMPEG_DIR: fake,
+          FAKE_FFMPEG_HOLD: hold,
+          TMPDIR: temp,
+        },
+        recorderPath,
+      );
+      const pidFile = join(fake, "ffmpeg.pid");
+      await untilConverting(launched, async () =>
+        Boolean(await readFile(pidFile, "utf8").catch(() => "")),
+      );
+      converting = Number(await readFile(pidFile, "utf8"));
+      // SIGTERM to the recorder alone: ffmpeg, in its group, hears nothing,
+      // so only the recorder can stop it.
+      launched.child.kill("SIGTERM");
+      expect(await launched.exit()).toBe(143);
+      expect(running(converting)).toBe(false);
+      expect(await readFile(join(fake, "kinds"), "utf8")).toBe(kinds);
+      for (const file of files) {
+        expect(await readFile(file, "utf8")).toBe(PREVIOUS);
+      }
+      // Nothing else was written beside them.
+      expect(await readdir(join(media, "docs/media"))).toEqual([
+        `${CONVERSION.name}.gif`,
+      ]);
+      expect((await readdir(join(media, "site/public/media"))).sort()).toEqual([
+        `${CONVERSION.name}.mp4`,
+        `${CONVERSION.name}.webm`,
+      ]);
+      expect(await allFree([hub, ...apps])).toBe(true);
+      expect(await rawVideoDirs(temp)).toEqual([]);
+    } finally {
+      if (converting !== undefined) kill(converting);
+      cleanUp(launched, apps);
+      for (const dir of [temp, fake, media]) {
+        await rm(dir, { recursive: true, force: true });
+      }
     }
-    // Nothing else was written beside them.
-    expect(await readdir(join(media, "docs/media"))).toEqual([
-      `${CONVERSION.name}.gif`,
-    ]);
-    expect((await readdir(join(media, "site/public/media"))).sort()).toEqual([
-      `${CONVERSION.name}.mp4`,
-      `${CONVERSION.name}.webm`,
-    ]);
-    expect(await allFree([hub, ...apps])).toBe(true);
-    expect(await rawVideoDirs(temp)).toEqual([]);
-  } finally {
-    if (converting !== undefined) kill(converting);
-    cleanUp(launched, apps);
-    for (const dir of [temp, fake, media]) {
-      await rm(dir, { recursive: true, force: true });
-    }
-  }
-});
+  });
+}
 
 /** `pid` with its state and command line, as `ps` shows them. */
 function described(pid: number): string {
