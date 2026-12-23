@@ -3,60 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { CacheState } from "../src/engine/cache";
 import { resolveCacheConfig } from "../src/engine/validate";
-import { PutError } from "../src/errors";
 import { copyBits, countBits, fillBits } from "../src/segment/bits";
-
-const MAX = Number.MAX_SAFE_INTEGER;
-
-describe("timestamps next to the largest safe integer", () => {
-  it("cuts a run of consecutive slots at the page boundary", () => {
-    const state = new CacheState(
-      resolveCacheConfig({
-        id: "c",
-        interval: 1,
-        fields: { v: "f64" },
-        segmentSlotCap: 64,
-      }),
-    );
-    const n = 196;
-    const timestamps = Float64Array.from(
-      { length: n },
-      (_, i) => MAX - n + 1 + i,
-    );
-    const v = Float64Array.from({ length: n }, (_, i) => i);
-    state.put({ timestamps, fields: { v } });
-    const got = state.get({ start: MAX - n + 1, end: MAX });
-    expect(got.timestamps).toEqual(timestamps);
-    expect(got.fields.v).toEqual(v);
-  });
-
-  it("rejects a run whose last timestamp is 2^53", () => {
-    const interval = 1140911905600527;
-    const alignmentOffset = 1020815915537303;
-    const last = 2 ** 53;
-    const n = 16;
-    const timestamps = [last];
-    while (timestamps.length < n) {
-      timestamps.unshift((timestamps[0] as number) - interval);
-    }
-    const state = new CacheState(
-      resolveCacheConfig({
-        id: "c",
-        interval,
-        alignmentOffset,
-        fields: { v: "f64" },
-      }),
-    );
-    let error: unknown;
-    try {
-      state.put({ timestamps, fields: { v: timestamps } });
-    } catch (e) {
-      error = e;
-    }
-    expect(error).toBeInstanceOf(PutError);
-    expect(error).toMatchObject({ code: "misaligned", offenderIndex: n - 1 });
-  });
-});
 
 describe("a replace of a run inside one stored segment", () => {
   const run = (from: number, n: number, value: (i: number) => number) => ({

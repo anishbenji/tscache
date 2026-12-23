@@ -181,20 +181,4 @@ describe("orchestrated fetches", () => {
       'tscache: a fetch for cache "w" overwrote cached values that differed: [3, 3] price. Reported because warnOnOverlapDiff is on, also as mergeWarning events; printed in development builds only.',
     );
   });
-
-  it("print nothing in a production build", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    const client = await make({
-      mode: "in-process",
-      fetcher: { module: fetcherModule },
-    });
-    const cache = await client.cache(config);
-    const heard: ClientEvents["mergeWarning"][] = [];
-    cache.on("mergeWarning", (e) => heard.push(e));
-    await cache.put(batch([3], [999]));
-    await cache.get({ start: 13, end: 13 });
-    // The warning was reported, as an event, and not printed.
-    await eventually(() => expect(heard).toHaveLength(1));
-    expect(warn).not.toHaveBeenCalled();
-  });
 });

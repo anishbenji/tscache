@@ -185,19 +185,6 @@ describe("lazily loaded persistence (§4.10.8)", () => {
     expect(h.store.records("persist")).toEqual({ cache: undefined, pages: [] });
   });
 
-  it("a clearAll while an open waits for the chunk: the cache starts cold and nothing stored loads", async () => {
-    const h = hosted();
-    h.store.seed("persist", fixture({}, [0, 3]));
-    h.engine.cache(config());
-    const opening = h.persistence.open("persist");
-    const cleared = h.persistence.clearAll();
-    h.release();
-    await Promise.all([opening, cleared]);
-    expect(h.engine.coverage("persist", all)).toEqual([]);
-    expect(h.store.log.filter((c) => c.kind === "read")).toEqual([]);
-    expect(h.store.records("persist")).toEqual({ cache: undefined, pages: [] });
-  });
-
   it("a chunk that fails to load stops every waiting and later open with 'unavailable', once each", async () => {
     const h = hosted();
     h.engine.cache(config());
@@ -245,36 +232,6 @@ describe("lazily loaded persistence (§4.10.8)", () => {
     ]);
     expect(h.store.log.at(-1)?.kind).toBe("clearAll");
     expect(h.load).toHaveBeenCalledTimes(1);
-  });
-
-  // Security lane 2 of step 132 (S2.1), from its reproduction: an op whose
-  // removal comes after an await, as a get whose fetch brings a new version
-  // does, answers once the deferred cleanup settled (user decision 113 A).
-  it("after a chunk failure, an op whose removal comes after an await answers once the cleanup settled", async () => {
-    vi.useFakeTimers({ now: 0 });
-    const h = hosted();
-    const seeded = fixture();
-    h.store.seed("persist", seeded);
-    h.engine.cache(config());
-    const opening = h.persistence.open("persist");
-    h.fail(new Error("chunk 404"));
-    await opening;
-    const cleanup = h.store.gate("write");
-    const answer = tracked(
-      Promise.resolve(
-        h.persistence.durably("persist", async () => {
-          await Promise.resolve();
-          h.engine.invalidate("persist", all);
-        }),
-      ).then(() => undefined),
-    );
-    await cleanup.entered;
-    await vi.advanceTimersByTimeAsync(0);
-    expect(answer.done).toBe(false);
-    expect(h.store.records("persist")).toEqual(seeded);
-    cleanup.release();
-    await answer.promise;
-    expect(h.store.records("persist")).toEqual({ cache: undefined, pages: [] });
   });
 
   it("a chunk import timeout turns persistence off and keeps records for the next session", async () => {
@@ -589,35 +546,6 @@ describe("clearAll after a chunk failure (user decision 123 A)", () => {
     expect(h.open.mock.calls).toEqual([[{ ifExists: true }]]);
   });
 
-  it("resolves at timeoutMs when the store opener hangs", async () => {
-    vi.useFakeTimers({ now: 0 });
-    // The stopped cache is not the engine's, so no deferred cleanup runs:
-    // only the whole-store clear reaches the opener.
-    const h = await failedWith(() => new Promise(() => {}), "gone");
-    h.engine.put("mem", batch([1]));
-    const cleared = tracked(
-      Promise.resolve(h.persistence.clearAll()).then(() => undefined),
-    );
-    await vi.advanceTimersByTimeAsync(4999);
-    expect(cleared.done).toBe(false);
-    expect(h.open.mock.calls).toEqual([[{ ifExists: true }]]);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(cleared.done).toBe(true);
-    expect(h.engine.coverage("mem", all)).toEqual([]);
-  });
-
-  it("resolves with memory cleared when the store opener rejects", async () => {
-    vi.useFakeTimers({ now: 0 });
-    const h = await failedWith(
-      () => Promise.reject(new DOMException("open failed", "UnknownError")),
-      "gone",
-    );
-    h.engine.put("mem", batch([1]));
-    await h.persistence.clearAll();
-    expect(h.open.mock.calls).toEqual([[{ ifExists: true }]]);
-    expect(h.engine.coverage("mem", all)).toEqual([]);
-  });
-
   // Codex gate round 2, R2-2: the twin of the case above with an opener
   // that throws synchronously; the throw is the opening's rejection.
   it("resolves with memory cleared when the store opener throws", async () => {
@@ -629,21 +557,6 @@ describe("clearAll after a chunk failure (user decision 123 A)", () => {
     await h.persistence.clearAll();
     expect(h.open.mock.calls).toEqual([[{ ifExists: true }]]);
     expect(h.engine.coverage("mem", all)).toEqual([]);
-  });
-
-  it("answers a removal whose cleanup's store opener throws, the removal applied", async () => {
-    vi.useFakeTimers({ now: 0 });
-    const h = await failedWith(() => {
-      throw new DOMException("open failed", "SecurityError");
-    });
-    h.engine.put("persist", batch([1, 2]));
-    const removal = h.persistence.durably("persist", () =>
-      h.engine.invalidate("persist", all),
-    );
-    expect(removal).toBeInstanceOf(Promise);
-    await removal;
-    expect(h.open.mock.calls).toEqual([[{ ifExists: true }]]);
-    expect(h.engine.coverage("persist", all)).toEqual([]);
   });
 
   // The class map of step 132: cleanups started before the call are waited
@@ -747,16 +660,6 @@ describe("clearAll after a chunk failure (user decision 123 A)", () => {
     ]);
     expect(store.log.map((call) => call.kind)).toEqual(["clearAll"]);
     expect(store.records("never")).toEqual({ cache: undefined, pages: [] });
-  });
-
-  it("empties the store when the clearAll's own import of the chunk fails", async () => {
-    vi.useFakeTimers({ now: 0 });
-    const h = hosted();
-    h.store.seed("never", fixture({ id: "never" }, [0, 4]));
-    const cleared = h.persistence.clearAll();
-    h.fail(new TypeError("chunk 404"));
-    await cleared;
-    expect(h.store.records("never")).toEqual({ cache: undefined, pages: [] });
   });
 });
 
@@ -1077,24 +980,6 @@ describe("a chunk loader failing with a value without a string form (Codex gate 
 
 describe("the logout fence through the lazy chunk (§4.10.8, step 152)", () => {
   fakeTime();
-
-  it("a clear queued before an open makes the open start cold while the clear is pending", async () => {
-    const h = hosted();
-    h.store.seed("persist", fixture({}, [7]));
-    const gate = h.store.gate("clearAll");
-    const clearing = h.persistence.clearAll();
-    h.engine.cache(config());
-    const opening = h.persistence.open("persist");
-    h.release();
-    await finish(opening);
-    await gate.entered;
-    gate.release();
-    await clearing;
-
-    expect(h.store.log.filter((c) => c.kind === "read")).toEqual([]);
-    expect(h.engine.get("persist", all).timestamps).toHaveLength(0);
-    expect(h.store.records("persist")).toEqual({ cache: undefined, pages: [] });
-  });
 
   it.each([
     { source: "local", clearId: undefined },

@@ -239,3 +239,9 @@ describe("a context holds a grid only once a call that needed it succeeded", () 
     expect(calendarGridInternals().built).toBeGreaterThan(built);
   });
 });
+
+it("reports an invalid zone before the offset, as cache() does", () => {
+  expect(() => slotStart(0, { unit: "day", zone: "No/Zone" }, 5)).toThrow(
+    /zone/,
+  );
+});

@@ -6,7 +6,7 @@ export {};
 declare module "vitest" {
   interface ProvidedContext {
     /**
-     * The timeout of the three tests with their own (step 154): 30 s in
+     * The timeout of the event-order tests (step 154): 30 s in
      * vitest.config.ts, 60 s in vitest.mutation.config.ts. Absent when
      * Vitest runs with neither configuration, so the tests get Vitest's
      * default.

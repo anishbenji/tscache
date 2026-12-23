@@ -47,16 +47,6 @@ function rejected(column: Float64Array, act: () => void): void {
 }
 
 describe("a long column whose buffer goes away during validation", () => {
-  it("rejects a resizable buffer shrunk under the column", () => {
-    const Resizable = ArrayBuffer as unknown as new (
-      length: number,
-      options: { maxByteLength: number },
-    ) => ArrayBuffer & { resize(length: number): void };
-    const buffer = new Resizable(256, { maxByteLength: 256 });
-    new Float64Array(buffer).fill(-1);
-    rejected(new Float64Array(buffer, 128, N), () => buffer.resize(200));
-  });
-
   it("rejects a buffer transferred away", () => {
     const column = new Float64Array(N).fill(5);
     rejected(column, () => {

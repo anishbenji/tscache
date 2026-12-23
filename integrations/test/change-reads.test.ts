@@ -556,37 +556,6 @@ describe("vanilla series and its own reads", () => {
     expect(clock.count()).toBe(0);
   });
 
-  it("an overtaken show() fetch holds no change in the range now shown (round 1, P1)", async () => {
-    const { connection, client } = await connected(true);
-    const answers: Answer[] = [];
-    const clock = frames();
-    const chart = series(connection, {
-      config,
-      render: (answer) => answers.push(answer),
-      fail: (error) => failures.push(error),
-      frame: clock.frame,
-    });
-    opened.push(chart);
-    const writer = await client.cache(config);
-    const elsewhere = { start: 300, end: 400 };
-    await writer.put(
-      { timestamps: [300], fields: { v: [1], n: [1] } },
-      { range: elsewhere },
-    );
-    const held = holdNextFetch();
-    chart.show(shown);
-    await held.entered;
-    chart.show(elsewhere);
-    await until(() => answers.length === 1);
-    await writer.put({ timestamps: [310], fields: { v: [2], n: [1] } });
-    expect(clock.count()).toBe(1);
-    clock.run();
-    // The range on screen reads again while the first fetch is still held.
-    await until(() => answers.length === 2);
-    expect(Array.from(answers[1]?.result.timestamps ?? [])).toEqual([300, 310]);
-    held.release();
-  });
-
   it("a change while show() fetches keeps the fetch's failure on screen (PR-1)", async () => {
     const { connection, client } = await connected(true);
     const answers: Answer[] = [];

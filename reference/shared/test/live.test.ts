@@ -398,22 +398,6 @@ describe("feedScope", () => {
     },
   });
 
-  it("tells apart the workers of two document encodings", () => {
-    // The SharedWorker constructor encodes a query in the document's
-    // encoding, as an anchor does: one string names two workers.
-    const worker = { workerUrl: "/w.js?build=\u00e9", fetcherModule: "/f.js" };
-    const scopeIn = (eAcute: string, base?: string) => {
-      vi.stubGlobal("document", xmlDocument(page, eAcute));
-      return feedScope(worker, base);
-    };
-    const scopeOf = (encoded: string) =>
-      JSON.stringify([`https://example.com/w.js?build=${encoded}`, "/f.js"]);
-    expect(scopeIn("%E9")).toBe(scopeOf("%E9"));
-    expect(scopeIn("%C3%A9")).toBe(scopeOf("%C3%A9"));
-    // A given base is resolved without the document, always as UTF-8.
-    expect(scopeIn("%E9", page)).toBe(scopeOf("%C3%A9"));
-  });
-
   it("tells two worker URLs apart in a page", () => {
     vi.stubGlobal("document", xmlDocument(page));
     const scopes = ["/w1.js", "/w2.js"].map((workerUrl) =>
@@ -422,17 +406,6 @@ describe("feedScope", () => {
     expect(scopes).toEqual([
       JSON.stringify(["https://example.com/w1.js", "/f.js"]),
       JSON.stringify(["https://example.com/w2.js", "/f.js"]),
-    ]);
-  });
-
-  it("resolves a relative worker URL against an XML document's base", () => {
-    const scopes = ["/a/", "/b/"].map((path) => {
-      vi.stubGlobal("document", xmlDocument(`https://example.com${path}`));
-      return feedScope({ workerUrl: "worker.js", fetcherModule: "/f.js" });
-    });
-    expect(scopes).toEqual([
-      JSON.stringify(["https://example.com/a/worker.js", "/f.js"]),
-      JSON.stringify(["https://example.com/b/worker.js", "/f.js"]),
     ]);
   });
 

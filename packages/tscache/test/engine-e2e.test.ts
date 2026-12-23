@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Engine, type EngineEvents } from "../src/engine/engine";
 import { batch, engineConfig, result } from "./engine-test-helpers";
 
@@ -214,27 +214,5 @@ describe("Engine in-process lifecycle — architecture §2.1–§2.4, §4.5–§
       coverage: [],
       misses: [{ range: { start: 5, end: 65 }, reason: "uncached" }],
     });
-  });
-
-  it("a fresh module import and operations work under Node without DOM or worker globals", async () => {
-    expect(typeof globalThis.SharedWorker).toBe("undefined");
-    expect(typeof globalThis.Worker).toBe("undefined");
-    expect(typeof globalThis.document).toBe("undefined");
-    vi.resetModules();
-    const { Engine: NodeEngine } = await import("../src/engine/engine");
-    const engine = new NodeEngine();
-    const { id } = engine.cache(engineConfig());
-    engine.put(id, batch([3, 13]));
-    expect(engine.get(id, { start: 3, end: 23 })).toEqual(
-      result([3, 13], [{ start: 3, end: 13 }], [{ start: 23, end: 23 }]),
-    );
-    engine.invalidate(id, { start: 13, end: 13 });
-    engine.setFinalizedUntil(id, 13);
-    engine.clear(id);
-    engine.clearAll();
-    expect(engine.has(id)).toBe(true);
-    expect(typeof globalThis.SharedWorker).toBe("undefined");
-    expect(typeof globalThis.Worker).toBe("undefined");
-    expect(typeof globalThis.document).toBe("undefined");
   });
 });

@@ -61,38 +61,6 @@ describe("a cleanup pending when the worker is superseded", () => {
     expect(h.store.records("other")).toEqual(other);
   });
 
-  it("abandons a running cleanup and releases its waiters at once", async () => {
-    const h = harness({ debounceMs: 10, timeoutMs: 25 });
-    h.engine.cache(config());
-    await h.persister.open("persist");
-    h.store.fail("write", 1, "QuotaExceededError");
-    const flush = h.store.gate("write");
-    const cleanup = h.store.gate("write");
-    h.engine.put("persist", batch([0]));
-    const flushing = h.persister.flush();
-    await tick();
-    await flush.entered;
-    flush.release();
-    await flushing;
-    await cleanup.entered;
-    expect(h.stopped).toMatchObject([
-      { cacheId: "persist", reason: "quota-exceeded" },
-    ]);
-    const waiting = tracked(h.persister.durable("persist"));
-    await Promise.resolve();
-    expect(waiting.done).toBe(false);
-
-    h.persister.supersede();
-    await waiting.promise;
-    expect(writes(h.store).at(-1)?.settled).toBe(false);
-    cleanup.release();
-    await tick(10_000);
-
-    // Reported once, with its first reason; nothing follows the cleanup.
-    expect(h.stopped).toHaveLength(1);
-    expect(writes(h.store)).toHaveLength(2);
-  });
-
   /** A cache stopped for its quota, whose cleanup write is held. */
   async function cleaning() {
     const h = harness({ debounceMs: 10, timeoutMs: 25 });

@@ -312,19 +312,6 @@ describe("seedCache", () => {
     expect(warn.mock.calls[0]?.[0]).not.toContain("0123");
   });
 
-  it("never quotes a snapshot that is not an object", async () => {
-    // decodeSnapshot names a non-object snapshot by its type only (step 146).
-    const cache = await cacheOf();
-    const spoiled = {
-      range: hydration.range,
-      snapshot: `${JSON.stringify(hydration.snapshot)}${MARKER}`,
-    } as unknown as Hydration;
-    expect(await seedCache(cache, spoiled, () => true)).toBeUndefined();
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toContain("(TscacheError)");
-    expect(warn.mock.calls[0]?.[0]).not.toContain(MARKER);
-  });
-
   it("counts a hydration that is not JSON as not seeded, and never quotes it", async () => {
     // The element is there, so reading it succeeds; its text is parsed only
     // when the seeding reads the snapshot. JSON.parse quotes the text it

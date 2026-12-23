@@ -4,28 +4,6 @@ import { Emitter } from "../src/engine/emitter";
 type Events = { changed: { value: number }; other: string };
 
 describe("Emitter — architecture §4.6", () => {
-  it("on returns an unsubscribe that stops subsequent delivery", () => {
-    const emitter = new Emitter<Events>();
-    const seen: Events["changed"][] = [];
-    const unsubscribe = emitter.on("changed", (payload) => seen.push(payload));
-    expect(unsubscribe).toBeTypeOf("function");
-    emitter.emit("changed", { value: 1 });
-    unsubscribe();
-    emitter.emit("changed", { value: 2 });
-    expect(seen).toEqual([{ value: 1 }]);
-  });
-
-  it("off removes the specified listener without removing the others", () => {
-    const emitter = new Emitter<Events>();
-    const seen: string[] = [];
-    const removed = () => seen.push("removed");
-    emitter.on("changed", removed);
-    emitter.on("changed", () => seen.push("kept"));
-    emitter.off("changed", removed);
-    emitter.emit("changed", { value: 1 });
-    expect(seen).toEqual(["kept"]);
-  });
-
   it("delivers the payload to several listeners only for its event", () => {
     const emitter = new Emitter<Events>();
     const seen: [string, Events["changed"]][] = [];

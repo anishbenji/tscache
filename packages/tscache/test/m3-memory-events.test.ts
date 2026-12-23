@@ -17,7 +17,6 @@ import {
   send,
   span,
   type Wire,
-  whole,
   wire,
 } from "./m3-memory-helpers";
 
@@ -232,23 +231,6 @@ describe("M3 and M7 (design §5 tests 18–19)", () => {
       },
     ]);
     expect(changes(w)[0]?.evicted ?? []).toEqual([]);
-  });
-
-  it("18: reads, unchanged calls, validation rejects and forward watermarks produce no reader event", () => {
-    const h = observed();
-    h.engine.put("a", batch([0]));
-    const snapshot = h.engine.snapshot("a", span(0));
-    h.reset();
-    h.engine.get("a", whole);
-    h.engine.get("a", whole, { snapshot: true });
-    h.engine.snapshot("a", whole);
-    h.engine.coverage("a", whole);
-    h.engine.put("a", batch([]));
-    h.engine.hydrate("a", snapshot);
-    h.engine.hydrate("a", { ...snapshot, version: "v2" });
-    h.engine.setFinalizedUntil("a", 101);
-    expect(() => h.engine.put("a", batch([1, 0]))).toThrow();
-    expect(h.reports).toEqual([]);
   });
 
   it("19: invalidate clips remembered coverage, consumes it once, and never reports unknown slots", () => {

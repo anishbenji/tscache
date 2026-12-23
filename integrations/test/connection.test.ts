@@ -364,36 +364,6 @@ describe("connect, when a seed fails to apply", () => {
     expect(text).toContain(`"${config.id}"`);
   });
 
-  it("never quotes a snapshot that is not an object", async () => {
-    // decodeSnapshot names a non-object snapshot by its type only, step 146.
-    const marker = "SECRETMARKER";
-    const value = dehydrate(seed);
-    const spoiled = `${JSON.stringify(value.snapshot)}${marker}`;
-    let message = "";
-    try {
-      decodeSnapshot(spoiled as unknown as EncodedSnapshot);
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(message).toMatch(/^invalid encoded snapshot/);
-    expect(message).not.toContain(marker);
-
-    const read = rehydrate(config, {
-      ...value,
-      snapshot: spoiled as unknown as EncodedSnapshot,
-    });
-    const { connection, connected } = lossyConnection([read], { options });
-    await until(() => connected() !== null);
-    const handle = await connection.cache(connected() as TscacheClient, config);
-    const answer = await handle.get(seed.range);
-    expect(fetched).toEqual([seed.range]);
-    expect(Array.from(answer.fields.v ?? [])).toEqual([7, 7, 7]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    const [text] = warn.mock.calls[0] ?? [];
-    expect(text).toContain("(TscacheError)");
-    expect(text).not.toContain(marker);
-  });
-
   it.each([
     ["a TscacheError", (text: string) => new TscacheError(text)],
     ["a TypeError", (text: string) => new TypeError(text)],

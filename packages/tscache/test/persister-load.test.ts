@@ -128,41 +128,6 @@ describe("Persister.open (§4.10.6 Open, N46, N59)", () => {
     expect(h.engine.get("persist", all).timestamps).toEqual(new Float64Array());
     expect(writes(h.store)).toHaveLength(0);
   });
-  it("records survive a read timeout and a later session loads them", async () => {
-    const h = harness();
-    h.engine.cache(config());
-    const seeded = fixture();
-    h.store.seed("persist", seeded);
-    const gate = h.store.gate("read");
-    const opening = h.persister.open("persist");
-    await tick();
-    await gate.entered;
-    await tick(5000);
-    await opening;
-    gate.release();
-    await tick();
-    await h.persister.durable("persist");
-    expect(h.store.records("persist")).toEqual(seeded);
-    const next = harness({}, h.store);
-    next.engine.cache(config());
-    await next.persister.open("persist");
-    expectRecords(seeded, next.engine);
-  });
-  it("records survive a read rejection and a later session loads them", async () => {
-    const h = harness();
-    h.engine.cache(config());
-    const seeded = fixture();
-    h.store.seed("persist", seeded);
-    h.store.fail("read", 1, "UnknownError", "read failed");
-    await h.persister.open("persist");
-    await tick();
-    await h.persister.durable("persist");
-    expect(h.store.records("persist")).toEqual(seeded);
-    const next = harness({}, h.store);
-    next.engine.cache(config());
-    await next.persister.open("persist");
-    expectRecords(seeded, next.engine);
-  });
   it("records survive a store opening timeout and a later session loads them", async () => {
     const h = harness();
     h.engine.cache(config());

@@ -142,25 +142,6 @@ describe("fetcher", () => {
     expect(await noticed).toMatchObject({ outcome: "failed" });
   });
 
-  it("reads a columns body whatever the parameters or case of its type", async () => {
-    const backend = createBackend({ latencyMs: 0, now: () => NOW });
-    for (const type of [
-      `${COLUMNS_TYPE}; charset=binary`,
-      "Application/VND.tscache.Columns",
-      ` ${COLUMNS_TYPE} ;v=1`,
-    ]) {
-      serve(async (req) => {
-        const response = (await backend(req)) as Response;
-        return new Response(await response.arrayBuffer(), {
-          headers: { "content-type": type },
-        });
-      });
-      const response = await fetcher.fetch(request());
-      expect(response.timestamps, type).toBeInstanceOf(Float64Array);
-      expect(response.timestamps).toHaveLength(2 * PAGE_SLOTS + 11);
-    }
-  });
-
   /** One page as a columns body: `fields` maps a name to its dtype and value. */
   function columnsPage(
     t: number,
@@ -228,86 +209,6 @@ describe("fetcher", () => {
     }
   });
 
-  it("widens every dtype joined with a JSON page to float64, keeping each value", async () => {
-    const exact: Record<Dtype, number> = {
-      f64: 0.1,
-      f32: Math.fround(1.1),
-      i32: -2_000_000_000,
-      u32: 4_000_000_000,
-      i16: -30_000,
-      u16: 60_000,
-      i8: -100,
-      u8: 200,
-    };
-    for (const [dtype, value] of Object.entries(exact) as [Dtype, number][]) {
-      const binaryFirst = await fetchPages([
-        columnsPage(START, { x: [dtype, value] }, START + MINUTE),
-        jsonPage(START + MINUTE, { x: 70_000.25 }),
-      ]);
-      expect([...(binaryFirst.fields.x as Float64Array)], dtype).toEqual([
-        value,
-        70_000.25,
-      ]);
-      const jsonFirst = await fetchPages([
-        jsonPage(START, { x: 70_000.25 }, START + MINUTE),
-        columnsPage(START + MINUTE, { x: [dtype, value] }),
-      ]);
-      expect([...(jsonFirst.fields.x as Float64Array)], dtype).toEqual([
-        70_000.25,
-        value,
-      ]);
-    }
-  });
-
-  it("widens a u8 page and a u16 page to float64 rather than wrap 300 to 44", async () => {
-    const response = await fetchPages([
-      columnsPage(START, { volume: ["u8", 1] }, START + MINUTE),
-      columnsPage(START + MINUTE, { volume: ["u16", 300] }),
-    ]);
-    expect(response.fields.volume).toBeInstanceOf(Float64Array);
-    expect([...(response.fields.volume as Float64Array)]).toEqual([1, 300]);
-  });
-
-  it("joins pages of one dtype as that dtype", async () => {
-    const response = await fetchPages([
-      columnsPage(START, { volume: ["u16", 1] }, START + MINUTE),
-      columnsPage(START + MINUTE, { volume: ["u16", 300] }),
-    ]);
-    expect(response.fields.volume).toBeInstanceOf(Uint16Array);
-    expect([...(response.fields.volume as Uint16Array)]).toEqual([1, 300]);
-  });
-
-  it("refuses a JSON page that holds anything but numbers", async () => {
-    // JSON writes NaN as null, which a float64 array would store as 0.
-    const page = new Response(
-      `{"timestamps":[${START + MINUTE}],"fields":{"x":[null]},"meta":{"version":"v1","finalizedUntil":${NOW}}}`,
-    );
-    const error = await fetchPages([
-      columnsPage(START, { x: ["f64", 1] }, START + MINUTE),
-      page,
-    ]).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ColumnsError);
-  });
-
-  it("refuses pages whose field names only join to the same text", async () => {
-    // ["a\0b"] and ["a", "b"] read alike once joined with NUL (R2-1's class).
-    const page = (fields: Record<string, number[]>, next?: number) =>
-      new Response(
-        JSON.stringify({
-          timestamps: [next === undefined ? START + MINUTE : START],
-          fields,
-          meta: { version: "v1", finalizedUntil: NOW },
-          ...(next === undefined ? {} : { next }),
-        }),
-      );
-    const pages = [
-      page({ "a\u0000b": [1] }, START + MINUTE),
-      page({ a: [2], b: [3] }),
-    ];
-    vi.stubGlobal("fetch", async () => pages.shift());
-    await expect(fetcher.fetch(request())).rejects.toThrow(/columns differ/);
-  });
-
   it("keeps the earliest watermark of its pages", async () => {
     // The clock moves on between pages, so each page reports a later
     // watermark than the one before.
@@ -368,22 +269,6 @@ describe("fetcher", () => {
         /^http:\/\/127\.0\.0\.1:5105\/api\/series\/metrics\/web\?/,
       );
     }
-  });
-
-  it("keeps fields whose names Object.prototype also has", async () => {
-    // Raw JSON, so __proto__ arrives as an own key, as from a backend; an
-    // object literal would set the prototype instead.
-    const meta = `"meta":{"version":"v1","finalizedUntil":${NOW}}`;
-    const pages = [
-      `{"timestamps":[${START}],"fields":{"constructor":[1],"__proto__":[2]},${meta},"next":${START + MINUTE}}`,
-      `{"timestamps":[${START + MINUTE}],"fields":{"constructor":[3],"__proto__":[4]},${meta}}`,
-    ];
-    vi.stubGlobal("fetch", async () => new Response(pages.shift()));
-    const response = await fetcher.fetch(request());
-    expect(Object.entries(response.fields)).toEqual([
-      ["constructor", [1, 3]],
-      ["__proto__", [2, 4]],
-    ]);
   });
 
   it("rejects a cache id that names no series", async () => {

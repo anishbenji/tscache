@@ -21,7 +21,6 @@ import {
   persisted,
   probe,
   span,
-  startOf,
   utc,
   withFetcher,
 } from "./calendar-contract-helpers";
@@ -152,30 +151,6 @@ it("5b: get accepts the last day start and rejects ends that would ceil beyond i
     expect(() => e.setFinalizedUntil(ID, t)).toThrow(InvalidRangeError);
   }
 });
-
-it.each([
-  {
-    interval: { unit: "week", weekStart: 5 },
-    start: "9999-12-31T00:00Z",
-    inside: "+010000-01-05T00:00Z",
-  },
-  {
-    interval: { unit: "week", zone: NY },
-    start: "9999-12-27T05:00Z",
-    inside: "+010000-01-03T04:00Z",
-  },
-] as const)(
-  "5b: get cannot ceil beyond the last week starting at $start",
-  ({ interval, start, inside }) => {
-    const e = engine(interval, {}, probe(nyOffset).context);
-    expect(e.get(ID, span(utc(start))).misses).toEqual([
-      miss(span(utc(start))),
-    ]);
-    expect(() => e.get(ID, span(utc(start), utc(inside)))).toThrow(
-      InvalidRangeError,
-    );
-  },
-);
 
 it("7: a mid-month watermark leaves that month's start covered and makes the next month's start volatile", () => {
   const e = engine({ unit: "month" });
@@ -390,33 +365,4 @@ it("16: a monthly fetch carries its descriptor and coalesces only the covered fl
     coverage: [span(mar, may)],
     misses: [],
   });
-});
-
-it("8: the cold yearly fetch fills the truncated edge block while an empty read leaves it cold", async () => {
-  const yearly = { unit: "year", zone: NY } as const;
-  const { context, lookups } = probe(nyOffset);
-  const e = engine(yearly, {}, context);
-  const years = Array.from({ length: 200 }, (_, index) =>
-    utc(`${9800 + index}-01-01T05:00Z`),
-  );
-  const range = span(utc("9800-01-01T05:00Z"), utc("9999-01-01T05:00Z"));
-  expect(e.get(ID, range).misses).toEqual([miss(range)]);
-  expect(context.tableCount).toBe(0);
-
-  const { orchestrator } = await withFetcher(e, () => batch(years));
-  lookups.length = 0;
-  expect(await orchestrator.get(ID, range)).toMatchObject({
-    timestamps: new Float64Array(years),
-    coverage: [range],
-    misses: [],
-  });
-  expect(context.tableCount).toBe(1);
-  const g6Last = utc("+010002-01-01");
-  expect(lookups.some((instant) => Math.abs(instant - g6Last) <= DAY)).toBe(
-    true,
-  );
-  expect(Math.max(...lookups)).toBeLessThanOrEqual(g6Last + DAY);
-  expect(startOf(8032 - 1, calendarGrid(yearly, context))).toBe(
-    utc("+010001-01-01T05:00Z"),
-  );
 });

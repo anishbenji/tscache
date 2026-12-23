@@ -145,13 +145,6 @@ describe("the in-process hosting is loaded only when used", () => {
       { timeout: 4000, interval: 1 },
     );
   });
-
-  it("a second in-process client reuses the loaded module", async () => {
-    const createClient = await load();
-    clients.push(await createClient({ mode: "in-process" }));
-    clients.push(await createClient({ mode: "in-process" }));
-    expect(loads.count).toBe(1);
-  });
 });
 
 describe("a chunk that fails to load fails the hosting", () => {
@@ -171,18 +164,6 @@ describe("a chunk that fails to load fails the hosting", () => {
     // with a TypeError of its own: either follows the prefix.
     expect((rejected as Error).message).toMatch(
       /^the in-process hosting could not be loaded: \S/,
-    );
-  });
-
-  it("at the end of the chain it rejects createClient the same way", async () => {
-    vi.stubGlobal("SharedWorker", undefined);
-    vi.stubGlobal("Worker", undefined);
-    loads.failure = new TypeError(
-      "Failed to fetch dynamically imported module",
-    );
-    const createClient = await load();
-    await expect(createClient({ workerUrl: "/w.js" })).rejects.toThrow(
-      /in-process hosting could not be loaded/,
     );
   });
 

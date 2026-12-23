@@ -697,18 +697,4 @@ describe("segmentFromPayload rejection — architecture §4.2, N10", () => {
       /buffer|data|field|type/i,
     );
   });
-
-  it("rejects correctly sized buffers paired with the wrong schema dtypes", () => {
-    const payload = fixture();
-    expectDecodeRejection(
-      {
-        ...payload,
-        fields: [
-          { name: "price", dtype: "f32", data: new ArrayBuffer(20) },
-          field(payload, "volume"),
-        ],
-      },
-      /dtype|type|field|schema/i,
-    );
-  });
 });

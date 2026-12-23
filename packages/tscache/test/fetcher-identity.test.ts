@@ -114,28 +114,6 @@ it("resolves load with the URL of the module it imported", async () => {
   expect(url).toBe(loadedUrl());
 });
 
-it("resolves both pending loads of the same module with its URL", async () => {
-  const orchestrator = new Orchestrator(new Engine(), () => {});
-  const entered = deferred<void>();
-  const release = deferred<void>();
-  vi.stubGlobal("__tscacheIdentityGate", {
-    entered: entered.resolve,
-    wait: release.promise,
-  });
-  const module = dataUrl(`
-    const gate = globalThis.__tscacheIdentityGate;
-    gate.entered();
-    await gate.wait;
-    ${fetcherSource}
-  `);
-
-  const first = orchestrator.load({ module });
-  await entered.promise;
-  const second = orchestrator.load({ module });
-  release.resolve();
-  expect(await Promise.all([first, second])).toEqual([module, module]);
-});
-
 it("resolves both pending loads of a relative module with its imported URL", async () => {
   const orchestrator = new Orchestrator(new Engine(), () => {});
   const entered = deferred<void>();

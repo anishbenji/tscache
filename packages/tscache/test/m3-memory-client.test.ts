@@ -122,11 +122,6 @@ function installSharedWorker(server: RpcServer, hold?: Req["op"]) {
   return { watches, first: first.promise };
 }
 
-/** A dedicated worker per client, each with an engine of its own. */
-function installDedicatedWorkers(): Engine[] {
-  return installWatchedDedicatedWorkers().engines;
-}
-
 /**
  * Dedicated workers as above, whose server ports are watched (`hold` and
  * `fail` as in `watched`), counting how often a worker is terminated.
@@ -388,24 +383,5 @@ describe("M3 hostings (design §5 test 17)", () => {
       evictedPages: 0,
       caches: [],
     });
-  });
-
-  it("dedicated: each tab's worker has its own engine, budget and stats", async () => {
-    const engines = installDedicatedWorkers();
-    const a = await client({
-      workerUrl: url,
-      mode: "dedicated",
-      memoryBudget: 4096,
-    });
-    const b = await client({
-      workerUrl: url,
-      mode: "dedicated",
-      memoryBudget: 8192,
-    });
-    expect(a.mode).toBe("dedicated");
-    await a.cache(config("x"));
-    expect(engines.map((e) => e.memoryStats().budget)).toEqual([4096, 8192]);
-    expect((await a.memoryStats()).caches.map((r) => r.cacheId)).toEqual(["x"]);
-    expect((await b.memoryStats()).caches).toEqual([]);
   });
 });

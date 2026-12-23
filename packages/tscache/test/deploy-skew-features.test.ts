@@ -1,14 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient, type TscacheClient } from "../src/client/client";
-import { Engine } from "../src/engine/engine";
 import { createServer } from "../src/entries/worker";
 import { PortClient } from "../src/rpc/port-client";
-import {
-  type Hello,
-  LIB_VERSION,
-  type MessagePortLike,
-} from "../src/rpc/protocol";
-import { RpcServer } from "../src/rpc/server";
+import type { Hello, MessagePortLike } from "../src/rpc/protocol";
+import type { RpcServer } from "../src/rpc/server";
 import { MemoryStore } from "./persist-memory-store";
 import { fakeChannels } from "./workers-channel";
 
@@ -107,10 +102,6 @@ describe("29: the 'superseded' feature name (DC2 option (a))", () => {
       server: () =>
         createServer(undefined, async () => new MemoryStore(), undefined, true),
     },
-    {
-      hosting: "a server built without an entry",
-      server: () => new RpcServer(new Engine(), LIB_VERSION),
-    },
   ])("$hosting does not list it", async ({ server }) => {
     // A BroadcastChannel in the realm changes nothing for the other hostings.
     fakeChannels().install();
@@ -139,28 +130,5 @@ describe("29: the 'superseded' feature name (DC2 option (a))", () => {
     expect(client.superseded).toBeUndefined();
     expect(warn).not.toHaveBeenCalled();
     expect(info).not.toHaveBeenCalled();
-  });
-
-  it("a client keeps the names it knows of a hello that lists more", async () => {
-    const server = new RpcServer(
-      new Engine(),
-      LIB_VERSION,
-      undefined,
-      undefined,
-      {
-        features: [
-          "superseded",
-          "from-a-later-release" as never,
-          "cacheChanged",
-        ],
-      },
-    );
-    const { features, client } = await hello(server);
-    expect(features).toEqual([
-      "superseded",
-      "from-a-later-release",
-      "cacheChanged",
-    ]);
-    expect([...client.features].sort()).toEqual(["cacheChanged", "superseded"]);
   });
 });

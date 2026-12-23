@@ -21,15 +21,14 @@ export default defineConfig({
     // tests' time in the initial run + timeoutMS + overhead) and reports a
     // hang as Timeout. These limits sit far above any instrumented test or
     // hook, so for most mutants only Stryker's timeout applies. A test's own
-    // timeout overrides testTimeout, so the three tests that set one at two
-    // call sites (step 154: the event-order harness's bound-3 tests in
+    // timeout overrides testTimeout, so the two tests that set one at one
+    // call site (step 154: the event-order harness's bound-3 tests in
     // packages/tscache/test/persister-event-orders.test.ts and
     // packages/tscache/test/persist-hosted-event-orders.test.ts, set in
     // packages/tscache/test/persist-orders.ts, which also serves
     // packages/tscache/test/persister-supersede-orders.test.ts and
     // packages/tscache/test/persist-hosted-supersede-orders.test.ts since
-    // step 150, and the O(log n) test in
-    // packages/tscache/test/cache-reader-ranges.test.ts) read
+    // step 150) read
     // tscacheTestTimeout with `inject`, provided as 30 s by the root
     // configuration, which this file replaces with the same 60 s. The
     // exception to Stryker's limit is a mutant whose covering tests take

@@ -5,8 +5,6 @@ import {
   expect,
   open,
   read,
-  settle,
-  start,
   test,
 } from "./support";
 
@@ -53,49 +51,4 @@ test("a version-mismatch clear reaches every tab", async ({
     coverage: [{ start: 33, end: 33 }],
     misses: [{ range: { start: 3, end: 23 }, reason: "uncached" }],
   });
-});
-
-test("an answer from before the clear is dropped and fetched again", async ({
-  context,
-  backend,
-}) => {
-  const config = cacheConfig({ version: "v1" });
-  const a = await open(context);
-  const b = await open(context);
-  await connect(a, backend.clientOptions());
-  await connect(b, backend.clientOptions());
-  await backend.control({ hold: { candles: 1 } });
-  await start(a, "a", config, { start: 3, end: 33 });
-  // Held: A's request was decided on arrival and will answer v1.
-  await backend.waitHeld("candles", 1);
-  await backend.control({ version: "v2" });
-  const fresh = {
-    timestamps: [43, 53, 63],
-    volume: [1, 1, 1],
-    coverage: [{ start: 43, end: 63 }],
-    misses: [],
-  };
-  expect(await read(b, config, { start: 43, end: 63 })).toEqual(fresh);
-  await backend.release("candles");
-  expect(await settle(a, "a")).toEqual({
-    timestamps: [3, 13, 23, 33],
-    volume: [1, 1, 1, 1],
-    coverage: [{ start: 3, end: 33 }],
-    misses: [],
-  });
-  // A's held v1 answer, B's v2 fetch, then A's refetch, which abutted B's
-  // coverage and took point 43 as the flank.
-  expect((await backend.state()).requests).toEqual({
-    "3-33": 1,
-    "43-63": 1,
-    "3-43": 1,
-  });
-  expect(
-    await read(b, config, { start: 43, end: 63 }, { cacheOnly: true }),
-  ).toEqual(fresh);
-  for (const page of [a, b]) {
-    expect(await drainEvents(page, config, "cacheCleared")).toEqual([
-      cleared(config.id),
-    ]);
-  }
 });

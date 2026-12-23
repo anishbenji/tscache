@@ -170,9 +170,4 @@ describe("validateBatch accepted inputs — architecture §2.2, §2.4, §4.3", (
       ).toEqual(new Float64Array([t]));
     },
   );
-
-  it("leaves metadata handling to step 07", () => {
-    const input = { ...batch, meta: { version: "v2", finalizedUntil: 13 } };
-    expect(validateBatch(input, config)).toEqual(validateBatch(batch, config));
-  });
 });

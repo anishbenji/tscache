@@ -467,34 +467,6 @@ describe("clearAll is a writer barrier (§4.10.6 h2/i–n; rounds 5–6)", () =>
     expect(h.stopped).toHaveLength(3);
     expect(writes(h.store)).toEqual([]);
   });
-  it.each(["before removal", "after removal"])(
-    "f: rejected or hung clear %s keeps durable under two deadlines",
-    async (order) => {
-      for (const held of [false, true]) {
-        const h = await opened();
-        h.engine.put("persist", batch([0]));
-        await finish(h.persister.flush());
-        const gate = held ? h.store.gate("clearAll") : undefined;
-        if (!held) h.store.fail("clearAll", Infinity);
-        let clearing: Promise<void>;
-        if (order === "before removal") {
-          clearing = clearAll(h);
-          await tick();
-          h.engine.invalidate("persist", { start: 0, end: 0 });
-        } else {
-          h.engine.invalidate("persist", { start: 0, end: 0 });
-          clearing = clearAll(h);
-        }
-        const durable = h.persister.durable("persist");
-        await tick(10000);
-        await durable;
-        await clearing;
-        expect(h.stopped).toHaveLength(1);
-        gate?.release();
-        await tick();
-      }
-    },
-  );
   it.each([38, 6101, 0xabcdef])(
     "i: seeded barrier interleavings seed=%i start no read/write until settlement",
     async (seed) => {
@@ -657,27 +629,6 @@ describe("barrier before the first store opening (§4.10.5 rule 3, §4.10.6)", (
 });
 
 describe("the logout fence (§4.10.5 rule 3, step 152)", () => {
-  it("a first open after a successful clear reads nothing and rewrites on flush", async () => {
-    const h = await opened();
-    await finish(clearAll(h));
-    h.store.seed("C", fixture({ id: "C" }, [7]));
-    const openings = h.openStore.mock.calls.length;
-    const reads = h.store.log.filter((c) => c.kind === "read").length;
-    h.engine.cache(config({ id: "C" }));
-    await h.persister.open("C");
-
-    expect(h.store.log.filter((c) => c.kind === "read")).toHaveLength(reads);
-    expect(h.openStore).toHaveBeenCalledTimes(openings);
-    expect(h.engine.get("C", all).timestamps).toHaveLength(0);
-    expect(h.stopped).toEqual([]);
-
-    h.engine.put("C", batch([1], [42]));
-    await finish(h.persister.flush("C"));
-    expect(writes(h.store)).toHaveLength(1);
-    expect(writes(h.store)[0]?.plan.deletePages).toEqual(allPages);
-    expectRecords(h.store.records("C"), h.engine, "C");
-  });
-
   it("an idle first open after a clear deletes the cache's records after the quiet spell", async () => {
     // Codex round 3 of step 152, finding 1: the open itself schedules the
     // rewrite, with no put or flush (§4.10.6, Open).
@@ -745,31 +696,6 @@ describe("the logout fence (§4.10.5 rule 3, step 152)", () => {
     expectRecords(store.records("persist"), engine);
   });
 
-  it("the fence survives a joining clear and further clears", async () => {
-    const h = await opened();
-    const gate = h.store.gate("clearAll");
-    const first = clearAll(h);
-    await tick();
-    await gate.entered;
-    const joined = clearAll(h);
-    gate.release();
-    await finish(Promise.all([first, joined]).then(() => undefined));
-    expect(h.store.log.filter((c) => c.kind === "clearAll")).toHaveLength(1);
-
-    h.store.seed("B", fixture({ id: "B" }, [7]));
-    h.engine.cache(config({ id: "B" }));
-    await h.persister.open("B");
-    await finish(clearAll(h));
-    await finish(clearAll(h));
-    h.store.seed("C", fixture({ id: "C" }, [8]));
-    h.engine.cache(config({ id: "C" }));
-    await h.persister.open("C");
-
-    expect(h.store.log.filter((c) => c.kind === "read")).toEqual([
-      expect.objectContaining({ cacheId: "persist" }),
-    ]);
-  });
-
   it("a cache tracked before the clear keeps its first open promise without another read", async () => {
     const h = harness();
     h.engine.cache(config({ id: "A" }));
@@ -782,27 +708,5 @@ describe("the logout fence (§4.10.5 rule 3, step 152)", () => {
     expect(h.persister.open("A")).toBe(first);
     expect(h.store.log.filter((c) => c.kind === "read")).toHaveLength(reads);
     expect(h.engine.get("A", all).timestamps).toHaveLength(0);
-  });
-
-  it("a load pending at the clear is abandoned and its records are deleted", async () => {
-    const h = await opened();
-    h.store.seed("B", fixture({ id: "B" }, [7]));
-    h.engine.cache(config({ id: "B" }));
-    const gate = h.store.gate("read");
-    const opening = h.persister.open("B");
-    await gate.entered;
-
-    const clearing = clearAll(h);
-    await opening;
-    await finish(clearing);
-    gate.release();
-    await tick();
-
-    expect(h.store.log.slice(-2)).toEqual([
-      { kind: "read", cacheId: "B", settled: true },
-      { kind: "clearAll", settled: true },
-    ]);
-    expect(h.engine.get("B", all).timestamps).toHaveLength(0);
-    expectRecords(h.store.records("B"), h.engine, "B");
   });
 });

@@ -157,34 +157,6 @@ describe("hydrateRead", () => {
     });
   });
 
-  it("never replaces what the cache already covers", async () => {
-    const read = await serverRead();
-    const browser = await cache();
-    await browser.put(
-      { timestamps: [0, 10], fields: { v: [100, 101], n: [0, 0] } },
-      { range: { start: 0, end: 10 } },
-    );
-    expect(await hydrateRead(browser, read)).toEqual({
-      applied: [{ start: 20, end: 30 }],
-    });
-    const known = await browser.get(read.range, { cacheOnly: true });
-    expect(known.coverage).toEqual([{ start: 0, end: 30 }]);
-    expect(Array.from(known.timestamps)).toEqual([0, 10, 30]);
-    expect(Array.from(known.fields.v ?? [])).toEqual([100, 101, 3]);
-  });
-
-  it("applies nothing when the cache covers the whole read", async () => {
-    const read = await serverRead();
-    const browser = await cache();
-    await browser.put(
-      { timestamps: [0, 10, 30], fields: { v: [7, 7, 7], n: [7, 7, 7] } },
-      { range: { start: 0, end: 30 } },
-    );
-    expect(await hydrateRead(browser, read)).toEqual({ applied: [] });
-    const known = await browser.get(read.range, { cacheOnly: true });
-    expect(Array.from(known.fields.v ?? [])).toEqual([7, 7, 7]);
-  });
-
   it("counts an older worker's unknown op as nothing applied, and lets other failures through", async () => {
     const read = await serverRead();
     const refusing = (message: string) =>

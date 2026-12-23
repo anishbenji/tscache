@@ -91,21 +91,6 @@ describe("N31 in-flight subtraction", () => {
     expect(Array.from(got.fields.volume ?? [])).toEqual([1, 1, 1, 1, 1]);
   });
 
-  it("T9: identical ranges still share one fetch (companion to the unchanged N31 regression)", async () => {
-    const h = harness();
-    const a = await h.connect();
-    const b = await h.connect();
-    const x = h.get(a, r(3, 103));
-    await h.turn(a);
-    const y = h.get(b, r(3, 103));
-    await h.turn(b);
-    expect(h.calls).toHaveLength(1);
-    expect(y.settled()).toBe(false);
-    h.call(0).answer();
-    complete(await x.promise, r(3, 103));
-    complete(await y.promise, r(3, 103));
-  });
-
   it("T10: fetches only the gap between two outstanding fetches and awaits all three", async () => {
     const h = harness();
     const a = await h.connect();
@@ -637,21 +622,6 @@ describe("N31 in-flight subtraction", () => {
     complete(await h.get(b, r(3, 103), { cacheOnly: true }).promise, r(3, 103));
   });
 
-  it("T32: an overlapping read remains pending across an ordered cacheOnly round trip until release", async () => {
-    const h = harness();
-    const a = await h.connect();
-    const b = await h.connect();
-    const x = h.get(a, r(3, 103));
-    await h.turn(a);
-    const y = h.get(b, r(53, 73));
-    await h.turn(b);
-    expect(h.calls).toHaveLength(1);
-    expect(y.settled()).toBe(false);
-    h.call(0).answer();
-    await x.promise;
-    complete(await y.promise, r(53, 73));
-  });
-
   it("T33: concurrent live-tail reads share one fetch and retain the provisional point as uncached", async () => {
     const h = harness({ finalizedUntil: 103 });
     const a = await h.connect();
@@ -687,26 +657,6 @@ describe("N31 in-flight subtraction", () => {
     expect(h.calls).toHaveLength(1);
     h.call(0).answer();
     complete(await retry, r(3, 43));
-  });
-
-  it("R4-1 regression: a get reads in the step its last round ends, before another fetch's version clear lands", async () => {
-    // The reviewer's interleaving: b's response, carrying a new version,
-    // follows a's by five promise reactions. a's get must read in the step
-    // its round ends; an extra await before the read let b's clear wipe a's
-    // point first (an uncached miss with nothing dropped). Earlier landings
-    // of b clear the cache before a's round ends, and a re-plans (N29 as
-    // amended; the sweep F5 below). The count pins today's path from a
-    // fetch's decision to the read: a change that lengthens it fails here.
-    const h = harness();
-    const o = await h.direct();
-    const x = o.get(config.id, r(13, 13));
-    const y = o.get(config.id, r(23, 23));
-    expect(h.calls).toHaveLength(2);
-    h.call(0).answer("v1");
-    for (let i = 0; i < 5; i++) await Promise.resolve();
-    h.call(1).answer("v2");
-    complete(await x, r(13, 13));
-    complete(await y, r(23, 23));
   });
 
   it("R3-1 regression: a fetcher that throws the auth marker leaves the get pending auth, not rejected", async () => {

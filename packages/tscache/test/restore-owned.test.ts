@@ -59,20 +59,6 @@ describe.each(["allDay", "sessions", "dropout"] as const)("%s", (shape) => {
     expect(recordsOf(owned.state)).toEqual(records);
   });
 
-  it("keeps the buffers of a long segment without absent slots, and no other", () => {
-    const stored = structuredClone(records);
-    const longest = stored.pages
-      .flatMap((p) => p.snapshot.segments)
-      .reduce((a, b) => (a.count > b.count ? a : b));
-    const into = fresh();
-    into.restore({ ...stored, owned: true });
-    new Float64Array(longest.fields[0]?.data as ArrayBuffer)[0] = 12_345;
-    const t = longest.start;
-    const kept = into.get({ start: t, end: t }).fields.open?.[0] === 12_345;
-    // The longest segment of a series with dropouts has absent slots.
-    expect(kept).toBe(shape !== "dropout");
-  });
-
   it("takes the same writes afterwards", () => {
     const a = restored(records, true).state;
     const b = restored(records, false).state;

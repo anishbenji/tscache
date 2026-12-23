@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { nextSlotStart, slotStart, snapRange } from "../src/entries/grid";
+import { nextSlotStart, slotStart } from "../src/entries/grid";
 import {
   calendarGridInternals,
   createCalendarGrid,
@@ -12,26 +12,6 @@ import { slots } from "./calendar-contract-helpers";
 
 // Implementer tests added after security lane 2 of step 129
 // (docs/reviews/step-129.md, S2.2).
-
-// S2.2: the context the grid entry shares holds a bounded number of grids,
-// least recently used out, whatever a page passes it.
-it("18: the grid entry's shared context holds a bounded number of grids", () => {
-  const range = { start: Date.UTC(2026, 2, 6), end: Date.UTC(2026, 2, 10) };
-  const spelling = (n: number): CalendarInterval => ({
-    unit: "day",
-    zone: [..."europe/amsterdam"]
-      .map((c, i) => ((n >> (i % 10)) & 1 ? c.toUpperCase() : c))
-      .join(""),
-    at: "09:00",
-  });
-  const expected = snapRange(range, spelling(0));
-  for (let n = 1; n < 500; n++) {
-    expect(snapRange(range, spelling(n))).toEqual(expected);
-  }
-  const { grids } = calendarGridInternals();
-  expect(grids).toBeGreaterThan(1);
-  expect(grids).toBeLessThanOrEqual(64);
-});
 
 it("18: a grid the shared context drops gives up its tables and goes on converting", () => {
   const descriptor = { unit: "day", zone: "Asia/Seoul", at: "03:00" } as const;

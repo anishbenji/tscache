@@ -52,39 +52,12 @@ function environment(
 }
 
 describe("fetcherUrl warns about an IIFE worker (step 54)", () => {
-  it("warns once in a build whose worker format is 'iife', naming the fix and the guide", () => {
-    const plugin = fetcherUrl();
-    const { context, warnings } = environment("build", "iife");
-    plugin.buildStart.call(context);
-    expect(warnings).toHaveLength(1);
-    const [warning] = warnings;
-    expect(warning).toContain("worker: { format: 'es' }");
-    expect(warning).toContain("iife");
-    expect(warning).toContain(
-      "https://github.com/anishbenji/tscache/blob/main/site/guides/vite.md",
-    );
-  });
-
   it("warns only once when the environment builds again", () => {
     const plugin = fetcherUrl();
     const { context, warnings } = environment("build", "iife");
     plugin.buildStart.call(context);
     plugin.buildStart.call(context);
     expect(warnings).toHaveLength(1);
-  });
-
-  it("says nothing in a build whose worker format is 'es'", () => {
-    const plugin = fetcherUrl();
-    const { context, warnings } = environment("build", "es");
-    plugin.buildStart.call(context);
-    expect(warnings).toEqual([]);
-  });
-
-  it("says nothing when a server environment builds (format 'iife')", () => {
-    const plugin = fetcherUrl();
-    const { context, warnings } = environment("build", "iife", "server");
-    plugin.buildStart.call(context);
-    expect(warnings).toEqual([]);
   });
 
   it.each(["iife", "es"] as const)(

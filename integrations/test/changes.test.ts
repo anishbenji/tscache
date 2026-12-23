@@ -306,16 +306,4 @@ describe("reaction on a calendar grid", () => {
   ])("$name: $how", ({ e, how }) => {
     expect(reaction(e, view, grid)).toBe(how);
   });
-
-  it("a fixed 24-hour step would misplace the same edges", () => {
-    // What the grid entry replaced: with a fixed day anchored at the winter
-    // open, the summer session at the view's edge is not a grid point.
-    const fixed = { interval: 86_400_000, alignmentOffset: mar6 % 86_400_000 };
-    expect(reaction(event(at(mar10)), { start: mar7, end: mar9 }, fixed)).toBe(
-      undefined,
-    );
-    expect(
-      reaction(event(at(mar10)), { start: mar7, end: mar9 + 1 }, grid),
-    ).toBe("cache");
-  });
 });

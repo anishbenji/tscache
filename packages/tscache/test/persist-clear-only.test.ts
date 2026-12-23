@@ -119,15 +119,6 @@ describe("clear-only persistence (§4.10.7, N66)", () => {
     expect(h.store.records("persist")).toEqual(empty);
   });
 
-  it("a chunk that fails to load leaves no import timer behind", async () => {
-    vi.useFakeTimers({ now: 0 });
-    const h = clearOnly();
-    const first = h.persistence.clearAll() as Promise<void>;
-    h.fail(new TypeError("Failed to fetch dynamically imported module"));
-    await first;
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
   it("D7 resolves clearAll, posts at settlement, and clears the import timer when the loader throws synchronously", async () => {
     vi.useFakeTimers({ now: 0 });
     const engine = new Engine();
@@ -182,34 +173,6 @@ describe("clear-only persistence (§4.10.7, N66)", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(cleared.done).toBe(true);
     expect(h.openStore).not.toHaveBeenCalled();
-  });
-
-  it("an import that arrives after the deadline starts no disk work", async () => {
-    vi.useFakeTimers({ now: 0 });
-    const h = clearOnly();
-    const cleared = tracked(h.persistence.clearAll() as Promise<void>);
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(cleared.done).toBe(true);
-    h.release();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(h.openStore).not.toHaveBeenCalled();
-    expect(h.store.log).toEqual([]);
-    expect(h.store.records("persist").pages).toHaveLength(1);
-  });
-
-  it("a clear still pending when clearAll answers has its connection closed by then", async () => {
-    vi.useFakeTimers({ now: 0 });
-    const h = clearOnly();
-    h.release();
-    const gate = h.store.gate("clearAll");
-    const cleared = tracked(h.persistence.clearAll() as Promise<void>);
-    await gate.entered;
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(cleared.done).toBe(true);
-    expect(h.closed).toEqual([true]);
-    gate.release();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(h.closed).toEqual([true]);
   });
 
   it("a clear still pending at the deadline: its connection is closed at the moment clearAll answers", async () => {

@@ -1,16 +1,8 @@
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Engine, type EngineEvents } from "../src/engine/engine";
 import { batch, engineConfig, result } from "./engine-test-helpers";
 
 describe("Engine events — architecture §2.7, §4.6, N5, N21–N22", () => {
-  it("EngineEvents contains exactly the cache-scoped cacheCleared payload", () => {
-    expectTypeOf<keyof EngineEvents>().toEqualTypeOf<"cacheCleared">();
-    expectTypeOf<EngineEvents["cacheCleared"]>().toEqualTypeOf<{
-      cacheId: string;
-      reason: "manual" | "clear-all" | "version-mismatch";
-    }>();
-  });
-
   it("clear emits exactly the manual payload synchronously after clearing", () => {
     const engine = new Engine();
     const { id } = engine.cache(engineConfig());

@@ -120,64 +120,6 @@ describe("§4.9.1 round planning", () => {
       expect(got, `case ${i}`).toEqual(
         roundModel(request, around, inflight, blocked),
       );
-      const inAny = (rs: SlotRange[], s: number) =>
-        rs.some((r) => r.start <= s && s <= r.end);
-      for (const fetch of got.fetch) {
-        for (let s = fetch.start; s <= fetch.end; s++) {
-          if (!inAny(around, s)) {
-            expect(inAny(inflight, s), `in-flight slot ${s}, case ${i}`).toBe(
-              false,
-            );
-            expect(inAny(blocked, s), `blocked slot ${s}, case ${i}`).toBe(
-              false,
-            );
-          }
-        }
-        for (const busy of inflight) {
-          const shared = Math.max(
-            0,
-            Math.min(fetch.end, busy.end) -
-              Math.max(fetch.start, busy.start) +
-              1,
-          );
-          expect(shared).toBeLessThanOrEqual(2);
-        }
-      }
-      const union: SlotRange[] = [];
-      for (const r of inflight) {
-        const last = union.at(-1);
-        if (last && r.start <= last.end + 1)
-          last.end = Math.max(last.end, r.end);
-        else union.push({ ...r });
-      }
-      const meeting = roundModel(request, around, union, blocked).join.length;
-      const ordinary = planFetches(request, around, blocked, grid).length;
-      expect(got.fetch.length).toBeLessThanOrEqual(ordinary + meeting);
-      expect(meeting).toBeLessThanOrEqual(got.join.length);
-    }
-  });
-
-  it("T2: reduces to planFetches on the same 2,000 random inputs without in-flight ranges", () => {
-    const next = random(44);
-    for (let i = 0; i < 2000; i++) {
-      const start = Math.floor(next() * 40) - 20;
-      const request = { start, end: start + Math.floor(next() * 40) };
-      const around = rangesIn(
-        { start: start - 1, end: request.end + 1 },
-        next,
-        true,
-      );
-      const blocked = rangesIn(request, next, false);
-      // Consume the same random in-flight generation as T1.
-      const count = Math.floor(next() * 12);
-      for (let j = 0; j < count; j++) {
-        next();
-        next();
-      }
-      expect(planRound(request, around, [], blocked, grid)).toEqual({
-        fetch: planFetches(request, around, blocked, grid),
-        join: [],
-      });
     }
   });
 

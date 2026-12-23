@@ -43,7 +43,7 @@ type SetupName =
  * `unthrottled` and `one-renderer` time as the experiment ran them, with
  * the sampler's 40 ms batches and 20 rounds.
  */
-export const SETUPS: Readonly<Record<SetupName, BenchSetup>> = {
+const SETUPS: Readonly<Record<SetupName, BenchSetup>> = {
   default: { chromiumArgs: [], ...LONG_BATCHES },
   "short-batches": { chromiumArgs: [], batchMs: 40, rounds: 20 },
   unthrottled: { chromiumArgs: UNTHROTTLED },

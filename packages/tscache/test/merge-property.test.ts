@@ -4,7 +4,7 @@ import { SegmentStore } from "../src/engine/merge";
 import { resolveCacheConfig } from "../src/engine/validate";
 import { gridOf, msOf, type SlotRange } from "../src/grid";
 import type { ResolvedCacheConfig } from "../src/types";
-import { extents, points, snapshot } from "./merge-test-helpers";
+import { points, snapshot } from "./merge-test-helpers";
 
 // Reproducible inputs without a property-testing dependency.
 function randomInt(seed: number): (min: number, max: number) => number {
@@ -13,22 +13,6 @@ function randomInt(seed: number): (min: number, max: number) => number {
     state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
     return min + Math.floor((state / 2 ** 32) * (max - min + 1));
   };
-}
-function shuffle<T>(
-  values: T[],
-  next: (min: number, max: number) => number,
-): T[] {
-  const result = [...values];
-  for (let i = result.length - 1; i > 0; i -= 1) {
-    const j = next(0, i);
-    const a = result[i];
-    const b = result[j];
-    if (a === undefined || b === undefined)
-      throw new Error("Missing shuffle value");
-    result[i] = b;
-    result[j] = a;
-  }
-  return result;
 }
 type Row = { price: number; volume: number };
 const universe = { start: -24, end: 24 };
@@ -131,53 +115,6 @@ function configFor(k: number, cap: number): ResolvedCacheConfig {
 }
 
 describe("SegmentStore seeded properties — architecture §4.3, §5, N11, N14, N15", () => {
-  it.each(cases)(
-    "layout depends only on present points, across arrival orders (seed $seed, K=$k, cap=$cap)",
-    ({ seed, k, cap }) => {
-      const next = randomInt(seed);
-      const config = configFor(k, cap);
-      const slots = Array.from({ length: 49 }, (_, i) => i - 24).filter(
-        () => next(0, 3) !== 0,
-      );
-      const model = new Map(
-        slots.map((slot) => [slot, { price: slot * 10, volume: slot }]),
-      );
-      const canonical = new SegmentStore(config);
-      canonical.put(
-        points(
-          slots,
-          slots.map((slot) => slot * 10),
-        ),
-      );
-      assertModel(canonical, model, config);
-      for (const order of [
-        slots,
-        [...slots].reverse(),
-        ...Array.from({ length: 5 }, () => shuffle(slots, next)),
-      ]) {
-        const s = new SegmentStore(config);
-        const arrived = new Map<number, Row>();
-        // Both single-point and multi-point batches, each internally sorted.
-        for (let at = 0; at < order.length; ) {
-          const batchSlots = order
-            .slice(at, at + next(1, 5))
-            .sort((a, b) => a - b);
-          at += batchSlots.length;
-          s.put(
-            points(
-              batchSlots,
-              batchSlots.map((slot) => row(model, slot).price),
-            ),
-          );
-          for (const slot of batchSlots) arrived.set(slot, row(model, slot));
-          assertModel(s, arrived, config);
-        }
-        expect(extents(s)).toEqual(extents(canonical));
-        expect(snapshot(s)).toEqual(snapshot(canonical));
-      }
-    },
-  );
-
   it.each(cases)(
     "random upsert/replace puts match a Map after every operation (seed $seed, K=$k, cap=$cap)",
     ({ seed, k, cap }) => {

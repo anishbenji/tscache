@@ -8,8 +8,8 @@ import {
   type ResolvedCacheConfig,
 } from "../types";
 
-export const DEFAULT_GAP_SPLIT_K = 4;
-export const DEFAULT_SEGMENT_SLOT_CAP = 32_768;
+const DEFAULT_GAP_SPLIT_K = 4;
+const DEFAULT_SEGMENT_SLOT_CAP = 32_768;
 
 function fail(message: string): never {
   throw new ConfigError(message);

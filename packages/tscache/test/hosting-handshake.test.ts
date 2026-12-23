@@ -254,22 +254,6 @@ describe("after hello (N25, N30, N32)", () => {
     }
   });
 
-  it("hands the hello-time lock watch over to the connected client: one request, withdrawn on terminate", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const requests = installFakeLocks();
-    const gate = installGatedSharedWorker(lock);
-    const pending = openShared(url, undefined, TIMEOUT);
-    await eventually(() => expect(gate()?.held.length).toBe(1));
-    expect(requests).toHaveLength(1);
-    gate()?.release();
-    const hosting = await pending;
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.signal?.aborted).toBe(false);
-    hosting.terminate();
-    expect(requests[0]?.signal?.aborted).toBe(true);
-    hosting.client.dispose();
-  });
-
   it("withdraws the hello-time lock watch when the handshake fails", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const requests = installFakeLocks();

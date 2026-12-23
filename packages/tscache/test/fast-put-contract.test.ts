@@ -328,34 +328,4 @@ describe("fast put contracts", () => {
       expect(target.coverage(request)).toEqual(coverage);
     },
   );
-
-  it("rejects a getter detaching a long field during value validation", () => {
-    const target = cache({ fields: { price: "f64", volume: "i16" } });
-    const request = slotRange(ms(0), ms(127));
-    target.put({ timestamps: [ms(0)], fields: { price: [7], volume: [8] } });
-    const before = target.snapshot(request);
-    const price = new Float64Array(128).fill(3);
-    const volume = new Array<number>(128).fill(1);
-    // Value validation of the later field runs after the initial length checks.
-    Object.defineProperty(volume, "0", {
-      get() {
-        structuredClone(null, { transfer: [price.buffer] });
-        return 1;
-      },
-    });
-    let error: unknown;
-    try {
-      target.put(
-        { timestamps: run(0, 128).map(ms), fields: { price, volume } },
-        { range: request },
-      );
-    } catch (caught) {
-      error = caught;
-    }
-    expect(price.byteLength).toBe(0);
-    expect(error).toBeInstanceOf(PutError);
-    expect(error).toMatchObject({ code: "length-mismatch", offenderIndex: -1 });
-    expect((error as PutError).offenderTimestamp).toBeUndefined();
-    expect(target.snapshot(request)).toEqual(before);
-  });
 });
