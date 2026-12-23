@@ -93,6 +93,25 @@ describe("a quota error stops the cache at once (§4.10.6, N47)", () => {
     expect(h.stopped).toHaveLength(1);
   });
 
+  it("a quota rejection with an unreadable message stops at once and runs strict cleanup", async () => {
+    const h = await opened();
+    const write = vi
+      .spyOn(h.store, "write")
+      .mockRejectedValueOnce(quotaWithUnreadableMessage);
+    h.engine.invalidate("persist", { start: 0, end: 0 });
+    await tick();
+
+    expect(h.stopped).toEqual([
+      {
+        cacheId: "persist",
+        reason: "quota-exceeded",
+        error: { name: "QuotaExceededError", message: "Error" },
+      },
+    ]);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(write).toHaveBeenNthCalledWith(2, "persist", cleanupPlan);
+  });
+
   it("a retry rejected with QuotaExceededError stops at once, before the job's deadline", async () => {
     const h = await opened();
     h.engine.put("persist", batch([0]));

@@ -385,6 +385,47 @@ describe("Perf-Accepted trailers in a pull request", () => {
     expect(voided).toHaveLength(1);
   });
 
+  it("is voided when merging the base resolves a source conflict by hand, not by a clean merge", async () => {
+    const { git, write } = await scratch();
+    write("packages/tscache/src/engine.ts", "one\ntwo\nthree\nfour\nfive\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    git("checkout", "-q", "-b", "pr");
+    write("packages/tscache/src/engine.ts", "ONE\ntwo\nthree\nfour\nfive\n");
+    git(
+      "commit",
+      "-q",
+      "-am",
+      "perf: slower read\n\nPerf-Accepted: read-viewport 1.2 a reason",
+    );
+    // Main changes the same file elsewhere; merged in, git merges it alone.
+    git("checkout", "-q", "main");
+    write("packages/tscache/src/engine.ts", "one\ntwo\nthree\nfour\nFIVE\n");
+    git("commit", "-q", "-am", "main: five");
+    const clean = git("rev-parse", "HEAD");
+    git("checkout", "-q", "pr");
+    git("merge", "-q", "--no-edit", "main");
+    expect(acceptances(clean, git)).toEqual(new Map([["read-viewport", 1.2]]));
+    // Main changes the line the pull request changed: a conflict, which
+    // the merge resolves with code neither side had.
+    git("checkout", "-q", "main");
+    write("packages/tscache/src/engine.ts", "uno\ntwo\nthree\nfour\nFIVE\n");
+    git("commit", "-q", "-am", "main: uno");
+    const conflicting = git("rev-parse", "HEAD");
+    git("checkout", "-q", "pr");
+    try {
+      git("merge", "-q", "--no-edit", "main");
+    } catch {
+      // Conflict, as intended.
+    }
+    write(
+      "packages/tscache/src/engine.ts",
+      "resolved\ntwo\nthree\nfour\nFIVE\n",
+    );
+    git("commit", "-q", "-am", "merge main");
+    expect(acceptances(conflicting, git)).toEqual(new Map());
+  });
+
   it("is voided by uncommitted source, which is what gets benchmarked", async () => {
     const { git, commit, write } = await scratch();
     const base = commit("packages/tscache/src/engine.ts", "base");
