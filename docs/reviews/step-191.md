@@ -1,6 +1,6 @@
 # Step 191 — fewer tests for the repository's own scripts
 
-Branch: `chore/191-trim-tool-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 6 · Status: in review · Verdict after triage: pending
+Branch: `chore/191-trim-tool-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 7 · Status: settled · Verdict after triage: merge
 
 ## Scope
 
@@ -110,6 +110,16 @@ Two files had drawn findings in every round, each time for a narrower case, so b
 | R6-6 | P2  | When the conversion test times out, what it started can stay for up to two minutes | settled  | The file is as on `main`                          |
 
 The changelog script was broken four ways: inline HTML ignored, line endings made one, nested headings read as sections, and a second unreleased heading noticed only in brackets. Each time only the cases for it failed.
+
+## Round 7 (`2b3c0f5a`): merge after fixes
+
+Each finding needs a rewrite of the changelog script that goes wrong on a shape the changelog has never held. All 81 commits to `CHANGELOG.md` on `main` were searched: no line ends in a double space, none opens a fence, and the only level-2 headings are `## [Unreleased]` and the `## [X.Y.Z] - <date>` that the script writes. What it does to the file is also read in the release's pull request.
+
+| #    | Sev | Finding                                                                                   | Decision | Resolution                                                                                            |
+| ---- | --- | ----------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------- |
+| R7-1 | P1  | Nothing tests a version already present in `## Release 0.2.0.`, with a full stop after it | rejected | No heading was ever written so, and it is not among the guide's examples                              |
+| R7-2 | P1  | Nothing tests that two spaces at the end of a line are kept                               | rejected | No line ever ended so. That the lines are kept is tested by exact output, mixed line endings included |
+| R7-3 | P1  | Nothing tests that a version below a fence inside a list item is found                    | rejected | markdown-it decides where a fence ends, not this script, and no entry ever held one                   |
 
 ## Decision concerns
 
