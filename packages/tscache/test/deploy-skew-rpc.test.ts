@@ -1231,6 +1231,34 @@ describe("37: the constructor URL across the port", () => {
     expect(firsts).toEqual([[undefined, firstUrl]]);
   });
 
+  it("37d: ignores the constructor URL of a refused init", async () => {
+    const { server, firsts } = reportingServer();
+    expect(
+      await rawInit(server, {
+        protocol: PROTOCOL_VERSION + 1,
+        script: "https://app.example/bad.js",
+      }),
+    ).toMatchObject({ t: "init-err" });
+    expect(await rawInit(server, {})).toEqual({ t: "init-ok" });
+    expect(firsts).toEqual([[undefined, undefined]]);
+  });
+
+  // Implementer test (pre-review 1 of step 158): the URL is kept from any
+  // init that passed the protocol check, so one refused for its fetcher
+  // counts. Every tab of one worker sends the same string, so the announced
+  // URL is the same either way (D3 (a)).
+  it("37f: keeps the constructor URL of an init refused for its fetcher", async () => {
+    const { server, firsts } = reportingServer();
+    const broken = `data:text/javascript,${encodeURIComponent(
+      "throw new Error('broken fetcher');",
+    )}`;
+    expect(
+      await rawInit(server, { fetcher: { module: broken }, script: firstUrl }),
+    ).toMatchObject({ t: "init-err" });
+    expect(await rawInit(server, {})).toEqual({ t: "init-ok" });
+    expect(firsts).toEqual([[undefined, firstUrl]]);
+  });
+
   it.each(["closed", "detached"] as const)(
     "37e: keeps the constructor URL of a port %s during its fetcher import",
     async (end) => {
@@ -1392,6 +1420,12 @@ describe("40: the page resolves the constructor URL", () => {
       { href: "http://app.example/app/page", protocol: "http:" },
       undefined,
       "http://app.example/w.js",
+    ],
+    [
+      "40q: omits script when a frame of an https origin resolves an http worker URL",
+      { href: "about:blank", protocol: "about:" },
+      "https://app.example",
+      undefined,
     ],
   ] as const)("%s", async (_title, location, origin, script) => {
     vi.stubGlobal("location", location);

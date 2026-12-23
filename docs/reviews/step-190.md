@@ -1,10 +1,10 @@
 # Step 190 — tests that repeat others or guard nothing that matters
 
-Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 5 · Status: in review · Verdict after triage: pending
+Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 6 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- Removes tests from 117 files, about 7,913 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
+- Removes tests from 117 files, about 7,869 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
 - Removes `heldTables` and the `onFloorStep` hook of `packages/tscache/src/grid.ts`: only removed tests used them. Three constants are no longer exported.
 - The model test and the fault test of the cache run fewer seeds (800 to 200, and four starts to two). Every check below ran with these fewer seeds.
 - Changelog: none; nothing a user of the package sees.
@@ -97,6 +97,14 @@ Again every accepted finding was confirmed as fixed, and no rejected one came ba
 | R5-2 | P1  | Nothing tests a peer whose protocol version is an object that cannot be turned into text                          | rejected | Every release sends the number 1 from the same code, and nothing else speaks on the port. The user approved giving this up. A different number stays tested both ways                                                                     |
 | R5-3 | P2  | Nothing tests that overlapping evicted ranges are merged in `evicted-refill`                                      | rejected | The cache does not report overlapping evictions without a write between them. The user approved giving this up                                                                                                                            |
 
+## Round 6 (`3c7d3b33`): merge after fixes
+
+| #    | Sev | Finding                                                                                      | Decision | Resolution                                                                                                                                                    |
+| ---- | --- | -------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R6-1 | P1  | Nothing tests that a frame which inherits an https origin leaves out an http worker URL      | accepted | The case is back; the architecture names it (§3.1). With the origin no longer read, only this case fails                                                      |
+| R6-2 | P1  | Nothing tests which refused init still counts for the worker's URL                           | accepted | Both tests are back: an init of another protocol does not count, and one refused for its fetcher does. Each was the only one to fail when its side was broken |
+| R6-3 | P3  | Nothing tests a page whose markup replaces `trustedTypes` with something that is no function | rejected | It needs a form of that name holding an input of the right name, and the page then falls back to a worker of its own. The user approved giving this up        |
+
 ## Kept on purpose
 
 - Tests with rigged input (a getter that changes its answer, a revoked proxy) for guards that stay in the code: they are the only tests of those guards.
@@ -160,7 +168,7 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `deploy-skew-entry.test.ts`                        |    98 |          | `deploy-skew-rpc`, `generations`                                                                            |                                        |
 | `deploy-skew-features.test.ts`                     |    32 |          | `m7-change-rpc`, `rpc`                                                                                      |                                        |
 | `deploy-skew-late-event.test.ts`                   |   146 |          | `deploy-skew-late-event`, `startup-delivery-rules`                                                          | no real cost                           |
-| `deploy-skew-rpc.test.ts`                          |   369 |          | `deploy-skew-rpc`                                                                                           | internals, not behaviour; no real cost |
+| `deploy-skew-rpc.test.ts`                          |   335 |          | `deploy-skew-rpc`                                                                                           | internals, not behaviour; no real cost |
 | `dev-warnings.test.ts`                             |    16 |          | `dev-warnings`                                                                                              |                                        |
 | `emitter.test.ts`                                  |    22 | yes      | `emitter`, `engine-events`                                                                                  |                                        |
 | `engine-e2e.test.ts`                               |    22 | yes      | `engine-e2e`, `engine-listeners`                                                                            |                                        |
