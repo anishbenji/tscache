@@ -7,11 +7,13 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
+import { demoPorts } from "../../scripts/demo/catalog";
 import { apps as APPS } from "../examples/apps";
 
 // The launcher (scripts/demo.ts) on its own. Every way out stops every
@@ -291,12 +293,15 @@ test("a failed build stops the other builds, with what they started", async () =
 
 /**
  * Stands in for every build while the recorder waits for the demo: the
- * package's passes; each app's records its pid and a child's and runs for a
- * minute.
+ * package's leaves a file and passes; each app's records its pid and a
+ * child's and runs for a minute.
  */
 const SLOW_BUILD = `
 const [dir, name] = [process.env.FAKE_BUILD_DIR, process.argv[2]];
-if (name === "tscache") process.exit(0);
+if (name === "tscache") {
+  await Bun.write(\`\${dir}/package.built\`, "");
+  process.exit(0);
+}
 const child = Bun.spawn(["sleep", "60"]);
 await Bun.write(\`\${dir}/\${name}.pids\`, \`\${process.pid} \${child.pid}\`);
 await Bun.sleep(60_000);
@@ -445,7 +450,8 @@ await Bun.write(output, "converted");
 if (!output.endsWith(".gif")) process.exit(0);
 process.on("SIGTERM", () => process.exit(0));
 await Bun.write(\`\${process.env.FAKE_FFMPEG_DIR}/ffmpeg.pid\`, String(process.pid));
-await Bun.sleep(60_000);
+// Past the test's own limit, so only a stop ends it in time.
+await Bun.sleep(600_000);
 `;
 
 /**
@@ -490,21 +496,47 @@ function mediaFiles(root: string, name: string): string[] {
   ];
 }
 
+/** An HTTP server on `port` that answers every request and counts them. */
+function countingServer(port: number): Promise<{
+  requests(): string[];
+  close(): Promise<void>;
+}> {
+  const seen: string[] = [];
+  const server = createHttpServer((request, response) => {
+    seen.push(`${request.method} ${request.url}`);
+    response.end("ok");
+  });
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () =>
+      resolve({
+        requests: () => seen,
+        close: () =>
+          new Promise((done) => {
+            server.closeAllConnections();
+            server.close(() => done());
+          }),
+      }),
+    );
+  });
+}
+
+/** The recorded app's port in a demo whose hub is on `hub`. */
+function recordedAppPort(hub: number): number {
+  return demoPorts(hub)["reference-vanilla"];
+}
+
 test("a recorder that finds an app's port taken starts nothing and sends that port nothing", async () => {
   test.setTimeout(60_000);
   const hub = await freePorts();
   const apps = appPortsAfter(hub);
-  const [first = 0, ...others] = apps;
+  const recorded = recordedAppPort(hub);
   const dir = await mkdtemp(join(tmpdir(), "tscache-record-build-"));
   const temp = await mkdtemp(join(tmpdir(), "tscache-record-tmp-"));
   const script = join(dir, "build.ts");
   await writeFile(script, SLOW_BUILD);
   // A demo already running, whose dist/ a build would change.
-  const taken = await listen(first);
-  let connections = 0;
-  taken.server.on("connection", () => {
-    connections += 1;
-  });
+  const demo = await countingServer(recorded);
   let launched: Launch | undefined;
   try {
     launched = launch(
@@ -519,15 +551,94 @@ test("a recorder that finds an app's port taken starts nothing and sends that po
       recorderPath,
     );
     expect(await launched.exit()).toBe(1);
-    expect(launched.stderr()).toContain(`port ${first} is already in use`);
+    expect(launched.stderr()).toContain(`port ${recorded} is already in use`);
     // Nothing was built: the launcher checks its ports only after the builds.
-    expect(await recordedPids(dir)).toEqual([]);
-    expect(connections).toBe(0);
-    expect(await allFree([hub, ...others])).toBe(true);
+    expect(await readdir(dir)).toEqual(["build.ts"]);
+    expect(demo.requests()).toEqual([]);
+    expect(await allFree([hub, ...apps.filter((p) => p !== recorded)])).toBe(
+      true,
+    );
     expect(await rawVideoDirs(temp)).toEqual([]);
   } finally {
     cleanUp(launched, apps);
-    await taken.close();
+    await demo.close();
+    await rm(dir, { recursive: true, force: true });
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+/**
+ * Stands in for every build: each app's passes at once; the package's,
+ * which runs first, marks that it runs and waits until the test has taken
+ * the recorded app's port, so the port is taken after the recorder's port
+ * check and before any app server starts.
+ */
+const PORT_TAKING_BUILD = `
+import { existsSync } from "node:fs";
+const [dir, name] = [process.env.FAKE_BUILD_DIR, process.argv[2]];
+if (name !== "tscache") process.exit(0);
+await Bun.write(\`\${dir}/building\`, "");
+while (!existsSync(\`\${dir}/taken\`)) {
+  // The test's cleanup removed the directory: it ended without taking the
+  // port, so this build is not left running.
+  if (!existsSync(dir)) process.exit(1);
+  await Bun.sleep(20);
+}
+`;
+
+test("a launcher whose app port is taken during the build refuses that app, and the recorder sends it nothing", async () => {
+  test.setTimeout(90_000);
+  const hub = await freePorts();
+  const apps = appPortsAfter(hub);
+  const dir = await mkdtemp(join(tmpdir(), "tscache-record-build-"));
+  const temp = await mkdtemp(join(tmpdir(), "tscache-record-tmp-"));
+  const script = join(dir, "build.ts");
+  await writeFile(script, PORT_TAKING_BUILD);
+  let launched: Launch | undefined;
+  let backend: Awaited<ReturnType<typeof countingServer>> | undefined;
+  try {
+    launched = launch(
+      hub,
+      ["--only", CONVERSION.name],
+      {
+        ...CONVERSION.env,
+        DEMO_BUILD_SCRIPT: script,
+        FAKE_BUILD_DIR: dir,
+        RECORD_FFMPEG: "true",
+        TMPDIR: temp,
+      },
+      recorderPath,
+    );
+    const recorder = launched;
+    // The recorder has checked its ports and its launcher is building.
+    await expect
+      .poll(
+        async () =>
+          (await readdir(dir)).includes("building") ||
+          recorder.code() !== undefined,
+        { timeout: 60_000 },
+      )
+      .toBe(true);
+    expect(recorder.code(), recorder.stderr()).toBeUndefined();
+    // Something else answers on the recorded app's port from now on.
+    backend = await countingServer(recordedAppPort(hub));
+    await writeFile(join(dir, "taken"), "");
+    expect(await recorder.exit()).toBe(1);
+    const output = `${recorder.stdout()}${recorder.stderr()}`;
+    // The launcher refused the app whose own server could not listen, and
+    // never printed its hub line.
+    expect(output).toContain("reference-vanilla: vite preview exited");
+    expect(output).not.toContain("tscache demo hub:");
+    // Neither the launcher nor the recorder sent that port anything.
+    expect(backend.requests()).toEqual([]);
+    const recorded = recordedAppPort(hub);
+    expect(await allFree([hub, ...apps.filter((p) => p !== recorded)])).toBe(
+      true,
+    );
+    expect(await rawVideoDirs(temp)).toEqual([]);
+  } finally {
+    cleanUp(launched, apps);
+    await backend?.close();
     await rm(dir, { recursive: true, force: true });
     await rm(temp, { recursive: true, force: true });
   }

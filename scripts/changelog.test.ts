@@ -171,7 +171,9 @@ describe("release", () => {
   // One case for each thing that docs/releasing.md says is no entry.
   it.each([
     "> ### Fixed",
-    "[unreleased]: https://example.com/compare/v0.2.0...HEAD",
+    "[unreleased]:\n  https://example.com/compare/v0.2.0...HEAD",
+    // A heading of its own, so the entry is not under unreleased.
+    "Notes\n---\n\n- A fix.",
     "<!-- An entry goes here. -->",
     "- [x] ...",
     "- ...",
@@ -230,14 +232,28 @@ describe("release", () => {
     );
   });
 
-  it("refuses a version the file already has", () => {
+  it("refuses a version the file already has, with or without brackets", () => {
+    for (const named of ["## [0.2.0] - 2026-11-17", "## v0.2.0"]) {
+      const older = OLDER.replace("## [0.2.0] - 2026-11-17", named);
+      expect(() =>
+        release(
+          `${HEADER}\n${UNRELEASED}\n${older}`,
+          "## [0.2.0] - 2026-12-05",
+          "0.2.0",
+        ),
+      ).toThrow("already has a section for 0.2.0");
+    }
+  });
+
+  it("does not read a version inside a longer one", () => {
+    const older = OLDER.replace("## [0.2.0]", "## [10.2.0]");
     expect(() =>
       release(
-        `${HEADER}\n${UNRELEASED}\n${OLDER}`,
+        `${HEADER}\n${UNRELEASED}\n${older}`,
         "## [0.2.0] - 2026-12-05",
         "0.2.0",
       ),
-    ).toThrow("already has a section for 0.2.0");
+    ).not.toThrow();
   });
 
   it("refuses a heading for another version or of another shape", () => {

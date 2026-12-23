@@ -505,6 +505,47 @@ describe("check-push-email", () => {
     git(["config", "user.signingkey", key]);
   }
 
+  /** Writes `raw` as a loose object of `type` without git's checks; returns its SHA. */
+  function literally(type: "commit" | "tag", raw: string | Buffer): string {
+    return execFileSync(
+      "git",
+      ["hash-object", "-t", type, "-w", "--literally", "--stdin"],
+      { cwd: dir, env, input: raw, encoding: "utf8" },
+    ).trim();
+  }
+
+  it("refuses a commit whose header is not UTF-8, without printing its bytes", () => {
+    const base = commit("a");
+    onRemote("main", base);
+    const tree = git(["rev-parse", `${base}^{tree}`]);
+    const ident = `<${ALLOWED_EMAIL}> 1767225600 +0000`;
+    const raw = Buffer.concat([
+      Buffer.from(`tree ${tree}\nparent ${base}\nauthor Ren`),
+      Buffer.from([0xe9]),
+      Buffer.from(` ${ident}\ncommitter C ${ident}\n\nlatin-1\n`),
+    ]);
+    const bad = literally("commit", raw);
+    const offences = run(line(bad, base));
+    expect(offences).toEqual([{ sha: bad, field: "header", email: "" }]);
+    const text = format(offences);
+    expect(text).toContain(`${bad.slice(0, 12)} header (not valid UTF-8)`);
+    expect(text).not.toContain("�");
+  });
+
+  it("refuses a pushed tag whose header is not UTF-8", () => {
+    const base = commit("a");
+    onRemote("main", base);
+    const raw = Buffer.concat([
+      Buffer.from(`object ${base}\ntype commit\ntag v1\ntagger Ren`),
+      Buffer.from([0xe9]),
+      Buffer.from(` <${ALLOWED_EMAIL}> 1 +0000\n\nmsg\n`),
+    ]);
+    const bad = literally("tag", raw);
+    expect(run(line(bad, ZERO, "refs/tags/v1"))).toEqual([
+      { sha: bad, field: "header", email: "" },
+    ]);
+  });
+
   it("refuses a merged signed tag's tagger in the mergetag header (S3.2, #155 A)", () => {
     const base = commit("a");
     onRemote("main", base);

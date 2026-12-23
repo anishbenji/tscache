@@ -134,6 +134,7 @@ describe("check-mermaid: pages", () => {
       `::: details Diagram\n\n${tag}\n\n:::\n`,
       // Rendered only in the browser, so the render check cannot see it.
       '<ClientOnly><component is="Mermaid" id="m1" graph="x" /></ClientOnly>\n',
+      '<ClientOnly><component :is="\'Mermaid\'" id="m1" /></ClientOnly>\n',
     ]) {
       await expect(find("site/page.md", page)).rejects.toThrow(
         /^mermaid: site\/page\.md has a hand-written <Mermaid> tag/,
