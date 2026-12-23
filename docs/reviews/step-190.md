@@ -1,10 +1,10 @@
 # Step 190 — tests that repeat others or guard nothing that matters
 
-Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 4 · Status: in review · Verdict after triage: pending
+Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 5 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- Removes tests from 117 files, about 7,945 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
+- Removes tests from 117 files, about 7,913 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
 - Removes `heldTables` and the `onFloorStep` hook of `packages/tscache/src/grid.ts`: only removed tests used them. Three constants are no longer exported.
 - The model test and the fault test of the cache run fewer seeds (800 to 200, and four starts to two). Every check below ran with these fewer seeds.
 - Changelog: none; nothing a user of the package sees.
@@ -86,6 +86,16 @@ The commit ids of rounds 1 to 3 are from before the branch was moved onto the me
 | R4-2 | P1  | Nothing tests the Vite plugin's check on a chunk that the fetcher reaches through a static and then a dynamic import | accepted | The test is back. The fault would let a user's build pass and its worker fail                                                                                                                                             |
 | R4-3 | P1  | `docs/benchmarking.md` gives exact numbers for what a memory budget costs a read, and nothing checks them            | accepted | `perf/memory-budget.test.ts` is back as it was                                                                                                                                                                            |
 | R4-4 | P3  | Architecture §4.1 says that the tests assert the number of steps of a floor search                                   | accepted | It now says what they assert: the slots reached and the 12 lookups                                                                                                                                                        |
+
+## Round 5 (`faf05145`): merge after fixes
+
+Again every accepted finding was confirmed as fixed, and no rejected one came back.
+
+| #    | Sev | Finding                                                                                                           | Decision | Resolution                                                                                                                                                                                                                                |
+| ---- | --- | ----------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R5-1 | P1  | Nothing tests that one cache's removed records are deleted when the database opens after the removal has answered | accepted | The test is back. The audit had shown it to repeat the test of a whole clear, with a fault in the code that both share; a fault in the part for one cache was noticed by nothing, and would bring removed records back in a later session |
+| R5-2 | P1  | Nothing tests a peer whose protocol version is an object that cannot be turned into text                          | rejected | Every release sends the number 1 from the same code, and nothing else speaks on the port. The user approved giving this up. A different number stays tested both ways                                                                     |
+| R5-3 | P2  | Nothing tests that overlapping evicted ranges are merged in `evicted-refill`                                      | rejected | The cache does not report overlapping evictions without a write between them. The user approved giving this up                                                                                                                            |
 
 ## Kept on purpose
 
@@ -185,7 +195,7 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `persist-clear-disk.test.ts`                       |    27 |          | `persist-clear-disk`                                                                                        | no real cost                           |
 | `persist-clear-only.test.ts`                       |    37 |          | `persist-clear-only`                                                                                        |                                        |
 | `persist-deploy-skew.test.ts`                      |   109 | yes      | `persist-deploy-skew`, `persist-supersede-choices`                                                          |                                        |
-| `persist-hosted.test.ts`                           |   137 |          | `persist-hosted`, `persist-hosted-supersede-orders`, `persister-quota`                                      |                                        |
+| `persist-hosted.test.ts`                           |   115 |          | `persist-hosted`, `persist-hosted-supersede-orders`, `persister-quota`                                      |                                        |
 | `persist-store-conformance.test.ts`                |    78 | yes      | `persist-store-conformance`, `persister-clearall`, `persister-load`                                         | no real cost                           |
 | `persist-supersede-choices.test.ts`                |    32 | yes      | `persister-supersede-deletions`, `persister-supersede-orders`                                               |                                        |
 | `persister-clearall.test.ts`                       |    96 | yes      | `persister-abandon`, `persister-clearall`, `persister-quota`, `persister-supersede-orders`                  |                                        |

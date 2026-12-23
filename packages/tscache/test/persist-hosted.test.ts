@@ -618,6 +618,28 @@ describe("clearAll after a chunk failure (user decision 123 A)", () => {
     expect(store.records("never")).toEqual({ cache: undefined, pages: [] });
   });
 
+  it("deletes a cache's records when the cleanup's opening resolves after its removal answered", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const store = new MemoryStore();
+    const seeded = fixture({}, [0, 4]);
+    store.seed("persist", seeded);
+    const opening = deferred<MemoryStore | undefined>();
+    const h = await failedWith(() => opening.promise);
+    const removal = tracked(
+      Promise.resolve(
+        h.persistence.durably("persist", () =>
+          h.engine.invalidate("persist", all),
+        ),
+      ).then(() => undefined),
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(removal.done).toBe(true);
+    expect(store.records("persist")).toEqual(seeded);
+    opening.resolve(store);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.records("persist")).toEqual({ cache: undefined, pages: [] });
+  });
+
   // Codex gate round 4, R4-2: a logout that found no database looks again at
   // the next one, since another worker may have created it meanwhile.
   it("opens the store again at a later clearAll when an earlier one found no database", async () => {
