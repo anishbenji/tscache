@@ -1,10 +1,10 @@
 # Step 190 — tests that repeat others or guard nothing that matters
 
-Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 2 · Status: in review · Verdict after triage: pending
+Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 3 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- Removes tests from 118 files, about 8,088 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
+- Removes tests from 118 files, about 8,033 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
 - Removes `heldTables` and the `onFloorStep` hook of `packages/tscache/src/grid.ts`: only removed tests used them. Three constants are no longer exported.
 - The model test and the fault test of the cache run fewer seeds (800 to 200, and four starts to two). Every check below ran with these fewer seeds.
 - Changelog: none; nothing a user of the package sees.
@@ -62,6 +62,19 @@ Eight findings, again only about removed tests. The faults of R2-2, R2-3 and R2-
 | R2-6 | P1  | Nothing counts the lookups of a hydrate with a subscribed tab (R1-6 again)                         | rejected | No new fact. The fault costs time in one event; the event and its ranges stay tested                                                                                                                                                                                                           |
 | R2-7 | P1  | The hub's links to the other pages of the React and Solid clients are not opened                   | rejected | The three reference clients take their pages from one function (`referenceLaunches`), and one template writes every link's address and `data-path` from the same value. A wrong address for one client's page is wrong for the vanilla client's too, and all of that client's links are opened |
 | R2-8 | P1  | Nothing tests that a source conflict resolved by hand voids a `Perf-Accepted` trailer              | accepted | The test is back, clean merge included. With a conflicted merge accepted in `gate.ts`, only it fails: a real slowdown could have passed the gate                                                                                                                                               |
+
+## Round 3 (`7a57ea03`): merge after fixes
+
+Every fix of rounds 1 and 2 was confirmed. Six findings, once more only about removed tests. The faults of R3-1 and R3-4 were put into the source: before their tests came back, no test noticed either.
+
+| #    | Sev | Finding                                                                                                     | Decision | Resolution                                                                                                                                                                                       |
+| ---- | --- | ----------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R3-1 | P1  | Nothing tests a clear id that comes back from another worker before the clear here has settled              | accepted | One short test of `ClearPosts`, in place of the bursts of 65 and 200 ids before. That ids are never forgotten stays tested in `persist-supersede-choices`                                        |
+| R3-2 | P1  | Nothing tests that a grid drops its reference to an evicted table (R2-4 again): 1,000 grids would keep 4 MB | rejected | Caches of the same calendar interval share one grid (§4.1), so 1,000 grids are 1,000 different intervals, zones and session times in one app. A dozen keep under 50 KB                           |
+| R3-3 | P1  | Nothing tests that a rejected calendar put computes no table after the wrong timestamp                      | rejected | The cost is time in a call that throws: tables are computed again when needed, and no value is wrong. The user approved giving this up                                                           |
+| R3-4 | P1  | Nothing tests that the reference feed redraws from its channel when the worker has no `cacheChanged`        | accepted | The audit called the branch unreachable, but the branch is still in the code, and a guard that stays keeps its test. It is back                                                                  |
+| R3-5 | P1  | Nothing tests that a conflict only in documentation leaves a `Perf-Accepted` trailer valid                  | rejected | The fault fails safe: the gate stops the pull request and names the trailer that it set aside, and the author adds it again. The opposite fault, a slowdown let through, is tested since round 2 |
+| R3-6 | P1  | The hub's links to the other pages of the React and Solid clients are not opened (R2-7 again)               | rejected | The first link of each client is opened, so its origin is tested. The paths of all three come from one call of the same function with no argument                                                |
 
 ## Kept on purpose
 
@@ -161,7 +174,7 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `perf/setups.test.ts` (file)                       |    55 |          |                                                                                                             | internals, not behaviour               |
 | `persist-clear-disk.test.ts`                       |    27 |          | `persist-clear-disk`                                                                                        | no real cost                           |
 | `persist-clear-only.test.ts`                       |    37 |          | `persist-clear-only`                                                                                        |                                        |
-| `persist-deploy-skew.test.ts`                      |   120 | yes      | `persist-deploy-skew`, `persist-supersede-choices`                                                          |                                        |
+| `persist-deploy-skew.test.ts`                      |   109 | yes      | `persist-deploy-skew`, `persist-supersede-choices`                                                          |                                        |
 | `persist-hosted.test.ts`                           |   137 |          | `persist-hosted`, `persist-hosted-supersede-orders`, `persister-quota`                                      |                                        |
 | `persist-store-conformance.test.ts`                |    78 | yes      | `persist-store-conformance`, `persister-clearall`, `persister-load`                                         | no real cost                           |
 | `persist-supersede-choices.test.ts`                |    32 | yes      | `persister-supersede-deletions`, `persister-supersede-orders`                                               |                                        |
@@ -190,7 +203,7 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `validate.test.ts`                                 |    35 |          | `batch`, `engine-cache`                                                                                     |                                        |
 | `vite-fetcher-url-hooks.test.ts`                   |   160 |          | `vite-fetcher-url`, `vite-fetcher-url-hooks`                                                                | internals, not behaviour; no real cost |
 | `vite-iife-warning.test.ts`                        |    27 |          | `vite-iife-warning`                                                                                         |                                        |
-| `reference/shared/test/live.test.ts`               |    71 |          |                                                                                                             | dead code; no real cost                |
+| `reference/shared/test/live.test.ts`               |    27 |          |                                                                                                             | dead code; no real cost                |
 | `reference/shared/test/range.test.ts`              |    22 |          |                                                                                                             | no real cost                           |
 | `reference/shared/test/session.test.ts`            |    16 |          |                                                                                                             | no real cost                           |
 
