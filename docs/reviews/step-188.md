@@ -4,7 +4,7 @@ Branch: `fix/188-far-off-bar` · Reviewer: GPT-6.2 Sol (high) · Rounds: 0 · St
 
 ## Scope
 
-- A `put` without a `range` no longer covers a hole of 2^23 (8,388,608) slots or more between two of its points. Everything else about it is as before: the points it stores, the span it reports, its watermark.
+- A `put` without a `range` no longer touches a hole of 2^23 (8,388,608) slots or more between two of its points: it covers, reports and, when its write fails, withdraws the runs around the hole, and leaves the hole as it was (architecture §4.5, "A vast hole").
 - Changelog: one `Fixed` entry.
 
 ## For the approver: this amends a locked decision
@@ -22,12 +22,23 @@ One put of two bars, the second stamped in microseconds instead of milliseconds:
 
 Not changed: a range that the caller names, or a fetch asks for, is covered whole. From 1970 at one second that is about 54,000 page records.
 
+## Pre-review, not the gate
+
+A fresh Claude check of the first form (`a267ebf7`) compared 507,540 random sequences with `main` (3.3 million operations, 281,508 puts with a vast hole):
+
+| #    | Sev | Finding                                                                                                                                                                              | Decision | Resolution                                                                                                  |
+| ---- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------- |
+| P1-1 | P2  | The hole was not covered, but still reported as written, so it left the evicted index: with a memory budget, a view of an evicted page inside it did not hear a later removal (N104) | accepted | Redesigned: a put does nothing to the hole. A view of bars inside it now keeps them, where `main` blanks it |
+| P1-2 | P3  | The documents promised more than a limit gives: a wrong timestamp with a smaller hole is still confirmed                                                                             | accepted | N3 states which wrong units are caught; the changelog and the guides name the limit                         |
+| P1-3 | P3  | The limit was explained for 1-minute and 1-second bars only; at 1 ms it is 2.3 hours                                                                                                 | accepted | Stated                                                                                                      |
+| P1-4 | P3  | A wrong count here, a split argument in §4.5 and an outdated sentence in `site/how-it-works/data-model.md`                                                                           | accepted | Corrected                                                                                                   |
+
 ## Contract-test changes
 
-None. Codex wrote `vast-hole-contract.test.ts` from the architecture change, in a clone without the implementation: 9 of its 17 tests failed there, and all pass here. Its notes:
+Codex wrote `vast-hole-contract.test.ts` from the architecture change, in a clone without the implementation. After P1-1 it changed the file itself, from the corrected text and still without the implementation: two tests that expected the whole span in `written` and `write` now expect the runs, and two are new (the evicted page, a write that fails). 13 of the 19 fail on `main`; all pass here. Its notes on the first form:
 
-- Two sentences of §4.5 were too broad (a version clear or a watermark of the same put does act on the hole; `write` is clipped as before). Corrected.
-- With `segmentSlotCap: 1`, a hole one slot below the limit still makes 8,388,609 page records. Accepted: the limit is in slots so that what a cache knows does not depend on its layout (N3's amendment), and at the default of 32,768 it is 256 records.
+- Two sentences of §4.5 were too broad (a version clear or a watermark of the same put does act on the hole). Corrected.
+- With `segmentSlotCap: 1`, a hole one slot below the limit still makes 8,388,609 page records. Accepted: the limit is in slots so that what a cache knows does not depend on its layout (N3's amendment), and at the default of 32,768 it makes 257.
 
 ## Decision concerns
 

@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { CacheState, type CacheStateHooks } from "../src/engine/cache";
 import { Engine } from "../src/engine/engine";
+import { SegmentStore } from "../src/engine/merge";
 import { resolveCacheConfig } from "../src/engine/validate";
 import { Orchestrator } from "../src/orchestrator/orchestrator";
 import { pageRecordsOf } from "../src/persist/records";
 import { PortClient } from "../src/rpc/port-client";
 import { RpcServer } from "../src/rpc/server";
 import type { CacheConfig, Range } from "../src/types";
+import { PAGE_BYTES, wire } from "./m3-memory-helpers";
 import { batch } from "./persist-test-helpers";
 
 const holeSlots = 2 ** 23;
@@ -126,15 +128,16 @@ it("claims the full fetched range with a vast hole and empty flanks", async () =
   });
 });
 
-it("reports the whole span in the persistence write hook", () => {
+it("reports each run in its own persistence write change", () => {
   const onChange = vi.fn();
-  state({}, { onChange }).put(batch([0, right]));
+  state({}, { onChange }).put(batch([-2, 0, right, right + 3]));
   expect(onChange.mock.calls).toEqual([
-    [{ kind: "write", slots: span(0, right) }],
+    [{ kind: "write", slots: span(-2, 0) }],
+    [{ kind: "write", slots: span(right, right + 3) }],
   ]);
 });
 
-it("reports the whole span in cacheChanged.written", async () => {
+it("reports each run in one cacheChanged.written list", async () => {
   const server = new RpcServer(new Engine(), "0.0.0");
   const { port1, port2 } = new MessageChannel();
   server.attach(port1);
@@ -148,19 +151,83 @@ it("reports the whole span in cacheChanged.written", async () => {
     await client.request("subscribe", { cacheId: config.id });
     await client.request("put", {
       cacheId: config.id,
-      batch: batch([0, right]),
+      batch: batch([-2, 0, right, right + 3]),
     });
     expect(changed.mock.calls).toEqual([
       [
         expect.objectContaining({
           cacheId: config.id,
-          written: [span(0, right)],
+          written: [span(-2, 0), span(right, right + 3)],
         }),
       ],
     ]);
   } finally {
     client.dispose();
   }
+});
+
+it("reports removal over an evicted page inside a vast hole after the put", async () => {
+  const engine = new Engine({ memoryBudget: PAGE_BYTES });
+  const { client, events, close } = await wire(new RpcServer(engine, "0.0.0"));
+  const cacheId = config.id;
+  const page = span(100, 103);
+  try {
+    await client.request("cache", {
+      ...config,
+      segmentSlotCap: 4,
+      finalizedUntil: right + 1,
+    });
+    await client.request("subscribe", { cacheId });
+    await client.request("put", {
+      cacheId,
+      batch: batch([page.start]),
+      options: { range: page },
+    });
+    events.length = 0;
+    await client.request("put", { cacheId, batch: batch([-4]) });
+    expect(events).toMatchObject([
+      { event: "cacheChanged", payload: { cacheId, evicted: [page] } },
+    ]);
+
+    // An older response watermark keeps fresh coverage from masking lost history.
+    await client.request("put", {
+      cacheId,
+      batch: { ...batch([0, right]), meta: { finalizedUntil: 1 } },
+    });
+    expect(engine.coverage(cacheId, page)).toEqual([]);
+
+    events.length = 0;
+    await client.request("invalidate", { cacheId, range: page });
+    expect(events).toMatchObject([
+      { event: "cacheChanged", payload: { cacheId, removed: [page] } },
+    ]);
+  } finally {
+    close();
+  }
+});
+
+it("withdraws both runs and preserves coverage inside the hole when the write fails", () => {
+  const cache = state();
+  const range = span(-3, right + 5);
+  cache.put(batch([]), { range });
+
+  const failure = new RangeError("Array buffer allocation failed");
+  const write = vi
+    .spyOn(SegmentStore.prototype, "put")
+    .mockImplementationOnce(() => {
+      throw failure;
+    });
+  try {
+    expect(() => cache.put(batch([-2, 0, right, right + 3]))).toThrow(failure);
+  } finally {
+    write.mockRestore();
+  }
+
+  expect(cache.coverage(range)).toEqual([
+    span(-3),
+    span(1, holeSlots),
+    span(right + 4, right + 5),
+  ]);
 });
 
 it.each([

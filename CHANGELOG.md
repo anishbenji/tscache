@@ -42,14 +42,14 @@ may break the API, a patch release never does.
 
 ### Fixed
 
-- **One timestamp in the wrong unit no longer fills the cache with empty
-  pages.** A `put` without a `range` marked every slot between its first and
+- **A timestamp far from the others in a `put` no longer fills the cache with
+  empty pages.** A `put` without a `range` marked every slot between its first and
   its last point as known. One bar stamped in microseconds among bars stamped
   in milliseconds therefore marked thousands of years as empty: nothing there
   was fetched again, and saving wrote hundreds of thousands of empty records,
   or ran out of memory. Such a put now leaves a hole of 8,388,608 or more
-  slots between two of its points (16 years of 1-minute bars, 97 days of
-  1-second bars) unknown, so a later `get` can fetch it. A put with a `range`,
+  slots between two of its points as it was, so a later `get` can fetch it:
+  16 years of 1-minute bars, 97 days of 1-second bars, 2.3 hours at 1 ms. A put with a `range`,
   and a fetch, still cover all they name.
 - A `put` reads its timestamps and the ends of its range once, so an object
   whose getters answer differently each time can no longer store a timestamp
