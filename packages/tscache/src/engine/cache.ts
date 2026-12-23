@@ -98,17 +98,11 @@ function slice(points: Columns, from: number, to: number): Columns {
 }
 
 /**
- * The slots a put claims as authoritative: the slots it touches (its
- * authority, N13, or without one its batch's span, N3), cut below the put's
- * own watermark (N19).
+ * This many slots in a row without a point, between two points of a batch,
+ * are a vast hole (N3): 16 years of 1-minute bars. A timestamp in the wrong
+ * unit is likelier than such a gap in the data.
  */
-function claimOf(
-  touched: SlotRange | undefined,
-  limit: number | undefined,
-): SlotRange | undefined {
-  if (touched === undefined || limit === undefined) return touched;
-  return below(touched, limit);
-}
+const VAST_HOLE = 2 ** 23;
 
 /** Splits points into those below `limit` and the rest. */
 function splitAt(points: Columns, limit: number): [Columns, Columns] {
@@ -531,7 +525,6 @@ export class CacheState {
     this.#wrote(touched);
     // `written` reports these slots: the evicted index forgets them (N104).
     if (touched !== undefined) this.#evicted?.subtract(touched);
-    const claim = claimOf(touched, wm?.slot);
     const slotWarnings = this.#writeOrWithdraw(
       points,
       authority,
@@ -542,7 +535,7 @@ export class CacheState {
     const moved = wm === undefined ? undefined : this.#advance(wm.t, wm.slot);
     this.#reportWrite(touched);
     this.#reportWatermark(moved);
-    if (claim !== undefined) this.#cover(claim);
+    this.#claim(points.slots, authority, touched, wm?.slot);
     if (cleared) this.#hooks.onVersionClear?.();
     return { warnings: this.#toWarnings(slotWarnings), cleared };
   }
@@ -924,13 +917,39 @@ export class CacheState {
     return { changed, removed };
   }
 
-  /** Records a claim as authoritative, minus the volatile region. */
-  #cover(claim: SlotRange): void {
+  /**
+   * Covers what a put claims as authoritative: its authority (N13), or
+   * without one its batch's span less every vast hole (N3), both below the
+   * put's own watermark `limit` (N19).
+   */
+  #claim(
+    slots: Float64Array,
+    authority: SlotRange | undefined,
+    touched: SlotRange | undefined,
+    limit = Number.POSITIVE_INFINITY,
+  ): void {
+    if (touched === undefined) return;
+    let { start } = touched;
+    // No hole is wider than the span, so an ordinary put looks for none.
+    if (authority === undefined && touched.end - start > VAST_HOLE) {
+      for (let i = 1; i < slots.length; i++) {
+        const slot = slots[i] as number;
+        const before = slots[i - 1] as number;
+        if (slot - before <= VAST_HOLE) continue;
+        this.#cover(start, Math.min(before, limit - 1));
+        start = slot;
+      }
+    }
+    this.#cover(start, Math.min(touched.end, limit - 1));
+  }
+
+  /** Covers the slots from `start` to `last`, minus the volatile region. */
+  #cover(start: number, last: number): void {
     const end =
       this.#volatileFrom === undefined
-        ? claim.end
-        : Math.min(claim.end, this.#volatileFrom - 1);
-    if (claim.start <= end) this.#coverage.add({ start: claim.start, end });
+        ? last
+        : Math.min(last, this.#volatileFrom - 1);
+    if (start <= end) this.#coverage.add({ start, end });
   }
 
   /** A differing version clears the cache; the first one seen is adopted (N18). */
