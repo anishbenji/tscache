@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CacheState } from "../src/engine/cache";
 import { resolveCacheConfig } from "../src/engine/validate";
 import { TscacheError } from "../src/errors";
+import { segmentFromPayload } from "../src/segment/payload";
 import type { DenseSegmentPayload, Snapshot } from "../src/types";
 import {
   batch,
@@ -361,6 +362,28 @@ describe("hydrate validates in full before changing state — architecture §4.5
       Object.entries(snapshotPayload()).filter(([name]) => name !== key),
     );
     rejectUnchanged({ ...snapshotFixture(), segments: [p] }, true);
+  });
+
+  it("V12 preserves the documented segment decoder's exact error message", () => {
+    const { c, onVersionClear } = receiver();
+    const before = observe(c);
+    const invalid = {
+      ...snapshotPayload(),
+      format: 2,
+    } as unknown as DenseSegmentPayload;
+    const expected = thrown(() =>
+      segmentFromPayload(invalid, {
+        grid: c.grid,
+        fields: c.config.fields,
+        slotCap: c.config.segmentSlotCap,
+      }),
+    );
+    const actual = thrown(() =>
+      c.hydrate({ ...snapshotFixture(), segments: [invalid] }),
+    );
+    expect(actual.message).toBe(expected.message);
+    expect(observe(c)).toEqual(before);
+    expect(onVersionClear).not.toHaveBeenCalled();
   });
 
   it("V07 checks every payload before applying even the first valid part or metadata", () => {

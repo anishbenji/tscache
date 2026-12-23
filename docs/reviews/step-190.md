@@ -1,10 +1,10 @@
 # Step 190 — tests that repeat others or guard nothing that matters
 
-Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 6 · Status: in review · Verdict after triage: pending
+Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 7 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- Removes tests from 117 files, about 7,869 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
+- Removes tests from 116 files, about 7,831 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
 - Removes `heldTables` and the `onFloorStep` hook of `packages/tscache/src/grid.ts`: only removed tests used them. Three constants are no longer exported.
 - The model test and the fault test of the cache run fewer seeds (800 to 200, and four starts to two). Every check below ran with these fewer seeds.
 - Changelog: none; nothing a user of the package sees.
@@ -105,6 +105,15 @@ Again every accepted finding was confirmed as fixed, and no rejected one came ba
 | R6-2 | P1  | Nothing tests which refused init still counts for the worker's URL                           | accepted | Both tests are back: an init of another protocol does not count, and one refused for its fetcher does. Each was the only one to fail when its side was broken |
 | R6-3 | P3  | Nothing tests a page whose markup replaces `trustedTypes` with something that is no function | rejected | It needs a form of that name holding an input of the right name, and the page then falls back to a worker of its own. The user approved giving this up        |
 
+## Round 7 (`d6806220`): merge after fixes
+
+| #    | Sev | Finding                                                                           | Decision | Resolution                                                                                                                                |
+| ---- | --- | --------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| R7-1 | P1  | Nothing tests that a put reads each timestamp once, where a run of slots ends too | rejected | Three tests in `block-review.test.ts` do. With the timestamp read again at the start of each later run, as in the finding, all three fail |
+| R7-2 | P1  | Nothing tests that `hydrate` keeps the whole message of the segment decoder       | accepted | The architecture promises it (§4.5). `cache-hydrate-rejections.test.ts` is back as it was                                                 |
+
+With that one message replaced, only the restored test fails in the whole suite.
+
 ## Kept on purpose
 
 - Tests with rigged input (a getter that changes its answer, a revoked proxy) for guards that stay in the code: they are the only tests of those guards.
@@ -141,7 +150,6 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `bounds.test.ts`                                   |    48 |          | `grid`, `grid.precision`, `grid.snap-in`                                                                    |                                        |
 | `bundler-hints.test.ts`                            |    21 |          |                                                                                                             | internals, not behaviour               |
 | `cache-failures.test.ts`                           |   138 |          | `cache-faults-property`, `cache-model-property`                                                             |                                        |
-| `cache-hydrate-rejections.test.ts`                 |    23 | yes      |                                                                                                             | internals, not behaviour               |
 | `cache-invalidate-clear.test.ts`                   |    67 | yes      | `cache-model-property`                                                                                      |                                        |
 | `cache-own-watermark.test.ts`                      |    70 |          | `cache-model-property`                                                                                      |                                        |
 | `cache-property.test.ts` (file)                    |   262 | yes      | `cache-model-property`                                                                                      |                                        |
