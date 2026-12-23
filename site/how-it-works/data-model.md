@@ -64,8 +64,8 @@ Drawn from:
 
 Coverage is kept apart from the points. The `CoverageIndex` is a sorted list of disjoint, non-adjacent
 slot ranges, each meaning "the backend was asked about these slots, and the answer is final". A put
-records the slots it is authoritative for (its `range`, or without one the span of its points), minus
-the provisional slots; overlapping and adjacent ranges merge, and an invalidation
+records the slots it is authoritative for (its `range`, or without one the span of its points, less any
+hole of 2^23 slots or more), minus the provisional slots; overlapping and adjacent ranges merge, and an invalidation
 subtracts a range, which may split one in two. Coverage ignores segments and pages: in the diagram, the
 range 14 to 19 runs across the page edge and across both segment B and segment C.
 

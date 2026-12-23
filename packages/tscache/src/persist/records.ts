@@ -108,18 +108,6 @@ export function layoutOf(state: CacheState): GridLayout {
     : { format: 2, config: { grid: { ...c.interval }, ...structure } };
 }
 
-/** The first page at or after `page` inside `within`, or undefined. */
-function nextWithin(
-  page: number,
-  within: readonly PageRange[] | undefined,
-): number | undefined {
-  if (within === undefined) return page;
-  for (const r of within) {
-    if (r.end >= page) return Math.max(r.start, page);
-  }
-  return undefined;
-}
-
 /**
  * The page records of `recordsOf(S)` (§4.10.2), ascending: one for every
  * page holding coverage, or for those pages inside `within` (merged,
@@ -134,6 +122,17 @@ export function pageRecordsOf(
   const out: PageRecord[] = [];
   let page: number | undefined;
   let parts: SlotRange[] = [];
+  // Pages come in ascending order, so a range of `within` that ends before
+  // one of them is never looked at again.
+  let at = 0;
+  const nextWithin = (from: number): number | undefined => {
+    if (within === undefined) return from;
+    for (; at < within.length; at++) {
+      const r = within[at] as PageRange;
+      if (r.end >= from) return Math.max(r.start, from);
+    }
+    return undefined;
+  };
   const emit = (): void => {
     if (page !== undefined && parts.length > 0) {
       out.push(pageRecordOf(state, page, parts));
@@ -142,18 +141,18 @@ export function pageRecordsOf(
   for (const range of covered) {
     let start = range.start;
     while (start <= range.end) {
-      const at = pageOf(start, cap);
-      const wanted = nextWithin(at, within);
+      const here = pageOf(start, cap);
+      const wanted = nextWithin(here);
       if (wanted === undefined) break;
-      if (wanted !== at) {
+      if (wanted !== here) {
         // Skip the pages outside `within`; a covered range may span many.
         start = Math.max(start, pageRange(wanted, cap).start);
         continue;
       }
-      const end = Math.min(range.end, pageRange(at, cap).end);
-      if (at !== page) {
+      const end = Math.min(range.end, pageRange(here, cap).end);
+      if (here !== page) {
         emit();
-        page = at;
+        page = here;
         parts = [];
       }
       parts.push({ start, end });

@@ -15,6 +15,7 @@
 import {
   type CacheChange,
   type CacheState,
+  includeRange,
   installRestore,
 } from "../engine/cache";
 import { cacheStateOf, type Engine, observeCaches } from "../engine/engine";
@@ -137,26 +138,6 @@ interface Job {
   final: boolean;
   /** What the running flush attempt took from its cache. */
   taken: Taken | undefined;
-}
-
-/** Adds `range` to merged, ascending page ranges; adjacent ranges join. */
-function addRange(ranges: PageRange[], range: PageRange): PageRange[] {
-  const out: PageRange[] = [];
-  let { start, end } = range;
-  let placed = false;
-  for (const r of ranges) {
-    if (r.end + 1 < start) out.push(r);
-    else if (end + 1 < r.start) {
-      if (!placed) out.push({ start, end });
-      placed = true;
-      out.push(r);
-    } else {
-      start = Math.min(start, r.start);
-      end = Math.max(end, r.end);
-    }
-  }
-  if (!placed) out.push({ start, end });
-  return out;
 }
 
 export class Persister {
@@ -483,7 +464,7 @@ export class Persister {
       this.#arm();
       return;
     }
-    for (const range of pages) cache.pages = addRange(cache.pages, range);
+    for (const range of pages) includeRange(cache.pages, range);
     cache.rewrite ||= rewrite;
     // Its removals count as made now: a clearAll in this step owns them.
     // Each keeps its own deadline (revised B); the jobs' is the fallback.
@@ -495,8 +476,9 @@ export class Persister {
   /** The dirty pages with those the running attempt took, and the earliest deadline. */
   #pendingOf(cache: Tracked): Taken & { deadline: number } {
     const taken = cache.running?.taken;
-    let pages = cache.pages;
-    for (const range of taken?.pages ?? []) pages = addRange(pages, range);
+    // A copy: the cache keeps its own list.
+    const pages = [...cache.pages];
+    for (const range of taken?.pages ?? []) includeRange(pages, range);
     const deadlines = [cache.queued, cache.running].map((job) =>
       job === undefined ? Infinity : this.#deadlineOf(job),
     );
@@ -699,7 +681,7 @@ export class Persister {
 
   #mark(cache: Tracked, slots: SlotRange): void {
     const cap = cache.state.config.segmentSlotCap;
-    cache.pages = addRange(cache.pages, {
+    includeRange(cache.pages, {
       start: pageOf(slots.start, cap),
       end: pageOf(slots.end, cap),
     });
@@ -1271,7 +1253,7 @@ export class Persister {
       return;
     }
     for (const range of taken?.pages ?? []) {
-      cache.pages = addRange(cache.pages, range);
+      includeRange(cache.pages, range);
     }
     cache.rewrite ||= taken?.rewrite === true;
     const next = this.#ledger.waiting(cache, now);
@@ -1415,7 +1397,7 @@ export class Persister {
       this.#stop(cache, "quota-exceeded", job.error);
       return;
     }
-    for (const range of taken.pages) cache.pages = addRange(cache.pages, range);
+    for (const range of taken.pages) includeRange(cache.pages, range);
     cache.rewrite ||= taken.rewrite;
     cache.meta ||= taken.meta;
     cache.running = undefined;

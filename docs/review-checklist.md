@@ -30,7 +30,7 @@ Every review of a step branch checks the diff against this list. Section referen
 
 - [ ] The index stays sorted and disjoint; adjacent and overlapping ranges merge; real gaps never split coverage.
 - [ ] The volatile region (`t >= finalizedUntil`) never gains coverage authority.
-- [ ] `put` authority defaults to the batch span `[t₀, tₙ]`; an explicit `range` must contain every point (N3).
+- [ ] `put` authority defaults to the batch span `[t₀, tₙ]`, without holes of 2^23 slots or more (N3, amended in step 188); an explicit `range` must contain every point (N3).
 - [ ] `invalidate` subtracts coverage and over-invalidates conservatively, never under.
 - [ ] Eviction withdraws the page's whole slot range from coverage in the step that drops its segments; with a consistent backend a budgeted cache's coverage and points are a subset of an unbudgeted one's (A§2.9, N96).
 
