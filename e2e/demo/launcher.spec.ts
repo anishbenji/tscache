@@ -422,6 +422,41 @@ function mediaFiles(root: string, name: string): string[] {
   ];
 }
 
+test("a recorder that finds an app's port taken starts nothing and sends that port nothing", async () => {
+  test.setTimeout(60_000);
+  const hub = await freePorts();
+  const apps = appPortsAfter(hub);
+  const [first = 0, ...others] = apps;
+  const temp = await mkdtemp(join(tmpdir(), "tscache-record-tmp-"));
+  // A demo already running, whose dist/ a build would change.
+  const taken = await listen(first);
+  let connections = 0;
+  taken.server.on("connection", () => {
+    connections += 1;
+  });
+  let launched: Launch | undefined;
+  try {
+    launched = launch(
+      hub,
+      ["--reuse-builds", "--only", CONVERSION.name],
+      { ...CONVERSION.env, RECORD_FFMPEG: "true", TMPDIR: temp },
+      recorderPath,
+    );
+    expect(await launched.exit()).toBe(1);
+    // The recorder's own message: the launcher, which checks its ports only
+    // after the builds, was not started.
+    expect(launched.stderr()).toContain(`port ${first} is already in use`);
+    expect(launched.stderr()).toContain("Nothing was started.");
+    expect(connections).toBe(0);
+    expect(await allFree([hub, ...others])).toBe(true);
+    expect(await rawVideoDirs(temp)).toEqual([]);
+  } finally {
+    cleanUp(launched, apps);
+    await taken.close();
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
 test("a recorder stopped while it converts leaves the media as they were and stops ffmpeg", async () => {
   test.setTimeout(120_000);
   const hub = await freePorts();

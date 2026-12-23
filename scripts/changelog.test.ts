@@ -202,6 +202,34 @@ describe("release", () => {
     ).toThrow(problem);
   });
 
+  it("refuses a second heading that shows Unreleased, however it is formatted", () => {
+    const second = "## **[Unreleased]**\n\n- Another entry.\n";
+    expect(() =>
+      release(
+        `${HEADER}\n${UNRELEASED}\n${second}\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow("one ## [Unreleased] section, above every release");
+  });
+
+  it("refuses a release heading underlined as a setext heading", () => {
+    const setext = OLDER.replace(
+      "## [0.2.0] - 2026-11-17",
+      "[0.2.0] - 2026-11-17\n---",
+    );
+    expect(() =>
+      release(`${HEADER}\n${UNRELEASED}\n${setext}`, HEADING, "0.3.0"),
+    ).toThrow('underlines "[0.2.0] - 2026-11-17" as a heading');
+  });
+
+  it("refuses a carriage return that ends no line", () => {
+    const pasted = `${HEADER}\n${UNRELEASED}\n- A\rpasted line.\n\n${OLDER}`;
+    expect(() => release(pasted, HEADING, "0.3.0")).toThrow(
+      "holds a carriage return that ends no line",
+    );
+  });
+
   it("refuses a version the file already has", () => {
     expect(() =>
       release(
