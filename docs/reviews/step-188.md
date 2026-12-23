@@ -1,6 +1,6 @@
 # Step 188 — a far-off bar in a put
 
-Branch: `fix/188-far-off-bar` · Reviewer: GPT-6.2 Sol (high) · Rounds: 1 · Status: in review · Verdict after triage: pending
+Branch: `fix/188-far-off-bar` · Reviewer: GPT-6.2 Sol (high) · Rounds: 2 · Status: settled · Verdict after triage: merge
 
 ## Scope
 
@@ -52,6 +52,17 @@ The same session then checked the redesign (`61b0d4b2`) against `main` given one
 
 A fresh Claude check of the fixes (`08046302`) found `includeRange` equal to `addRange` in 62.4 million operations, no list reached from two places, and no P0 to P2. Its three P3 points are in the commit after it: the test also names the exact pages the failed put deletes, the cost above includes the page records, and the scan of the dirty ranges is linear (equal to the old one in 689,610 random comparisons).
 
+## Round 2 (`5ace6888`): merge after fixes, no P0 or P1
+
+| #    | Sev | Finding                                                                                                                              | Decision | Resolution                                                                                                                                                                                                                                                                                                          |
+| ---- | --- | ------------------------------------------------------------------------------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R2-1 | P2  | A put with 30,000 runs in front of 30,000 dirty pages already queued shifts those entries for every run                              | rejected | Not realistic, and cheap: 462 ms measured for exactly that put, 74 ms without the queue. It needs 30,000 points at least 8,388,608 slots apart (8 years on a 1 ms grid, 8,000 years at one second), a watermark on the put older than the cache's, and 30,000 separate pages changed after them within one debounce |
+| R2-2 | P2  | The same with 30,000 separate covered ranges after the batch, in `CoverageIndex.add`                                                 | rejected | As R2-1: 417 ms, against 50 ms without them. The same points in one put each cost the same shifts on `main`                                                                                                                                                                                                         |
+| R2-3 | P3  | `site/concepts/coverage.md` promised that one timestamp in the wrong unit cannot mark thousands of years; on a seven-day grid it can | accepted | Says that only a hole of the limit's size is left, and that a smaller one is claimed                                                                                                                                                                                                                                |
+| R2-4 | P3  | §4.5 said that coverage inside the hole stays; under a memory budget the put's own evictions can remove it                           | accepted | Eviction is named beside the version clear and the watermark                                                                                                                                                                                                                                                        |
+
+Settled: no P0 or P1, and what changed after the round is these two sentences.
+
 ## Contract-test changes
 
 Codex wrote `vast-hole-contract.test.ts` from the architecture change, in a clone without the implementation. After P1-1 it changed the file itself, from the corrected text and still without the implementation: two tests that expected the whole span in `written` and `write` now expect the runs, and two are new (the evicted page, a write that fails). 13 of the 19 fail on `main`; all pass here. Its notes on the first form:
@@ -61,4 +72,4 @@ Codex wrote `vast-hole-contract.test.ts` from the architecture change, in a clon
 
 ## Decision concerns
 
-None so far.
+None in either round.
