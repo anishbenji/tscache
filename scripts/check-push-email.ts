@@ -227,7 +227,8 @@ function readObjects(
       maxBuffer: Number.POSITIVE_INFINITY,
     },
   );
-  if (batch.status !== 0) {
+  // Output over a buffer limit sets the error, and can still leave status 0.
+  if (batch.error !== undefined || batch.status !== 0) {
     const cause = batch.error?.message ?? batch.stderr.toString();
     throw new Error(`git cat-file --batch failed: ${cause}`);
   }
@@ -414,7 +415,7 @@ function offencesIn(revisions: string[], options: GitOptions): Offence[] {
     ],
     options,
   );
-  if (log.status !== 0) {
+  if (log.error !== undefined || log.status !== 0) {
     const cause = log.error?.message ?? log.stderr;
     throw new Error(`git log ${revisions.join(" ")} failed: ${cause}`);
   }
