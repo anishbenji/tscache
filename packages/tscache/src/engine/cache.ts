@@ -176,7 +176,7 @@ function changed(change: ReaderChange): boolean {
  * its ranges in ascending order, as every mutating call does, costs
  * O(log n) per range: the splice is at the end (security lane S1.1, step
  * 114; a scan from the front made a 100,000-range hydrate quadratic).
- * Exported for its tests only.
+ * The persister merges its dirty page ranges with it too.
  */
 export function includeRange(list: SlotRange[], range: SlotRange): void {
   let lo = 0;

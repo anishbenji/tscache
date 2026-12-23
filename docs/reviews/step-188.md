@@ -1,6 +1,6 @@
 # Step 188 — a far-off bar in a put
 
-Branch: `fix/188-far-off-bar` · Reviewer: GPT-6.2 Sol (high) · Rounds: 0 · Status: in review · Verdict after triage: pending
+Branch: `fix/188-far-off-bar` · Reviewer: GPT-6.2 Sol (high) · Rounds: 1 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
@@ -35,12 +35,20 @@ A fresh Claude check of the first form (`a267ebf7`) compared 507,540 random sequ
 
 The same session then checked the redesign (`61b0d4b2`) against `main` given one put per run: 377,144 sequences (1.4 million puts, 210,308 with a vast hole), 336,253 more through an `Engine` with a memory budget, and 733,323 writes made to fail. State, records and events agree, and no P0 to P2 was found.
 
-| #    | Sev  | Finding                                                                                                                                                          | Decision    | Resolution                                                                                                     |
-| ---- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------- |
-| P2-1 | P3   | An overlap warning (`warnOnOverlapDiff`) still spans the hole, where N3 said "as if each had been put on its own"                                                | accepted    | As on `main`; N3 names the exception                                                                           |
-| P2-2 | P3   | `site/concepts/coverage.md` gave a reason that does not fit a 1 ms grid                                                                                          | accepted    | Reworded                                                                                                       |
-| P2-3 | P3   | `site/concepts/events.md` and a comment still described `written` as the whole span                                                                              | accepted    | Corrected                                                                                                      |
-| P2-4 | note | Each run sends its own `write`, and the persister's `addRange` copies its list each time: 1 s for one persisted put of 30,000 points with a vast hole after each | not changed | `hydrate` reports its parts the same way, and `main` would have stored at least 256 page records for each hole |
+| #    | Sev  | Finding                                                                                                                                                          | Decision | Resolution                                        |
+| ---- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------- |
+| P2-1 | P3   | An overlap warning (`warnOnOverlapDiff`) still spans the hole, where N3 said "as if each had been put on its own"                                                | accepted | As on `main`; N3 names the exception              |
+| P2-2 | P3   | `site/concepts/coverage.md` gave a reason that does not fit a 1 ms grid                                                                                          | accepted | Reworded                                          |
+| P2-3 | P3   | `site/concepts/events.md` and a comment still described `written` as the whole span                                                                              | accepted | Corrected                                         |
+| P2-4 | note | Each run sends its own `write`, and the persister's `addRange` copies its list each time: 1 s for one persisted put of 30,000 points with a vast hole after each | accepted | First left alone, then fixed after round 1 (R1-2) |
+
+## Round 1 (`9ab5b7be`): merge after fixes
+
+| #    | Sev | Finding                                                                                                                                  | Decision | Resolution                                                                                                                                                                                                                |
+| ---- | --- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1-1 | P1  | No test that a failed put with two runs deletes the stored pages of both, and keeps a page inside the hole                               | accepted | `persister-vast-hole.test.ts`: the pages on disk, the strict plan, and what a reopened cache knows. It fails when either run's removal is not reported, and when the hole is withdrawn too. The code was right            |
+| R1-2 | P2  | P2-4 again: `addRange` copies the persister's page list for every run, also where `main` marks one range (an older watermark on the put) | accepted | `addRange` is deleted; the persister uses the engine's `includeRange`, which finds the place by binary search and has a test that counts its reads. One persisted put of 30,000 points with a vast hole after each: 29 ms |
+| R1-3 | P3  | The API description in §2.4 said the slots of a hole "stay unknown"; coverage that was there stays                                       | accepted | Says that the put leaves them as they were                                                                                                                                                                                |
 
 ## Contract-test changes
 

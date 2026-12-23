@@ -261,10 +261,10 @@ interface PutOptions {
    * CONFIRMED real gaps, never re-fetched; only invalidate() undoes a wrong
    * claim. Default: the batch's own span [t₀, tₙ] — safe for streaming
    * appends — without its vast holes: 8,388,608 (2^23) or more slots in a row
-   * without a point stay unknown (N3, amended in step 188). The orchestrated
-   * path always passes the fetch's requested range automatically. A range
-   * that is not on the grid snaps INWARD: it covers the grid points inside it
-   * and no others (N13).
+   * without a point, which the put leaves as they were (N3, amended in step
+   * 188). The orchestrated path always passes the fetch's requested range
+   * automatically. A range that is not on the grid snaps INWARD: it covers
+   * the grid points inside it and no others (N13).
    */
   range?: Range;
 }
