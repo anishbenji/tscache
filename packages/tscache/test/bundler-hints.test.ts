@@ -63,27 +63,6 @@ async function dynamicImports(): Promise<DynamicImport[]> {
   return found;
 }
 
-describe("the non-literal import() matcher", () => {
-  it("finds an expression specifier with the comments before it", () => {
-    expect(nonLiteralImports("await import(/* a */ /* b */ module)")).toEqual([
-      "/* a */ /* b */",
-    ]);
-    expect(nonLiteralImports("import(url)")).toEqual([""]);
-  });
-
-  it("skips a literal specifier, with or without comments before it", () => {
-    expect(nonLiteralImports('import("./lit")')).toEqual([]);
-    expect(nonLiteralImports('import(/* x */ "./lit")')).toEqual([]);
-    expect(nonLiteralImports("import(/* a */ /* b */ './lit')")).toEqual([]);
-  });
-
-  it("skips prose and methods named import", () => {
-    expect(nonLiteralImports("loads it with import() once")).toEqual([]);
-    expect(nonLiteralImports("this.#import(config.module)")).toEqual([]);
-    expect(nonLiteralImports("loader.import(x)")).toEqual([]);
-  });
-});
-
 describe("bundler hints on the fetcher import", () => {
   it("the fetcher import is the only import() of a non-literal specifier in src", async () => {
     const found = await dynamicImports();

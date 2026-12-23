@@ -176,50 +176,6 @@ describe("liveFeed on a SharedWorker's cache", () => {
   });
 });
 
-describe("liveFeed on a SharedWorker without cacheChanged (PR-5)", () => {
-  const stops: (() => void)[] = [];
-  afterEach(() => {
-    for (const stop of stops.splice(0)) stop();
-  });
-
-  it("redraws from the holder's messages, as before change events", async () => {
-    const on = vi.fn(() => () => {});
-    const put = vi.fn();
-    // A worker script from before change events: no features (N80).
-    const client = {
-      mode: "shared",
-      features: new Set(),
-    } as unknown as TscacheClient;
-    const connection = {
-      state: { status: "connected", client },
-      cache: async () => ({ put, get: vi.fn(), on }),
-      subscribe: () => () => {},
-    } as unknown as Connection;
-    const drawn: Range[] = [];
-    stops.push(
-      liveFeed({
-        connection,
-        config: market,
-        scope: SCOPE,
-        source: () => () => {},
-        onBatch: (span) => drawn.push(span),
-        onOpened: () => {},
-      }),
-    );
-    const holder = new BroadcastChannel(FEED);
-    stops.push(() => holder.close());
-    holder.postMessage({
-      kind: "batch",
-      batch: { timestamps: [60_000, 120_000], fields: {} },
-    });
-    await vi.waitFor(() => expect(drawn).toHaveLength(1));
-    expect(drawn).toEqual([{ start: 60_000, end: 120_000 }]);
-    // One cache: the holder's put already went in; nothing listens for events.
-    expect(put).not.toHaveBeenCalled();
-    expect(on).not.toHaveBeenCalled();
-  });
-});
-
 describe("liveFeed beside another worker generation's", () => {
   const stops: (() => void)[] = [];
   afterEach(() => {
@@ -398,22 +354,6 @@ describe("feedScope", () => {
     },
   });
 
-  it("tells apart the workers of two document encodings", () => {
-    // The SharedWorker constructor encodes a query in the document's
-    // encoding, as an anchor does: one string names two workers.
-    const worker = { workerUrl: "/w.js?build=\u00e9", fetcherModule: "/f.js" };
-    const scopeIn = (eAcute: string, base?: string) => {
-      vi.stubGlobal("document", xmlDocument(page, eAcute));
-      return feedScope(worker, base);
-    };
-    const scopeOf = (encoded: string) =>
-      JSON.stringify([`https://example.com/w.js?build=${encoded}`, "/f.js"]);
-    expect(scopeIn("%E9")).toBe(scopeOf("%E9"));
-    expect(scopeIn("%C3%A9")).toBe(scopeOf("%C3%A9"));
-    // A given base is resolved without the document, always as UTF-8.
-    expect(scopeIn("%E9", page)).toBe(scopeOf("%C3%A9"));
-  });
-
   it("tells two worker URLs apart in a page", () => {
     vi.stubGlobal("document", xmlDocument(page));
     const scopes = ["/w1.js", "/w2.js"].map((workerUrl) =>
@@ -422,17 +362,6 @@ describe("feedScope", () => {
     expect(scopes).toEqual([
       JSON.stringify(["https://example.com/w1.js", "/f.js"]),
       JSON.stringify(["https://example.com/w2.js", "/f.js"]),
-    ]);
-  });
-
-  it("resolves a relative worker URL against an XML document's base", () => {
-    const scopes = ["/a/", "/b/"].map((path) => {
-      vi.stubGlobal("document", xmlDocument(`https://example.com${path}`));
-      return feedScope({ workerUrl: "worker.js", fetcherModule: "/f.js" });
-    });
-    expect(scopes).toEqual([
-      JSON.stringify(["https://example.com/a/worker.js", "/f.js"]),
-      JSON.stringify(["https://example.com/b/worker.js", "/f.js"]),
     ]);
   });
 

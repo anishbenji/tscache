@@ -10,66 +10,6 @@ import {
 } from "./cache-test-helpers";
 
 describe("CacheState get and invalidate — architecture §2.3, §4.1, §4.4, §4.5, N1, N16", () => {
-  it("snaps get outward and returns clipped coverage and uncached misses tiling the request", () => {
-    const c = cache();
-    c.put(batch([-17, 3, 23, 43]), { range: { start: -17, end: 43 } });
-    c.invalidate({ start: -7, end: 13 });
-    expect(c.get({ start: -16.5, end: 32.5 })).toEqual(
-      result(
-        [-17, 3, 23],
-        [
-          { start: -17, end: -17 },
-          { start: 23, end: 33 },
-        ],
-        [{ start: -7, end: 13 }],
-      ),
-    );
-    expect(c.get({ start: 13.25, end: 13.25 })).toEqual(
-      result([23], [{ start: 23, end: 23 }], [{ start: 13, end: 13 }]),
-    );
-  });
-
-  it("invalidate snaps outward, keeps all points visible and is idempotent", () => {
-    const c = cache({ version: "v1", finalizedUntil: 53 });
-    c.put(batch([-17, -7, 3, 13, 23, 33, 43]));
-    c.invalidate({ start: -6.75, end: 22.75 });
-    const expected = result(
-      [-17, -7, 3, 13, 23, 33, 43],
-      [
-        { start: -17, end: -17 },
-        { start: 33, end: 43 },
-      ],
-      [{ start: -7, end: 23 }],
-    );
-    expect(c.get({ start: -17, end: 43 })).toEqual(expected);
-    const before = observe(c);
-    c.invalidate({ start: -6.75, end: 22.75 });
-    c.invalidate({ start: 103, end: 113 });
-    expect(observe(c)).toEqual(before);
-    expect(c.version).toBe("v1");
-    expect(c.finalizedUntil).toBe(53);
-  });
-
-  it("invalidating an aligned singleton forgets just that inclusive slot", () => {
-    const c = cache();
-    c.put(batch([3, 13, 23]));
-    c.invalidate({ start: 13, end: 13 });
-    expect(c.get({ start: 3, end: 23 })).toEqual(
-      result(
-        [3, 13, 23],
-        [
-          { start: 3, end: 3 },
-          { start: 23, end: 23 },
-        ],
-        [{ start: 13, end: 13 }],
-      ),
-    );
-    c.put(batch([13], [130]));
-    expect(c.get({ start: 3, end: 23 })).toEqual(
-      result([3, 13, 23], [{ start: 3, end: 23 }], [], [3, 130, 23]),
-    );
-  });
-
   it.each([undefined, ...malformedRanges])(
     "malformed get/invalidate range %j throws and changes nothing",
     (range) => {
@@ -166,12 +106,5 @@ describe("CacheState clear — architecture §4.5, starter §3.3", () => {
         ],
       ),
     );
-  });
-
-  it("clear of an empty unversioned cache keeps undefined dataset metadata", () => {
-    const c = cache();
-    const before = observe(c);
-    c.clear();
-    expect(observe(c)).toEqual(before);
   });
 });

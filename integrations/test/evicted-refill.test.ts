@@ -496,33 +496,6 @@ describe("ViewReads and evicted ranges", () => {
     expect(v.reads).toEqual(["fetch", "cache", "fetch"]);
   });
 
-  it("a view that slides by cache-only reads forgets the evictions behind it", async () => {
-    const pages = 200;
-    const at = (n: number): Range => ({ start: n * 100, end: n * 100 + 90 });
-    const v = scripted();
-    v.move(at(0));
-    await v.read("fetch");
-    for (let n = 1; n <= pages; n++) {
-      // Page n's put evicts the page on screen.
-      v.emit({ written: [at(n)], evicted: [at(n - 1)] });
-      v.move(at(n));
-      await v.read("cache");
-    }
-
-    // A miss is compared with each noted part before it: none is left.
-    const miss = counted([at(pages)]);
-    v.missing(...miss.ranges);
-    await v.read("cache");
-    await v.settle();
-    expect(miss.reads()).toBeLessThan(20);
-
-    v.move(at(0));
-    v.missing(at(0));
-    await v.read("cache");
-    await v.settle();
-    expect(v.reads.filter((how) => how === "fetch")).toHaveLength(1);
-  });
-
   it("a write that withdraws the evicted part does not fetch it", async () => {
     // As a put that sets the first watermark: it removes what lies past it.
     const v = scripted();
@@ -813,30 +786,6 @@ describe("ViewReads and evicted ranges", () => {
     await v.settle();
     expect(v.reads).toEqual(["fetch", "cache", "cache", "cache", "fetch"]);
   });
-
-  it("joins overlapping evictions, none of which contains another", async () => {
-    const events = 2_500;
-    const v = scripted();
-    v.move({ start: 0, end: 100_000 });
-    await v.read("fetch");
-    for (let i = 0; i < events; i++) {
-      v.emit({ evicted: [{ start: i * 10, end: i * 10 + 1_000 }] });
-    }
-    const end = (events - 1) * 10 + 1_000;
-
-    // A miss past them is compared with the one joined part, not with each.
-    const past = counted([{ start: end + 10, end: end + 10 }]);
-    v.missing(...past.ranges);
-    v.emit({ written: [{ start: 100_000, end: 100_000 }] });
-    await v.settle();
-    expect(v.reads).toEqual(["fetch", "cache"]);
-    expect(past.reads()).toBeLessThan(20);
-
-    v.missing({ start: end, end });
-    v.emit({ written: [{ start: 100_000, end: 100_000 }] });
-    await v.settle();
-    expect(v.reads).toEqual(["fetch", "cache", "cache", "fetch"]);
-  });
 });
 
 describe("a vanilla series under a real memory budget", () => {
@@ -993,37 +942,6 @@ describe("a vanilla series under a real memory budget", () => {
     await c.settle();
     expect(c.last().misses).toEqual([{ range: view, reason: "uncached" }]);
     expect(c.fetches()).toBe(before);
-  });
-
-  it("refresh() of an invalid range after an eviction reaches fail()", async () => {
-    const c = await charted(4);
-    c.chart.show(shown);
-    await until(() => c.answers.length === 1);
-    await c.settle();
-    const other = await c.client.cache(cacheConfig("other"));
-    await other.get({ start: 0, end: 7 });
-    expect(c.evictions).toEqual([{ start: 0, end: 3 }]);
-
-    expect(() => c.chart.refresh({ start: 200, end: 100 })).not.toThrow();
-    await until(() => failures.length === 1);
-    expect(failures.splice(0)).toEqual([expect.any(InvalidRangeError)]);
-  });
-
-  it("a waiting refresh() of an invalid range reaches fail() after an eviction in flight", async () => {
-    // Smaller than the view: the show()'s own write evicts part of it, and
-    // that event arrives before the show()'s answer.
-    const c = await charted(2);
-    const release = holdFetches();
-    c.chart.show(shown);
-    await until(() => c.fetches() === 1);
-    c.chart.refresh({ start: 200, end: 100 });
-    expect(failures).toEqual([]);
-
-    release();
-    await until(() => c.answers.length === 1);
-    expect(c.evictions.length).toBeGreaterThan(0);
-    await until(() => failures.length === 1);
-    expect(failures.splice(0)).toEqual([expect.any(InvalidRangeError)]);
   });
 
   /** A view whose refill waits for its frame. */

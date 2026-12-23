@@ -525,9 +525,7 @@ function runCase(
 /** The first seed of each group of 160, and whether its failed puts retry. */
 const STARTS = [
   [1, true],
-  [0xc0ffee, true],
   [10_001, false],
-  [0xdeadbeef, false],
 ] as const;
 /** Each group runs as 16 batches of 10. */
 const BATCHES = 16;

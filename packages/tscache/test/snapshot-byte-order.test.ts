@@ -18,11 +18,6 @@ afterEach(() => {
 });
 
 describe("snapshot byte order — architecture §3.4 (field data is little-endian)", () => {
-  it("encodes and decodes on this little-endian host", () => {
-    const encoded = encodeSnapshot(snapshotFixture());
-    expect(decodeSnapshot(encoded)).toEqual(snapshotFixture());
-  });
-
   it("encodeSnapshot throws TscacheError on a big-endian host", () => {
     const snapshot = snapshotFixture();
     vi.stubGlobal("Uint16Array", BigEndianUint16Array);

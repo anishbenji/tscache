@@ -281,64 +281,22 @@ for (const app of [
       await nextDraw(b);
     });
 
-    test("a tab of another deploy gets live bars while the first deploy's tab is open (step 174)", async ({
+    // Only this chart library can append: uPlot is given every bar each time.
+    test("a live bar draws only the newest bars, not every bar (lightweight, step 41)", async ({
       context,
     }) => {
-      const a = await openTab(context);
-      await expect(a.getByTestId("mode")).toHaveText("shared");
-      await expect.poll(() => heldFeeds(a)).toHaveLength(1);
-      const [first] = await heldFeeds(a);
-
-      const b = await context.newPage();
-      const changed = await asOtherDeploy(b);
-      await recordNotices(b);
-      await b.goto("/");
-      await expect(b.getByTestId("connection")).toHaveText("live");
-      await expect(b.getByTestId("mode")).toHaveText("shared");
-      expect(changed()).toBe(1);
-      // A worker of its own: the first one already holds this history.
-      await waitHistory(b, 0);
-
-      // Each deploy's tab holds a feed; neither waits for the other's.
-      await expect.poll(() => heldFeeds(b)).toHaveLength(2);
-      const held = await heldFeeds(b);
-      expect(held).toContain(first);
-      expect(new Set(held).size).toBe(2);
-      await expect.poll(async () => (await stats(b)).streams).toBe(2);
-      for (const tab of [b, a, b, a]) await nextDraw(tab);
-    });
-
-    for (const chart of ["lightweight", "uplot"] as const) {
-      test(`a live bar draws only the newest bars, not every bar (${chart}, step 41)`, async ({
-        context,
-      }) => {
-        const page = await openTab(context, `/?chart=${chart}`);
-        // The opening answer draws every bar.
-        await expect
-          .poll(async () => (await draws(page)).full)
-          .toBeGreaterThan(0);
-        await nextDraw(page);
-        const before = await draws(page);
-        await nextDraw(page);
-        await nextDraw(page);
-        const after = await draws(page);
-        expect(after.appended).toBeGreaterThanOrEqual(before.appended + 2);
-        expect(after.full).toBe(before.full);
-      });
-    }
-
-    test("a dataset version pushed with a bar draws every bar again (step 41)", async ({
-      context,
-    }) => {
-      const page = await openTab(context);
-      await waitNotices(page, 1);
-      await nextDraw(page);
-      const before = await draws(page);
-      await control(page, { bumpVersion: true });
+      const page = await openTab(context, "/?chart=lightweight");
+      // The opening answer draws every bar.
       await expect
         .poll(async () => (await draws(page)).full)
-        .toBeGreaterThan(before.full);
-      await expect.poll(() => barCount(page)).toBeGreaterThan(600);
+        .toBeGreaterThan(0);
+      await nextDraw(page);
+      const before = await draws(page);
+      await nextDraw(page);
+      await nextDraw(page);
+      const after = await draws(page);
+      expect(after.appended).toBeGreaterThanOrEqual(before.appended + 2);
+      expect(after.full).toBe(before.full);
     });
 
     test("choosing a feed in one tab switches every tab", async ({
@@ -360,7 +318,10 @@ for (const app of [
       await nextDraw(b);
     });
 
-    for (const chart of ["lightweight", "uplot"] as const) {
+    // What a chart library shows and reads is the same code in every client.
+    for (const chart of app === "reference-vanilla"
+      ? (["lightweight", "uplot"] as const)
+      : (["lightweight"] as const)) {
       test(`scrolling back fetches only the history the cache lacks (${chart})`, async ({
         context,
       }) => {
@@ -416,29 +377,6 @@ for (const app of [
       });
     }
 
-    test("an expired token is refreshed once and every tab reads again", async ({
-      context,
-    }) => {
-      test.setTimeout(60_000);
-      const a = await openTab(context);
-      const b = await openTab(context);
-      const before = await stats(a);
-      await control(a, { expireAccess: true });
-      // The next fetch is refused: scrolling back asks for history.
-      await drag(a, "back");
-      await expect
-        .poll(async () => (await stats(a)).refused)
-        .toBeGreaterThan(before.refused);
-      await expect
-        .poll(async () => (await stats(a)).refreshes)
-        .toBe(before.refreshes + 1);
-      await expect(a.getByTestId("auth")).toHaveText("signed in");
-      await expect(b.getByTestId("auth")).toHaveText("signed in");
-      const after = await stats(a);
-      expect(after.reused).toBe(before.reused);
-      expect(after.refreshes).toBe(before.refreshes + 1);
-    });
-
     test("the server-rendered page shows the server's read and fetches only the forming bar", async ({
       context,
     }) => {
@@ -467,56 +405,6 @@ for (const app of [
     // Both tests hold the stream back, pin the page's clock in the next bar,
     // then let the stream open: the boundary passes every run.
 
-    test("the server-rendered page fetches only the newest bars when a minute passes before its feed opens", async ({
-      context,
-    }) => {
-      const page = await context.newPage();
-      await serverReadsCurrentVersion(page);
-      await recordNotices(page);
-      const opening = await holdStream(page);
-      await page.goto("/ssr");
-      await expect(page.getByTestId("connection")).toHaveText("live");
-      const served = await page
-        .locator("#tscache-read")
-        .evaluate((script) => JSON.parse(script.textContent ?? "{}"));
-      const rendered: number = served.range.end;
-      // Halfway through the bar after the one the server rendered in.
-      await page.clock.setFixedTime(barStart(rendered) + MINUTE + MINUTE / 2);
-      await waitNotices(page, 1);
-      const before = (await notices(page)).length;
-      opening.release();
-      await waitNotices(page, before + 1);
-      for (const notice of await notices(page)) {
-        expect(span(notice)).toBeLessThanOrEqual(2 * MINUTE);
-      }
-    });
-
-    test("a page whose feed opens a minute after its first read fetches only the newest bars", async ({
-      context,
-    }) => {
-      const page = await context.newPage();
-      // The backend's clock a second into a bar, so its forming bar stays
-      // the same while the page reads (resetClock in afterEach undoes it).
-      const backendNow = (await stats(page)).now;
-      await control(page, {
-        advanceMs: MINUTE - (backendNow % MINUTE) + 1000,
-      });
-      const forming = barStart((await stats(page)).now);
-      await page.clock.setFixedTime(forming + MINUTE / 2);
-      await recordNotices(page);
-      const opening = await holdStream(page);
-      await page.goto("/");
-      await expect(page.getByTestId("connection")).toHaveText("live");
-      await waitNotices(page, 1);
-      const before = (await notices(page)).length;
-      await page.clock.setFixedTime(forming + MINUTE + MINUTE / 2);
-      opening.release();
-      await waitNotices(page, before + 1);
-      for (const notice of (await notices(page)).slice(before)) {
-        expect(span(notice)).toBeLessThanOrEqual(2 * MINUTE);
-      }
-    });
-
     test("switching the chart library keeps what is drawn without fetching", async ({
       context,
     }) => {
@@ -529,20 +417,6 @@ for (const app of [
       await expect(page.locator("#chart .u-over")).toHaveCount(0);
       await expect(page.locator("#chart canvas").first()).toBeVisible();
       expect((await notices(page)).length).toBe(fetched);
-    });
-
-    test("a dataset version pushed with a bar refills the history it cleared (R1-1)", async ({
-      context,
-    }) => {
-      const page = await openTab(context);
-      await waitNotices(page, 1);
-      const fetched = (await notices(page)).length;
-      expect(await barCount(page)).toBeGreaterThan(600);
-      await control(page, { bumpVersion: true });
-      // The next pushed batch carries the new version and clears the cache;
-      // the page reads its range again rather than from the cache alone.
-      await waitHistory(page, fetched);
-      await expect.poll(() => barCount(page)).toBeGreaterThan(600);
     });
 
     test("switching the chart library after scrolling keeps the time on screen (R1-2)", async ({
@@ -667,29 +541,6 @@ for (const app of [
       await expect(page.getByRole("button", { name: "Retry" })).toBeHidden();
     });
 
-    test("an answer without bars clears the uPlot chart (R2-1)", async ({
-      context,
-    }) => {
-      const page = await openTab(context, "/?chart=uplot");
-      await waitNotices(page, 1);
-      // Two screens back, so the range read holds no bar the feed pushes.
-      for (let i = 0; i < 2; i++) {
-        const before = (await notices(page)).length;
-        const bars = await barCount(page);
-        await drag(page, "back");
-        await waitHistory(page, before);
-        // Drawn: the read a screen further back holds more bars.
-        await expect.poll(() => barCount(page)).toBeGreaterThan(bars);
-      }
-      await expect.poll(() => candlePixels(page)).toBeGreaterThan(0);
-      await control(page, { failNext: 1000 });
-      // The next pushed batch clears the cache, and the refill fails.
-      await control(page, { bumpVersion: true });
-      await expect(page.getByTestId("summary")).toContainText("0 bars");
-      await expect.poll(() => candlePixels(page)).toBe(0);
-      await control(page, { failNext: 0 });
-    });
-
     test("a tab signed out with the others recovers when one signs in (R2-2)", async ({
       context,
     }) => {
@@ -714,57 +565,6 @@ for (const app of [
       await expect(
         b.getByRole("button", { name: "Sign in again" }),
       ).toBeHidden();
-    });
-
-    test("bars after a gap in the stream are read through it while the chart follows (R3-1)", async ({
-      context,
-    }) => {
-      const page = await context.newPage();
-      // The page's clock three minutes behind the backend's: its first read
-      // ends three bars before the first pushed bar, as after a stream outage.
-      await page.clock.setSystemTime((await stats(page)).now - 3 * MINUTE);
-      await recordNotices(page);
-      // The stream held until the first read is counted: on a loaded machine
-      // it could otherwise open, and the gap be read through, before the
-      // counts below, which would then already hold the bars it adds.
-      const opening = await holdStream(page);
-      await page.goto("/");
-      await expect(page.getByTestId("connection")).toHaveText("live");
-      await expect(page.getByTestId("summary")).toContainText("bars");
-      const fetched = (await notices(page)).length;
-      const opened = await barCount(page);
-      opening.release();
-      // The fetch flank reaches one bar past the read, so two remain to fill.
-      await expect
-        .poll(() => barCount(page))
-        .toBeGreaterThanOrEqual(opened + 2);
-      expect((await notices(page)).length).toBeGreaterThan(fetched);
-      // Then the chart follows the stream again.
-      await nextDraw(page);
-    });
-
-    test("a stream that reopens a bar later mends the bar it broke in (R4-1)", async ({
-      context,
-    }) => {
-      const page = await openTab(context);
-      await waitNotices(page, 1);
-      await nextDraw(page);
-      const fetched = (await notices(page)).length;
-      // The bar forming now, as the backend sees it, stays provisional in the
-      // cache when the stream breaks.
-      const forming = Math.floor((await stats(page)).now / MINUTE) * MINUTE;
-      // One request, so no batch comes between: the stream breaks, a minute
-      // passes, and the new stream sends only the next bar.
-      await control(page, { dropStreams: true, advanceMs: MINUTE });
-      // The new stream's opening reads over the bar the old one broke in.
-      await expect
-        .poll(async () =>
-          (await notices(page))
-            .slice(fetched)
-            .some((notice) => notice.range.end >= forming),
-        )
-        .toBe(true);
-      await nextDraw(page);
     });
 
     test("a stream that reopens while another chart library loads still mends the broken bar (step 18 R1-1)", async ({
@@ -831,9 +631,202 @@ for (const app of [
       await expect(page.locator("#chart .u-over")).toBeVisible();
     });
 
-    // The other feeds. What the page does with new bars is the same in
-    // every client (reference/shared), so they run against one.
+    // The session, the feeds, the token refresh and what the page does with
+    // new bars are the same code in every client (reference/shared), so these
+    // run against one.
     if (app === "reference-vanilla") {
+      test("a tab of another deploy gets live bars while the first deploy's tab is open (step 174)", async ({
+        context,
+      }) => {
+        const a = await openTab(context);
+        await expect(a.getByTestId("mode")).toHaveText("shared");
+        await expect.poll(() => heldFeeds(a)).toHaveLength(1);
+        const [first] = await heldFeeds(a);
+
+        const b = await context.newPage();
+        const changed = await asOtherDeploy(b);
+        await recordNotices(b);
+        await b.goto("/");
+        await expect(b.getByTestId("connection")).toHaveText("live");
+        await expect(b.getByTestId("mode")).toHaveText("shared");
+        expect(changed()).toBe(1);
+        // A worker of its own: the first one already holds this history.
+        await waitHistory(b, 0);
+
+        // Each deploy's tab holds a feed; neither waits for the other's.
+        await expect.poll(() => heldFeeds(b)).toHaveLength(2);
+        const held = await heldFeeds(b);
+        expect(held).toContain(first);
+        expect(new Set(held).size).toBe(2);
+        await expect.poll(async () => (await stats(b)).streams).toBe(2);
+        for (const tab of [b, a, b, a]) await nextDraw(tab);
+      });
+
+      test("an expired token is refreshed once and every tab reads again", async ({
+        context,
+      }) => {
+        test.setTimeout(60_000);
+        const a = await openTab(context);
+        const b = await openTab(context);
+        const before = await stats(a);
+        await control(a, { expireAccess: true });
+        // The next fetch is refused: scrolling back asks for history.
+        await drag(a, "back");
+        await expect
+          .poll(async () => (await stats(a)).refused)
+          .toBeGreaterThan(before.refused);
+        await expect
+          .poll(async () => (await stats(a)).refreshes)
+          .toBe(before.refreshes + 1);
+        await expect(a.getByTestId("auth")).toHaveText("signed in");
+        await expect(b.getByTestId("auth")).toHaveText("signed in");
+        const after = await stats(a);
+        expect(after.reused).toBe(before.reused);
+        expect(after.refreshes).toBe(before.refreshes + 1);
+      });
+
+      test("the server-rendered page fetches only the newest bars when a minute passes before its feed opens", async ({
+        context,
+      }) => {
+        const page = await context.newPage();
+        await serverReadsCurrentVersion(page);
+        await recordNotices(page);
+        const opening = await holdStream(page);
+        await page.goto("/ssr");
+        await expect(page.getByTestId("connection")).toHaveText("live");
+        const served = await page
+          .locator("#tscache-read")
+          .evaluate((script) => JSON.parse(script.textContent ?? "{}"));
+        const rendered: number = served.range.end;
+        // Halfway through the bar after the one the server rendered in.
+        await page.clock.setFixedTime(barStart(rendered) + MINUTE + MINUTE / 2);
+        await waitNotices(page, 1);
+        const before = (await notices(page)).length;
+        opening.release();
+        await waitNotices(page, before + 1);
+        for (const notice of await notices(page)) {
+          expect(span(notice)).toBeLessThanOrEqual(2 * MINUTE);
+        }
+      });
+
+      test("a page whose feed opens a minute after its first read fetches only the newest bars", async ({
+        context,
+      }) => {
+        const page = await context.newPage();
+        // The backend's clock a second into a bar, so its forming bar stays
+        // the same while the page reads (resetClock in afterEach undoes it).
+        const backendNow = (await stats(page)).now;
+        await control(page, {
+          advanceMs: MINUTE - (backendNow % MINUTE) + 1000,
+        });
+        const forming = barStart((await stats(page)).now);
+        await page.clock.setFixedTime(forming + MINUTE / 2);
+        await recordNotices(page);
+        const opening = await holdStream(page);
+        await page.goto("/");
+        await expect(page.getByTestId("connection")).toHaveText("live");
+        await waitNotices(page, 1);
+        const before = (await notices(page)).length;
+        await page.clock.setFixedTime(forming + MINUTE + MINUTE / 2);
+        opening.release();
+        await waitNotices(page, before + 1);
+        for (const notice of (await notices(page)).slice(before)) {
+          expect(span(notice)).toBeLessThanOrEqual(2 * MINUTE);
+        }
+      });
+
+      test("a dataset version pushed with a bar refills the history it cleared, and draws every bar again (R1-1, step 41)", async ({
+        context,
+      }) => {
+        const page = await openTab(context);
+        await waitNotices(page, 1);
+        const fetched = (await notices(page)).length;
+        expect(await barCount(page)).toBeGreaterThan(600);
+        const before = await draws(page);
+        await control(page, { bumpVersion: true });
+        // The next pushed batch carries the new version and clears the cache;
+        // the page reads its range again rather than from the cache alone.
+        await waitHistory(page, fetched);
+        await expect.poll(() => barCount(page)).toBeGreaterThan(600);
+        await expect
+          .poll(async () => (await draws(page)).full)
+          .toBeGreaterThan(before.full);
+      });
+
+      test("an answer without bars clears the uPlot chart (R2-1)", async ({
+        context,
+      }) => {
+        const page = await openTab(context, "/?chart=uplot");
+        await waitNotices(page, 1);
+        // Two screens back, so the range read holds no bar the feed pushes.
+        for (let i = 0; i < 2; i++) {
+          const before = (await notices(page)).length;
+          const bars = await barCount(page);
+          await drag(page, "back");
+          await waitHistory(page, before);
+          // Drawn: the read a screen further back holds more bars.
+          await expect.poll(() => barCount(page)).toBeGreaterThan(bars);
+        }
+        await expect.poll(() => candlePixels(page)).toBeGreaterThan(0);
+        await control(page, { failNext: 1000 });
+        // The next pushed batch clears the cache, and the refill fails.
+        await control(page, { bumpVersion: true });
+        await expect(page.getByTestId("summary")).toContainText("0 bars");
+        await expect.poll(() => candlePixels(page)).toBe(0);
+        await control(page, { failNext: 0 });
+      });
+
+      test("bars after a gap in the stream are read through it while the chart follows (R3-1)", async ({
+        context,
+      }) => {
+        const page = await context.newPage();
+        // The page's clock three minutes behind the backend's: its first read
+        // ends three bars before the first pushed bar, as after a stream outage.
+        await page.clock.setSystemTime((await stats(page)).now - 3 * MINUTE);
+        await recordNotices(page);
+        // The stream held until the first read is counted: on a loaded machine
+        // it could otherwise open, and the gap be read through, before the
+        // counts below, which would then already hold the bars it adds.
+        const opening = await holdStream(page);
+        await page.goto("/");
+        await expect(page.getByTestId("connection")).toHaveText("live");
+        await expect(page.getByTestId("summary")).toContainText("bars");
+        const fetched = (await notices(page)).length;
+        const opened = await barCount(page);
+        opening.release();
+        // The fetch flank reaches one bar past the read, so two remain to fill.
+        await expect
+          .poll(() => barCount(page))
+          .toBeGreaterThanOrEqual(opened + 2);
+        expect((await notices(page)).length).toBeGreaterThan(fetched);
+        // Then the chart follows the stream again.
+        await nextDraw(page);
+      });
+
+      test("a stream that reopens a bar later mends the bar it broke in (R4-1)", async ({
+        context,
+      }) => {
+        const page = await openTab(context);
+        await waitNotices(page, 1);
+        await nextDraw(page);
+        const fetched = (await notices(page)).length;
+        // The bar forming now, as the backend sees it, stays provisional in the
+        // cache when the stream breaks.
+        const forming = Math.floor((await stats(page)).now / MINUTE) * MINUTE;
+        // One request, so no batch comes between: the stream breaks, a minute
+        // passes, and the new stream sends only the next bar.
+        await control(page, { dropStreams: true, advanceMs: MINUTE });
+        // The new stream's opening reads over the bar the old one broke in.
+        await expect
+          .poll(async () =>
+            (await notices(page))
+              .slice(fetched)
+              .some((notice) => notice.range.end >= forming),
+          )
+          .toBe(true);
+        await nextDraw(page);
+      });
+
       test("one tab holds the WebSocket, and every tab draws its bars without a fetch", async ({
         context,
       }) => {

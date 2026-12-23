@@ -7,7 +7,7 @@ import {
   ProtocolMismatchError,
   TscacheError,
 } from "../src/errors";
-import { LIB_VERSION, type MessagePortLike } from "../src/rpc/protocol";
+import type { MessagePortLike } from "../src/rpc/protocol";
 import { RpcServer } from "../src/rpc/server";
 import type { ClientEvents, GetResult, PutBatch, Range } from "../src/types";
 import { installFakeLocks } from "./lock-test-helpers";
@@ -226,37 +226,6 @@ describe("fallback chain", () => {
     });
   });
 
-  it("creates the SharedWorker as a module with extendedLifetime and its generation name, with the same options in every tab (§4.10.8, N125)", async () => {
-    const server = new RpcServer(new Engine(), "0.0.0");
-    const created: { url: string; options: unknown }[] = [];
-    vi.stubGlobal(
-      "SharedWorker",
-      class {
-        port: unknown;
-        constructor(workerUrl: string | URL, options?: unknown) {
-          created.push({ url: String(workerUrl), options });
-          const channel = new MessageChannel();
-          server.attach(channel.port1 as MessagePortLike);
-          this.port = channel.port2;
-        }
-        addEventListener() {}
-        removeEventListener() {}
-      },
-    );
-    const a = await make({ workerUrl: url });
-    const b = await make({ workerUrl: url });
-    expect([a.mode, b.mode]).toEqual(["shared", "shared"]);
-    const options = {
-      type: "module",
-      extendedLifetime: true,
-      name: `tscache:${LIB_VERSION}:`,
-    };
-    expect(created).toEqual([
-      { url, options },
-      { url, options },
-    ]);
-  });
-
   it("falls back when the worker constructor throws or the script fails to start", async () => {
     vi.stubGlobal(
       "SharedWorker",
@@ -451,23 +420,6 @@ describe("lifecycle (round 1)", () => {
     expect(terminated).toBe(1);
   });
 
-  it("delivers every fallback step even when a listener throws", async () => {
-    vi.stubGlobal("Worker", undefined);
-    vi.stubGlobal("SharedWorker", undefined);
-    const client = await make({ workerUrl: url });
-    const seen: string[] = [];
-    client.on("modeFallback", (e) => {
-      seen.push(e.to);
-      throw new Error("listener failed");
-    });
-    const reported: unknown[] = [];
-    vi.stubGlobal("reportError", (e: unknown) => reported.push(e));
-    await eventually(() => {
-      expect(seen).toEqual(["dedicated", "in-process"]);
-      expect(reported).toHaveLength(1);
-    });
-  });
-
   it("disposes itself on pagehide, telling the worker", async () => {
     const listeners = new Map<string, (e: unknown) => void>();
     vi.stubGlobal(
@@ -611,25 +563,6 @@ describe("worker loss (N32)", () => {
     await eventually(() => expect(lost).toEqual([{ reason: "port closed" }]));
     await expect(client.clearAll()).rejects.toMatchObject({
       message: "port closed",
-    });
-  });
-
-  it("a throwing workerLost listener is reported; the others still hear it", async () => {
-    const requests = installFakeLocks();
-    installLockedSharedWorker(lock);
-    const client = await make({ workerUrl: url });
-    const reported: unknown[] = [];
-    vi.stubGlobal("reportError", (e: unknown) => reported.push(e));
-    const heard: string[] = [];
-    client.on("workerLost", () => {
-      heard.push("first");
-      throw new Error("listener failed");
-    });
-    client.on("workerLost", () => heard.push("second"));
-    requests[0]?.grant();
-    await eventually(() => {
-      expect(heard).toEqual(["first", "second"]);
-      expect(reported).toHaveLength(1);
     });
   });
 });

@@ -1,21 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { SegmentStore } from "../src/engine/merge";
 import { resolveCacheConfig } from "../src/engine/validate";
-import type { SlotRange } from "../src/grid";
-import { DenseSegment } from "../src/segment/dense";
 import type { Columns } from "../src/segment/types";
 import type { Dtype } from "../src/types";
-import { points, snapshot, store } from "./merge-test-helpers";
+import { snapshot, store } from "./merge-test-helpers";
 
 // Implementer tests (not contract tests), step 34: the put path's checks
 // and copies, pinned on both the store and the segment so that a leaner
 // put cannot let through what architecture §4.2 and §4.3 reject, or keep
 // what they say is copied.
-
-const authorities: (SlotRange | undefined)[] = [
-  undefined,
-  { start: -20, end: 20 },
-];
 
 /** Fields built from entries, so any name is an own enumerable property. */
 function fieldsOf(
@@ -24,77 +17,7 @@ function fieldsOf(
   return Object.fromEntries(entries);
 }
 
-/**
- * The store and a segment both reject `input` with RangeError, with and
- * without an authority, and change nothing.
- */
-function expectRejected(input: Columns): void {
-  for (const authority of authorities) {
-    const s = store();
-    s.put(points([-9, -8, 0, 7, 8]));
-    const before = snapshot(s);
-    expect(() => s.put(input, authority)).toThrow(RangeError);
-    expect(snapshot(s)).toEqual(before);
-
-    const segment = new DenseSegment({
-      grid: { interval: 10, alignmentOffset: 3 },
-      fields: { price: "f64", volume: "i16" },
-      slotCap: 64,
-    });
-    segment.mergeFrom(points([0, 1]));
-    const extent = segment.extent;
-    expect(() => segment.mergeFrom(input, authority)).toThrow(RangeError);
-    expect(segment.extent).toEqual(extent);
-    expect(segment.slice({ start: -20, end: 20 })).toEqual(
-      segment.slice({ start: 0, end: 1 }),
-    );
-    expect(segment.lookup(0)).toEqual({ price: 0, volume: 0 });
-  }
-}
-
 describe("put field names are the batch's enumerable own names — architecture §4.2", () => {
-  it("rejects a schema field hidden behind a non-enumerable property", () => {
-    const fields = Object.defineProperty(
-      fieldsOf([
-        ["price", new Float64Array([99])],
-        ["extra", new Float64Array([99])],
-      ]),
-      "volume",
-      { value: new Int16Array([99]) },
-    );
-    expectRejected({ slots: new Float64Array([0]), fields });
-  });
-
-  it("rejects a schema field that is only inherited", () => {
-    const fields = Object.create({ volume: new Int16Array([99]) });
-    Object.assign(fields, {
-      price: new Float64Array([99]),
-      extra: new Float64Array([99]),
-    });
-    expectRejected({ slots: new Float64Array([0]), fields });
-  });
-
-  it("rejects a schema field given only under a symbol key", () => {
-    const fields: Columns["fields"] = fieldsOf([
-      ["price", new Float64Array([99])],
-    ]);
-    Object.defineProperty(fields, Symbol("volume"), {
-      value: new Int16Array([99]),
-      enumerable: true,
-    });
-    expectRejected({ slots: new Float64Array([0]), fields });
-  });
-
-  it("rejects the right count of names when one is not the schema's", () => {
-    expectRejected({
-      slots: new Float64Array([0]),
-      fields: fieldsOf([
-        ["price", new Float64Array([99])],
-        ["toString", new Float64Array([99])],
-      ]),
-    });
-  });
-
   it("accepts a batch whose own fields are the schema's, in any order", () => {
     const s = store();
     s.put({

@@ -58,14 +58,11 @@ const nonNumbers = [
   { name: "function", value: () => 0, printed: "a function" },
 ];
 
-describe.each(["validateBatch", "CacheState.put"] as const)(
+describe.each(["CacheState.put"] as const)(
   "%s field values — architecture §2.4, §4.3, N68",
-  (seam) => {
+  () => {
     function write(batch: PutBatch, dtype: Dtype): FieldArray | undefined {
-      const c = config(dtype);
-      if (seam === "validateBatch")
-        return validateBatch(batch, c).points.fields.x;
-      const cache = new CacheState(c);
+      const cache = new CacheState(config(dtype));
       cache.put(batch);
       return cache.get({ start: 3, end: 23 }).fields.x;
     }
@@ -179,15 +176,6 @@ describe.each(["validateBatch", "CacheState.put"] as const)(
         expect(error.message).toContain(String(value));
       },
     );
-
-    it("accepts -0 and integral floats such as 2.0 in integer fields (decision 38)", () => {
-      expect(Array.from(write(input([-0, 2.0, 255.0]), "u8") ?? [])).toEqual([
-        0, 2, 255,
-      ]);
-      expect(Array.from(write(input([-0, 2.0, -3.0]), "i32") ?? [])).toEqual([
-        0, 2, -3,
-      ]);
-    });
 
     it.each([
       {
@@ -308,41 +296,6 @@ describe.each(["validateBatch", "CacheState.put"] as const)(
             write({ timestamps: [3, 13], fields: { x: values } }, dtype) ?? [],
           ),
         ).toEqual(expected);
-      },
-    );
-
-    it.each([
-      {
-        dtype: "i32",
-        values: new Float64Array([Number.NaN]),
-        min: -2_147_483_648,
-        max: 2_147_483_647,
-      },
-      { dtype: "u8", values: new Int32Array([300]), min: 0, max: 255 },
-      {
-        dtype: "i32",
-        values: new Uint32Array([2 ** 31]),
-        min: -2_147_483_648,
-        max: 2_147_483_647,
-      },
-    ] satisfies {
-      dtype: Dtype;
-      values: FieldArray;
-      min: number;
-      max: number;
-    }[])(
-      "checks a different source dtype before storing in $dtype (%#)",
-      ({ dtype, values, min, max }) => {
-        expect(
-          putError(() =>
-            write({ timestamps: [3], fields: { x: values } }, dtype),
-          ),
-        ).toMatchObject({
-          code: "field-mismatch",
-          offenderIndex: 0,
-          offenderTimestamp: 3,
-          expected: `an integer in [${min}, ${max}]`,
-        });
       },
     );
   },
@@ -528,18 +481,5 @@ describe("N68 validation precedence and atomicity — architecture §4.3, §4.5"
     );
     expect(error).toMatchObject({ code: "misaligned", offenderIndex: 0 });
     expect(error.offenderTimestamp).toBeUndefined();
-  });
-});
-
-describe("proposed PutError.offenderField — architecture §2.6, §4.3, N68", () => {
-  it("identifies the null value's column separately from its point", () => {
-    const error = putError(() => validateBatch(input([1, null, 2]), config()));
-    expect(error).toMatchObject({
-      code: "field-mismatch",
-      offenderIndex: 1,
-      offenderTimestamp: 13,
-      offenderField: "x",
-      expected: "a number",
-    });
   });
 });

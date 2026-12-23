@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  DEFAULT_GAP_SPLIT_K,
-  DEFAULT_SEGMENT_SLOT_CAP,
-  resolveCacheConfig,
-} from "../src/engine/validate";
+import { resolveCacheConfig } from "../src/engine/validate";
 import { ConfigError } from "../src/errors";
 import type { CacheConfig } from "../src/types";
 
@@ -19,20 +15,6 @@ function invalid(overrides: Record<string, unknown>): CacheConfig {
 }
 
 describe("resolveCacheConfig — valid input", () => {
-  it("applies documented defaults", () => {
-    const r = resolveCacheConfig(minimal);
-    expect(r).toMatchObject({
-      id: "candles-1m",
-      interval: 60_000,
-      alignmentOffset: 0,
-      gapSplitK: DEFAULT_GAP_SPLIT_K,
-      segmentSlotCap: DEFAULT_SEGMENT_SLOT_CAP,
-      warnOnOverlapDiff: false,
-    });
-    expect(DEFAULT_GAP_SPLIT_K).toBe(4);
-    expect(DEFAULT_SEGMENT_SLOT_CAP).toBe(32_768);
-  });
-
   it("preserves explicit values", () => {
     const r = resolveCacheConfig({
       ...minimal,
@@ -94,23 +76,6 @@ describe("resolveCacheConfig — valid input", () => {
     const resolved = resolveCacheConfig(input);
     (input.fields as Record<string, string>).volume = "u32";
     expect(resolved.fields).toEqual({ close: "f64" });
-  });
-
-  it("accepts every documented dtype", () => {
-    const r = resolveCacheConfig({
-      ...minimal,
-      fields: {
-        a: "f64",
-        b: "f32",
-        c: "i32",
-        d: "u32",
-        e: "i16",
-        f: "u16",
-        g: "i8",
-        h: "u8",
-      },
-    });
-    expect(Object.keys(r.fields)).toHaveLength(8);
   });
 });
 

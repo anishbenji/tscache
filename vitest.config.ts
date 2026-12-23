@@ -52,28 +52,26 @@ export default defineConfig({
     // heavy jobs on the shared machine run one at a time. A test that
     // crosses 5 s again is a slowdown to investigate, not to raise. The one
     // exception is a deterministic, CPU-bound test whose cost is the work it
-    // checks (an exhaustive enumeration, or a scan the test measures): its
+    // checks (an exhaustive enumeration): its
     // time is measured under load and its own timeout, about twice the worst
     // case, is named and explained at the call site. The exception covers
-    // three tests only (user decision 2026-11-26, step 154, beside user
+    // two tests only (user decision 2026-11-26, step 154, beside user
     // decision 90; docs/testing.md, Waiting): the event-order harness's
     // bound-3 tests in packages/tscache/test/persister-event-orders.test.ts
     // and packages/tscache/test/persist-hosted-event-orders.test.ts (one
     // setting in packages/tscache/test/persist-orders.ts; Vitest runs each
-    // file's test once per first event, six cases), and the O(log n) test
-    // in packages/tscache/test/cache-reader-ranges.test.ts, 30 s each,
-    // passed at two call sites. Since step 150 the same order test also runs
+    // file's test once per first event, six cases), 30 s each. Since step 150 the same order test also runs
     // in packages/tscache/test/persister-supersede-orders.test.ts and
     // packages/tscache/test/persist-hosted-supersede-orders.test.ts, eight
     // cases (director's decision, docs/reviews/step-150.md, Timeouts; slowest
     // 3.6 s at bound 3 at load 4). Any other test needs the user's OK again,
     // with measurements; the exception does not extend by itself.
     //
-    // The 30 s is provided here as tscacheTestTimeout, and the two call
-    // sites read it with `inject`; vitest.mutation.config.ts provides its own
+    // The 30 s is provided here as tscacheTestTimeout, and the call
+    // site reads it with `inject`; vitest.mutation.config.ts provides its own
     // 60 s the same way. A provided value comes only from a configuration,
     // never from the shell. A run that loads neither configuration provides
-    // nothing, so the three tests get Vitest's default timeout.
+    // nothing, so the two tests get Vitest's default timeout.
     provide: { tscacheTestTimeout: 30_000 },
   },
 });

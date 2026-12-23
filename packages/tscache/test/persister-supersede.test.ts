@@ -101,54 +101,6 @@ describe("M5 §6: Persister supersedes", () => {
     expect(h.engine.get("after-failed-clear", all).timestamps).toHaveLength(0);
   });
 
-  it("3: keeps a removal waiting at the call until its deletion lands", async () => {
-    const h = harness();
-    const records = fixture({}, [0, 4]);
-    h.store.seed("persist", records);
-    h.engine.cache(config());
-    await h.persister.open("persist");
-    const removal = tracked(
-      Promise.resolve(
-        durably(h.persister, "persist", () =>
-          h.engine.invalidate("persist", span(0)),
-        ),
-      ).then(() => undefined),
-    );
-
-    await Promise.resolve();
-    expect(removal.done).toBe(false);
-    expect(h.engine.coverage("persist", all)).toEqual([span(1, 4)]);
-    expect(writes(h.store)).toEqual([]);
-
-    // #146 B (F2): the queued removal still waits for its deletion.
-    const gate = h.store.gate("write");
-    h.persister.supersede();
-    await tick();
-    expect(removal.done).toBe(false);
-    expect(writes(h.store)).toStrictEqual([
-      {
-        kind: "write",
-        cacheId: "persist",
-        settled: false,
-        plan: {
-          deletePages: [span(0)],
-          putPages: [],
-          putCache: undefined,
-          strict: true,
-          // Step 150 S1.1: every superseded deletion names its page layout.
-          deleteAllOnConfigMismatch: deletionLayout(),
-        },
-      },
-    ]);
-    gate.release();
-    await tick();
-    expect(removal.done).toBe(true);
-    expect(h.store.records("persist")).toEqual({
-      cache: records.cache,
-      pages: records.pages.filter(({ page }) => page === 1),
-    });
-  });
-
   it.each(
     (["invalidate", "clear"] as const).flatMap((removal) =>
       (["read rejection", "load deadline", "store open failure"] as const).map(
@@ -234,45 +186,6 @@ describe("M5 §6: Persister supersedes", () => {
               : [],
         },
       });
-    },
-  );
-
-  it.each(["succeeds", "fails"])(
-    "4: a clear after superseding waits for its disk job when it %s",
-    async (outcome) => {
-      const h = harness({ debounceMs: 10, timeoutMs: 25 });
-      const records = fixture({}, [0, 4]);
-      const unopened = fixture({ id: "unopened" }, [8]);
-      h.store.seed("persist", records);
-      h.store.seed("unopened", unopened);
-      h.engine.cache(config());
-      await h.persister.open("persist");
-      h.persister.supersede();
-
-      const gate = h.store.gate("clearAll");
-      const clearing = tracked(clearAll(h));
-      await tick();
-      await gate.entered;
-      expect(clearing.done).toBe(false);
-      expect(h.store.records("unopened")).toEqual(unopened);
-      if (outcome === "succeeds") {
-        gate.release();
-      } else {
-        h.store.fail("clearAll", Infinity);
-        gate.reject(failure);
-        await tick();
-        expect(clearing.done).toBe(false);
-        await tick(25);
-      }
-      await clearing.promise;
-      expect(h.store.records("persist")).toEqual(
-        outcome === "succeeds" ? empty : records,
-      );
-      expect(h.store.records("unopened")).toEqual(
-        outcome === "succeeds" ? empty : unopened,
-      );
-      expect(h.stopped).toEqual([stopped("persist")]);
-      expect(writes(h.store)).toEqual([]);
     },
   );
 

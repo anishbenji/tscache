@@ -38,6 +38,7 @@ function rejection(
   if (index === -1) expect(caught.offenderTimestamp).toBeUndefined();
   // Only misaligned has a specified expected value; others' wording is open.
   if (code === "misaligned") {
+    expect(caught.message).toContain("is not on the grid");
     expect(caught.expected).toEqual(expect.any(String));
     expect(caught.expected).toContain("3");
     expect(caught.expected).toContain("10");

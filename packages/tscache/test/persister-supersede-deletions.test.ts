@@ -195,10 +195,6 @@ async function changedAfterSupersede() {
   return { engine, store };
 }
 
-it("C5 guard: puts, hydrate, a forward watermark and evictions write nothing", async () => {
-  await changedAfterSupersede();
-});
-
 it("C5: the only write after data changes and evictions is the invalidation's deletion", async () => {
   const { engine, store } = await changedAfterSupersede();
   engine.invalidate(id, span(8));
@@ -1072,28 +1068,6 @@ it("a deletion that misses its deadline while clearAll holds it leaves its pages
     page1,
     [span(2)],
   ]);
-});
-
-it("a missed deletion's retry keeps the time it was scheduled for", async () => {
-  const h = seeded();
-  await h.persister.open(id);
-  h.persister.supersede();
-  h.store.fail("write", Infinity);
-  const first = removing(h, () => h.engine.invalidate(id, span(5)));
-  await tick(20);
-  const second = removing(h, () => h.engine.invalidate(id, span(8)));
-  await tick();
-  // The attempt at 20 failed: its retry is due at 20 + debounceMs, after the first deadline.
-  const attempts = writes(h.store).length;
-  await tick(5);
-  expect(first.done).toBe(true);
-  expect(second.done).toBe(false);
-  expect(writes(h.store)).toHaveLength(attempts);
-  await tick(debounceMs - 6);
-  expect(writes(h.store)).toHaveLength(attempts);
-  await tick(1);
-  expect(writes(h.store)).toHaveLength(attempts + 1);
-  expect(second.done).toBe(false);
 });
 
 it("after an absorbed removal answers at its deadline, the writer sleeps until the clear's", async () => {

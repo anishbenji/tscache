@@ -53,7 +53,6 @@ interface CalendarGridContext {
 
 interface GridOptions {
   offsetAt?: (zone: string, instant: number) => number;
-  onFloorStep?: (direction: -1 | 1) => void;
   tableCapacity?: number;
   lookupBudget?: number;
 }

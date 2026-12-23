@@ -180,30 +180,6 @@ describe("DenseSegment slice over contiguous runs — architecture §4.2", () =>
     return segment;
   }
 
-  it.each([
-    { name: "entire extent", start: 0, end: 19, slots: span(0, 19) },
-    { name: "interior", start: 5, end: 12, slots: span(5, 12) },
-    { name: "left clipped", start: -50, end: 3, slots: span(0, 3) },
-    { name: "right clipped", start: 17, end: 50, slots: span(17, 19) },
-    { name: "both flanks beyond", start: -5, end: 25, slots: span(0, 19) },
-    { name: "one slot", start: 7, end: 7, slots: [7] },
-    { name: "wholly outside", start: 20, end: 30, slots: [] },
-  ])(
-    "a fully present segment reads as a copy: $name",
-    ({ start, end, slots }) => {
-      const segment = dense();
-      const result = segment.slice({ start, end });
-      expect(result).toEqual({
-        slots: new Float64Array(slots),
-        fields: {
-          price: new Float64Array(slots),
-          volume: new Int16Array(slots),
-        },
-      });
-      expectOwnBuffers(result);
-    },
-  );
-
   it("a fully present read is independent of the segment and of other reads", () => {
     const segment = dense();
     const first = segment.slice({ start: 2, end: 15 });
@@ -255,41 +231,6 @@ describe("DenseSegment slice over contiguous runs — architecture §4.2", () =>
       },
     });
   });
-
-  it.each([7, 0xbadcafe])(
-    "random runs and ranges match a set of present slots (seed %i)",
-    (seed) => {
-      const next = randomInt(seed);
-      const segment = new DenseSegment(options);
-      const present = new Set<number>();
-      for (let step = 0; step < 60; step += 1) {
-        const start = next(-40, 40);
-        const end = start + next(0, 12);
-        if (next(0, 3) === 0) {
-          segment.mergeFrom(points([]), { start, end });
-          for (const slot of span(start, end)) present.delete(slot);
-        } else {
-          segment.mergeFrom(points(span(start, end)));
-          for (const slot of span(start, end)) present.add(slot);
-        }
-        const a = next(-50, 60);
-        const b = next(-50, 60);
-        const read = { start: Math.min(a, b), end: Math.max(a, b) };
-        const selected = [...present]
-          .filter((slot) => read.start <= slot && slot <= read.end)
-          .sort((x, y) => x - y);
-        const result = segment.slice(read);
-        expect(result).toEqual({
-          slots: new Float64Array(selected),
-          fields: {
-            price: new Float64Array(selected),
-            volume: new Int16Array(selected),
-          },
-        });
-        expectOwnBuffers(result);
-      }
-    },
-  );
 });
 
 // Literal assignment expectations include truncation, wrapping and f32 rounding.

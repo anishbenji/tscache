@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { HostingError } from "../src/entries/index";
 import {
   AUTH_INVALID_CODE,
@@ -27,14 +27,6 @@ describe("error taxonomy", () => {
       expect(e).toBeInstanceOf(TscacheError);
       expect(e).toBeInstanceOf(Error);
     }
-  });
-
-  it("sets name to the class name for wire serialization", () => {
-    expect(new ConfigError("x").name).toBe("ConfigError");
-    expect(new PutError("x", { code: "unsorted", offenderIndex: 3 }).name).toBe(
-      "PutError",
-    );
-    expect(new AuthInvalidError("x").name).toBe("AuthInvalidError");
   });
 
   // A minifier renames class identifiers, and with them each constructor's
@@ -115,13 +107,6 @@ describe("auth-invalid marker detection (cross-bundle safe)", () => {
   it("AuthInvalidError instances carry the marker code", () => {
     expect(new AuthInvalidError("401").code).toBe(AUTH_INVALID_CODE);
     expect(AUTH_INVALID_CODE).toBe("tscache:auth-invalid");
-  });
-
-  it("types the marker as the literal from architecture §2.6", () => {
-    expectTypeOf(
-      new AuthInvalidError("401").code,
-    ).toEqualTypeOf<"tscache:auth-invalid">();
-    expectTypeOf(AUTH_INVALID_CODE).toEqualTypeOf<"tscache:auth-invalid">();
   });
 
   it("detects by marker, not instanceof — duplicate-class copies still match", () => {

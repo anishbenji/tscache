@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoverageIndex } from "../src/coverage";
 import { cacheStateOf, Engine } from "../src/engine/engine";
 import { PutError } from "../src/errors";
-import { Orchestrator } from "../src/orchestrator/orchestrator";
 import type { PutBatch, PutOptions } from "../src/types";
 import {
   batch,
@@ -489,82 +488,6 @@ describe("M7 hydrate, restore and reads (§5.1, §5.7–8)", () => {
     expect(() => engine.hydrate(id, {} as never)).toThrow();
     expect(() => engine.invalidate(id, { start: 23, end: 3 })).toThrow();
     expect(() => engine.setFinalizedUntil(id, Number.NaN)).toThrow();
-    expect(events).toEqual([]);
-  });
-
-  it("cacheOnly get, no-fetcher get and updateAuth send nothing", async () => {
-    const { engine, events, reset } = observed();
-    engine.put(id, batch([3]));
-    reset();
-    const orchestrator = new Orchestrator(engine, () => {});
-    await orchestrator.get(id, view, { cacheOnly: true });
-    await orchestrator.get(id, view);
-    await orchestrator.updateAuth({ user: "reader" });
-    expect(events).toEqual([]);
-  });
-
-  it.each(["failure", "auth"])(
-    "a fetch ending in %s and a subsequent cacheOnly read send nothing",
-    async (mode) => {
-      const { engine, events } = observed();
-      const orchestrator = new Orchestrator(engine, () => {});
-      const code =
-        mode === "auth" ? 'error.code = "tscache:auth-invalid";' : "";
-      await orchestrator.load({
-        module: `data:text/javascript,${encodeURIComponent(`export default { async fetch() { const error = new Error("rejected"); ${code} throw error; } };`)}`,
-      });
-      const result = await orchestrator.get(id, view);
-      expect(result.misses.map((miss) => miss.reason)).toEqual([
-        mode === "auth" ? "auth-pending" : "fetch-failed",
-      ]);
-      if (mode === "auth") {
-        // Auth is invalid now: the next fetching read is not issued.
-        expect((await orchestrator.get(id, view)).misses[0]?.reason).toBe(
-          "auth-pending",
-        );
-      }
-      await orchestrator.get(id, view, { cacheOnly: true });
-      expect(events).toEqual([]);
-    },
-  );
-
-  it("an applied fetch reports its put authority once to the internal observer", async () => {
-    const { engine, events } = observed();
-    const orchestrator = new Orchestrator(engine, () => {});
-    await orchestrator.load({
-      module: `data:text/javascript,${encodeURIComponent("export default { async fetch() { return { timestamps: [13], fields: { value: [9] } }; } };")}`,
-    });
-    const result = await orchestrator.get(id, { start: 3, end: 23 });
-    expect(result.timestamps).toEqual(new Float64Array([13]));
-    expect(events).toEqual([change([{ start: 3, end: 23 }])]);
-  });
-
-  it("a version-fenced fetch sends nothing after its response is released", async () => {
-    let started: () => void = () => {};
-    let release: () => void = () => {};
-    const entered = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    vi.stubGlobal("__m7ChangeFetch", { started, gate });
-    const { engine, events, reset } = observed();
-    const orchestrator = new Orchestrator(engine, () => {});
-    await orchestrator.load({
-      module: `data:text/javascript,${encodeURIComponent("export default { async fetch() { const control = globalThis.__m7ChangeFetch; control.started(); await control.gate; return { timestamps: [13], fields: { value: [9] } }; } };")}`,
-    });
-    const pending = orchestrator.get(id, view);
-    await entered;
-    // This clear fences the response. Fill the missing range as a confirmed
-    // gap so N29's second round needs no fetch; isolate the dropped response.
-    engine.clear(id);
-    engine.put(id, batch([]), { range: view });
-    reset();
-    release();
-    const result = await pending;
-    expect(result.timestamps).toEqual(new Float64Array([]));
-    expect(result.coverage).toEqual([view]);
     expect(events).toEqual([]);
   });
 });

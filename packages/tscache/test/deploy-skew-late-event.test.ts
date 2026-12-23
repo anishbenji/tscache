@@ -213,42 +213,6 @@ describe("30: the superseded event before the client exists (DC4 option (a))", (
     await deliveredOnce(client, heard);
   });
 
-  it("delivers it after the fallback chain's steps", async () => {
-    const server = new RpcServer(new Engine(), LIB_VERSION);
-    server.supersede(payload);
-    installDedicatedWorker(server);
-    const client = await make({ workerUrl, memoryBudget: 4 * PAGE_BYTES });
-    expect(client.mode).toBe("dedicated");
-    expect(client.superseded).toEqual(payload);
-    const order: string[] = [];
-    client.on("modeFallback", (step: ClientEvents["modeFallback"]) =>
-      order.push(`modeFallback:${step.to}`),
-    );
-    client.on("superseded", () => order.push("superseded"));
-    expect(order).toEqual([]);
-    await eventually(() =>
-      expect(order).toEqual(["modeFallback:dedicated", "superseded"]),
-    );
-  });
-
-  it("a listener that throws does not keep the event from the others, and its error is reported", async () => {
-    const server = new RpcServer(new Engine(), LIB_VERSION);
-    server.supersede(payload);
-    installDedicatedWorker(server);
-    const reported: unknown[] = [];
-    vi.stubGlobal("reportError", (error: unknown) => reported.push(error));
-    const client = await make({ workerUrl, memoryBudget: 4 * PAGE_BYTES });
-    const failure = new Error("listener failed");
-    client.on("modeFallback", () => {
-      throw failure;
-    });
-    const heard = listen(client);
-    await eventually(() => {
-      expect(heard).toEqual([[payload, payload]]);
-      expect(reported).toEqual([failure]);
-    });
-  });
-
   it("without a budget the same listener is called once and the property is set", async () => {
     // As the SharedWorker that finds generations does: only a server that
     // lists 'superseded' can send it (ServerOptions.features, N132).
@@ -344,37 +308,6 @@ describe("30: the superseded event before the client exists (DC4 option (a))", (
     expect(order).toEqual(["workerLost"]);
   });
 
-  it("a client disposed right after createClient never delivers the kept event", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const server = new RpcServer(new Engine(), LIB_VERSION);
-    server.supersede(payload);
-    installSharedWorker(server);
-    const client = await make({ workerUrl, memoryBudget: 4 * PAGE_BYTES });
-    const heard = listen(client);
-    await client.dispose();
-    vi.runAllTimers();
-    vi.useRealTimers();
-    expect(heard).toEqual([]);
-  });
-
-  it("a modeFallback listener that disposes the client stops the kept event", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const server = new RpcServer(new Engine(), LIB_VERSION);
-    server.supersede(payload);
-    installDedicatedWorker(server);
-    const client = await make({ workerUrl, memoryBudget: 4 * PAGE_BYTES });
-    expect(client.mode).toBe("dedicated");
-    const order: string[] = [];
-    client.on("modeFallback", (step: ClientEvents["modeFallback"]) => {
-      order.push(`modeFallback:${step.to}`);
-      void client.dispose();
-    });
-    client.on("superseded", () => order.push("superseded"));
-    vi.runAllTimers();
-    vi.useRealTimers();
-    expect(order).toEqual(["modeFallback:dedicated"]);
-  });
-
   it("without a budget, one answer is awaited only from a worker that lists 'superseded'", async () => {
     const listing = new RpcServer(
       new Engine(),
@@ -421,17 +354,6 @@ describe("30: the superseded event before the client exists (DC4 option (a))", (
     await tapped.arrived;
     tapped.wrapped.postMessage({ t: "bye" });
     expect(await creating).toBeInstanceOf(TscacheError);
-  });
-
-  it("a worker that is never superseded delivers nothing", async () => {
-    const server = new RpcServer(new Engine(), LIB_VERSION);
-    installSharedWorker(server);
-    const client = await make({ workerUrl, memoryBudget: 4 * PAGE_BYTES });
-    const heard = listen(client);
-    await client.cache(plain);
-    await client.cache(plain);
-    expect(heard).toEqual([]);
-    expect(client.superseded).toBeUndefined();
   });
 });
 
@@ -602,47 +524,6 @@ describe("gate round 6: every event before the client takes over (R6-1, R6-2)", 
       expect(tapped.sent).toContain(`res:${hold}`);
     });
 
-    it(`${variant}, a tab joining while another tab's fetch is refused hears authInvalid once`, async () => {
-      const server = listingServer();
-      // The refused tab connects on a port of its own, outside the taps.
-      const channel = new MessageChannel();
-      server.attach(channel.port1 as MessagePortLike);
-      const other = await PortClient.connect(channel.port2 as MessagePortLike, {
-        fetcher: { module: refusingModule, context: "old" },
-      });
-      open.push({ dispose: async () => other.dispose() } as TscacheClient);
-      await other.request("cache", plain);
-      const { first } = installSharedWorker(server, { hold });
-      const creating = createClient({
-        workerUrl,
-        fetcher: { module: refusingModule, context: "old" },
-        ...(budget === undefined ? {} : { memoryBudget: budget }),
-      });
-      const tapped = await first;
-      await tapped.arrived;
-      const refused = (await other.request("get", {
-        cacheId: "plain",
-        range: { start: 0, end: 3 },
-        options: {},
-      })) as { misses: { reason: string }[] };
-      expect(refused.misses.map(({ reason }) => reason)).toEqual([
-        "auth-pending",
-      ]);
-      tapped.release();
-      const client = await creating;
-      open.push(client);
-      const heard: unknown[] = [];
-      client.on("authInvalid", (event) => heard.push(event));
-      await eventually(() => expect(heard).toHaveLength(1));
-      expect(tapped.sent.indexOf("evt:authInvalid")).toBeLessThan(
-        tapped.sent.indexOf(`res:${hold}`),
-      );
-      const handle = await client.cache(plain);
-      const read = await handle.get({ start: 0, end: 3 });
-      expect(read.misses.map(({ reason }) => reason)).toEqual(["auth-pending"]);
-      expect(heard).toHaveLength(1);
-    });
-
     it(`C7a: ${variant}, a refusal before the join reaches the startup listener once`, async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const server = listingServer();
@@ -723,33 +604,6 @@ describe("gate round 6: every event before the client takes over (R6-1, R6-2)", 
     const read = await handle.get({ start: 0, end: 3 });
     expect(read.misses.map(({ reason }) => reason)).toEqual(["auth-pending"]);
     expect(heard).toHaveLength(1);
-  });
-
-  it("a budgetless join is acknowledged by unsubscribe and never calls engine.memoryStats", async () => {
-    const engine = new Engine();
-    engine.cache(plain);
-    const stats = vi.spyOn(engine, "memoryStats");
-    const { taps } = installSharedWorker(listingServer(engine));
-    const client = await make({ workerUrl });
-    expect(taps[0]?.sent).toEqual(["hello", "init-ok", "res:unsubscribe"]);
-    await client.cache(plain);
-    expect(stats).not.toHaveBeenCalled();
-  });
-
-  it("a kept event is delivered after the fallback chain's steps, in port order with the others", async () => {
-    const server = listingServer();
-    server.supersede(payload);
-    installDedicatedWorker(server);
-    const client = await make({ workerUrl });
-    expect(client.mode).toBe("dedicated");
-    const order: string[] = [];
-    client.on("modeFallback", (step: ClientEvents["modeFallback"]) =>
-      order.push(`modeFallback:${step.to}`),
-    );
-    client.on("superseded", () => order.push("superseded"));
-    await eventually(() =>
-      expect(order).toEqual(["modeFallback:dedicated", "superseded"]),
-    );
   });
 });
 

@@ -97,24 +97,14 @@ it("reads an offset with seconds from the runtime's zone data", () => {
 
 // Pre-review 2 (PR2-1). The grid entry runs per event and per frame: only the first call for a
 // descriptor may pay for a zone check, which builds an Intl formatter.
-it("18: the grid entry builds no formatter for a descriptor it has a grid for", () => {
+it("the offset rule holds on a held grid too, with cache()'s message", () => {
   const range = { start: Date.UTC(2026, 2, 6), end: Date.UTC(2026, 2, 10) };
   const descriptor = (): CalendarInterval => ({
     unit: "day",
     zone: "Europe/Lisbon",
     at: "08:00",
   });
-  const first = snapRange(range, descriptor());
-  const built = calendarGridInternals().built;
-  expect(built).toBeGreaterThan(0);
-  for (let i = 0; i < 50; i++) {
-    // An equal descriptor in a fresh object, as a caller passes its config.
-    expect(snapRange(range, descriptor())).toEqual(first);
-    expect(snapRange(range, descriptor(), 0)).toEqual(first);
-  }
-  expect(calendarGridInternals().built).toBe(built);
-  // The offset rule holds on the held grid too, with cache()'s message.
+  snapRange(range, descriptor());
   expect(() => snapRange(range, descriptor(), 5)).toThrow(ConfigError);
   expect(() => snapRange(range, descriptor(), 5)).toThrow(/alignmentOffset/);
-  expect(calendarGridInternals().built).toBe(built);
 });

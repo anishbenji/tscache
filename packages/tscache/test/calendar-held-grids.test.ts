@@ -69,18 +69,8 @@ const entryPoints: EntryPoint[] = [
     held: () => heldGrids(context),
     succeed: (interval) => void engine.cache(config(interval)),
     rejected: {
-      "an invalid interval": (interval) =>
-        void engine.cache(config({ ...interval, zone: "No/Zone" })),
-      "a null field": (interval) =>
-        void engine.cache(config({ ...interval, zone: null })),
-      "an offset": (interval) =>
-        void engine.cache(config(interval, { alignmentOffset: 5 })),
       "a watermark outside the domain": (interval) =>
         void engine.cache(config(interval, { finalizedUntil: OUTSIDE })),
-      "a conflict with the live cache": (interval) =>
-        void engine.cache(config(interval, { id: "live" })),
-      "another invalid field of the config": (interval) =>
-        void engine.cache(config(interval, { gapSplitK: 0 })),
     },
   },
   {
@@ -102,8 +92,6 @@ const entryPoints: EntryPoint[] = [
     held: shared,
     succeed: (interval) => void snapRange({ start: t, end: t }, interval),
     rejected: {
-      "an invalid interval": (interval) =>
-        void snapRange({ start: t, end: t }, { ...interval, at: "25:00" }),
       "an offset": (interval) =>
         void snapRange({ start: t, end: t }, interval, 5),
       "an inverted range": (interval) =>
@@ -120,8 +108,6 @@ const entryPoints: EntryPoint[] = [
     held: shared,
     succeed: (interval) => void slotStart(t, interval),
     rejected: {
-      "an invalid interval": (interval) =>
-        void slotStart(t, { ...interval, unit: "hour" } as never),
       "an offset": (interval) => void slotStart(t, interval, 5),
       "an instant that is not a number": (interval) =>
         void slotStart(Number.NaN, interval),
@@ -135,8 +121,6 @@ const entryPoints: EntryPoint[] = [
     held: shared,
     succeed: (interval) => void nextSlotStart(t, interval),
     rejected: {
-      "an invalid interval": (interval) =>
-        void nextSlotStart(t, { ...interval, weekStart: 3 }),
       "an offset": (interval) => void nextSlotStart(t, interval, 5),
       "an instant that is not a number": (interval) =>
         void nextSlotStart("5" as unknown as number, interval),
@@ -154,6 +138,12 @@ const rejections = entryPoints.flatMap((entry) =>
     call,
   })),
 );
+
+it("reports an invalid zone before the offset, as cache() does", () => {
+  expect(() => slotStart(0, { unit: "day", zone: "No/Zone" }, 5)).toThrow(
+    /zone/,
+  );
+});
 
 describe("a context holds a grid only once a call that needed it succeeded", () => {
   it.each(rejections)(

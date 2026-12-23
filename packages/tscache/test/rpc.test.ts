@@ -468,17 +468,6 @@ function withoutCloseEvent(port: MessagePort): MessagePortLike {
 }
 
 describe("transport without a close event (browser ports)", () => {
-  it("a controlled server detach still rejects pending requests", async () => {
-    const server = new RpcServer(new Engine(), "0.0.0");
-    const channel = new MessageChannel();
-    server.attach(channel.port1 as MessagePortLike);
-    const client = await PortClient.connect(withoutCloseEvent(channel.port2));
-    const pending = client.request("clearAll", {});
-    server.detach(channel.port1 as MessagePortLike);
-    await expect(pending).rejects.toMatchObject({ message: "port closed" });
-    client.dispose();
-  });
-
   it("a server detach during the handshake rejects connect", async () => {
     const server = new RpcServer(new Engine(), "0.0.0");
     const channel = new MessageChannel();
@@ -535,61 +524,6 @@ describe("pre-aborted handshake", () => {
     ).rejects.toBe(reason);
     expect(closed).toBe(1);
     channel.port1.close();
-  });
-});
-
-describe("hostile protocol values", () => {
-  const hostile = { toString: 0, valueOf: 0 };
-
-  it("the client rejects a hello whose protocol cannot be interpolated", async () => {
-    const channel = new MessageChannel();
-    channel.port1.postMessage({
-      t: "hello",
-      protocol: hostile,
-      lib: "x",
-      clientId: "c1",
-    });
-    await expect(
-      PortClient.connect(channel.port2 as MessagePortLike),
-    ).rejects.toBeInstanceOf(ProtocolMismatchError);
-    channel.port1.close();
-  });
-
-  it("the server refuses an init whose protocol cannot be interpolated and drops the port", async () => {
-    const server = new RpcServer(new Engine(), "0.0.0");
-    const channel = new MessageChannel();
-    const replies: unknown[] = [];
-    channel.port2.addEventListener("message", (e) => replies.push(e.data));
-    channel.port2.start();
-    server.attach(channel.port1 as MessagePortLike);
-    channel.port2.postMessage({ t: "init", protocol: hostile });
-    await until(() => replies.length >= 2);
-    expect(replies[1]).toMatchObject({
-      t: "init-err",
-      error: { name: "ProtocolMismatchError" },
-    });
-    await until(() => server.connections === 0);
-    channel.port2.close();
-  });
-});
-
-describe("transport closure", () => {
-  it("a server-side detach rejects pending and later requests on the client", async () => {
-    const server = new RpcServer(new Engine(), "0.0.0");
-    const channel = new MessageChannel();
-    server.attach(channel.port1 as MessagePortLike);
-    const client = await PortClient.connect(channel.port2 as MessagePortLike);
-    await client.request("cache", config);
-    const pending = client.request("clearAll", {});
-    server.detach(channel.port1 as MessagePortLike);
-    await expect(pending).rejects.toMatchObject({
-      name: "TscacheError",
-      message: "port closed",
-    });
-    await expect(client.request("clearAll", {})).rejects.toBeInstanceOf(
-      TscacheError,
-    );
-    client.dispose();
   });
 });
 
@@ -693,27 +627,6 @@ describe("lifetime lock and transport loss (N32)", () => {
     expect((await connect(new RpcServer(new Engine(), "0.0.0"))).lock).toBe(
       undefined,
     );
-  });
-
-  it("a lock that is not a string names nothing", async () => {
-    const channel = new MessageChannel();
-    channel.port1.addEventListener("message", (e) => {
-      if ((e.data as { t?: string }).t === "init") {
-        channel.port1.postMessage({ t: "init-ok" });
-      }
-    });
-    channel.port1.start();
-    channel.port1.postMessage({
-      t: "hello",
-      protocol: PROTOCOL_VERSION,
-      lib: "0.0.0",
-      clientId: "c1",
-      lock: { name: "x" },
-    });
-    const client = await PortClient.connect(channel.port2 as MessagePortLike);
-    expect(client.lock).toBeUndefined();
-    client.dispose();
-    channel.port1.close();
   });
 
   it("onLost fires once after pending requests were rejected, and later requests reject with the reason", async () => {

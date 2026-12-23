@@ -233,41 +233,4 @@ describe("M3 orchestration and engine-level RPC contracts", () => {
     e.put("a", batch([12]));
     expect([...e.get("a", whole).timestamps]).toEqual([8, 12]);
   });
-
-  it("12: RPC budget is first-wins and accepted only before the first cache", async () => {
-    // Test 12's engine-level switch-on path; client fallback/handshake
-    // behaviour belongs to the implementer's test 16, outside this brief.
-    const engine = new MemoryEngine();
-    const server = new RpcServer(engine, "test");
-    const a = await wire(server);
-    const b = await wire(server);
-    connections.push(a, b);
-    type MemoryOp = (
-      op: "memoryBudget",
-      params: { bytes: number },
-    ) => Promise<unknown>;
-    const budgetA = a.client.request.bind(a.client) as unknown as MemoryOp;
-    const budgetB = b.client.request.bind(b.client) as unknown as MemoryOp;
-    await budgetA("memoryBudget", { bytes: PAGE_BYTES });
-    await budgetB("memoryBudget", { bytes: 2 * PAGE_BYTES });
-    expect(engine.memoryStats().budget).toBe(PAGE_BYTES);
-    await a.client.request("cache", config());
-    await a.client.request("put", { cacheId: "a", batch: batch([0, 4]) });
-    expect(engine.memoryStats().bytes).toBe(PAGE_BYTES);
-    const lateEngine = new MemoryEngine();
-    lateEngine.cache(config());
-    const lateServer = new RpcServer(lateEngine, "test");
-    const c = await wire(lateServer);
-    connections.push(c);
-    await (c.client.request.bind(c.client) as unknown as MemoryOp)(
-      "memoryBudget",
-      {
-        bytes: PAGE_BYTES,
-      },
-    );
-    expect(lateEngine.memoryStats().budget).toBeUndefined();
-    // Even an empty cache blocks switch-on (E20).
-    lateEngine.put("a", batch([0, 4]));
-    expect(lateEngine.memoryStats().bytes).toBe(2 * PAGE_BYTES);
-  });
 });

@@ -1,0 +1,170 @@
+# Step 190 — tests that repeat others or guard nothing that matters
+
+Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 0 · Status: in review · Verdict after triage: pending
+
+## Scope
+
+- Removes tests from 118 files, about 8,324 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
+- Removes `heldTables` and the `onFloorStep` hook of `packages/tscache/src/grid.ts`: only removed tests used them. Three constants are no longer exported.
+- The model test and the fault test of the cache run fewer seeds (800 to 200, and four starts to two). Every check below ran with these fewer seeds.
+- Changelog: none; nothing a user of the package sees.
+
+## Contract tests
+
+The table marks the files that lose contract tests, with the reason, as `AGENTS.md` asks. No assertion was weakened to make a test pass. The behaviour of a contract test marked as a repeat stays checked by the tests named beside it.
+
+## How each repeat was shown
+
+For each claim the source was broken in one place that the removed test guards. The removed test and the one that stays both had to fail. On the unbroken source both had to pass.
+
+- Unit tests: 434 claims. 417 held and 13 did not; the tests of those 13 stay. Four were moves, not removals, and are not in this step.
+- Browser tests: 31 claims, on GitHub. 28 held. For `clients.spec.ts:330` the covering test was skipped after the first failure, so its check moved into the covering test instead. For the `none` row of `benchmark.spec.ts` the same happened, so the row stays.
+- Mutation testing compared the full suite with the one without the repeats over the core source: see below.
+
+## Mutation comparison
+
+Stryker changed the core source (`packages/tscache/src`: engine, segment, grid, coverage, orchestrator and persistence) in 7,345 small ways, on GitHub. Each change ran against the full suite and against the suite without the repeats. 76 changes were noticed by the full suite only:
+
+- 53 were timeouts of the full suite, not failed tests. Each was run again on its own against the full suite of `main`, and all 53 passed there as well, so no removed test catches them.
+- 1 was caught only by "D7 preserves the cacheCleared listener error when the loader throws synchronously". That test is back.
+- 7 showed two mistakes, now corrected. `snapshot-own-watermark.test.ts` had lost both runs of its table, not only the second one through `Engine.hydrate`; the first run is back. The wording of a misaligned timestamp's error had lost its only test; `batch-rejections.test.ts` now checks it. All 7 are caught again.
+- 1, in `engine/validate.ts`, does not count: it changes nothing, since `Number.isFinite` refuses the same values. Its test asserts that all of its batches ran, and Stryker had left one out.
+- 5 are in the removed `heldTables` itself.
+- 9 are given up on purpose, as no caller can see them: whether a grid still refers to a table that its context has dropped (6), an extra step while a floor searches (2), and whether `AuthState` forgets its waiters at once (1).
+
+After those mistakes, the names of all tests that run were compared with `main` and with the audit. Three more tests that the audit keeps had gone with their neighbours and are back: an opener and a chunk loader that fail with an unreadable value (`persister-load.test.ts`, `persist-hosted.test.ts`), and the order of two errors of the grid entry (now in `calendar-held-grids.test.ts`).
+
+## Kept on purpose
+
+- Tests with rigged input (a getter that changes its answer, a revoked proxy) for guards that stay in the code: they are the only tests of those guards.
+- `persister-event-orders.test.ts` and `persist-hosted-event-orders.test.ts`: `scripts/ci.sh` names them.
+- The tests that user decision 145 pinned in `rpc-persist.test.ts`.
+
+## What was removed
+
+Test files are in `packages/tscache/test/` unless the path says otherwise. "(file)" means that the whole file went.
+
+| File                                               | Lines | Contract | Still checked by                                                                                            | Other reasons                          |
+| -------------------------------------------------- | ----: | -------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `e2e/auth.spec.ts`                                 |    75 |          | `auth-refresh`, `orchestrator`                                                                              |                                        |
+| `e2e/dedup.spec.ts`                                |    67 | yes      | `orchestrator-subtraction`                                                                                  | no real cost                           |
+| `e2e/examples/benchmark.spec.ts`                   |    15 |          | `benchmark`, `run`                                                                                          |                                        |
+| `e2e/examples/solid-ssr.spec.ts`                   |    30 |          | `hydration`, `react-ssr`                                                                                    |                                        |
+| `e2e/examples/solid-uplot.spec.ts`                 |    28 |          | `solid-connected-client`, `solid-lwcharts`                                                                  |                                        |
+| `e2e/reference/clients.spec.ts`                    |     7 |          | `appended`, `clients`                                                                                       | internals, not behaviour               |
+| `e2e/version.spec.ts`                              |    47 |          | `orchestrator`                                                                                              |                                        |
+| `examples/mock-backend/test/backend.test.ts`       |    25 |          | `columns`                                                                                                   |                                        |
+| `examples/mock-backend/test/columns.test.ts`       |   134 |          | `columns`                                                                                                   |                                        |
+| `examples/mock-backend/test/fetcher.test.ts`       |   115 |          | `columns`                                                                                                   | no real cost                           |
+| `examples/mock-backend/test/hydration.test.ts`     |    13 |          | `hydration`                                                                                                 |                                        |
+| `examples/react-lwcharts/test/keep-client.test.ts` |    22 |          |                                                                                                             | internals, not behaviour               |
+| `integrations/test/change-reads.test.ts`           |    31 |          | `change-reads`                                                                                              |                                        |
+| `integrations/test/changes.test.ts`                |    12 |          | `changes`                                                                                                   | internals, not behaviour               |
+| `integrations/test/connection.test.ts`             |    30 |          | `connection`, `snapshot-codec`                                                                              |                                        |
+| `integrations/test/evicted-refill.test.ts`         |    82 |          | `evicted-refill`                                                                                            | no real cost                           |
+| `integrations/test/hydration.test.ts`              |    28 |          | `cache-hydrate`, `hydration`                                                                                |                                        |
+| `integrations/test/vue.test.ts`                    |    42 |          | `vue`                                                                                                       |                                        |
+| `batch-realms.test.ts`                             |    25 |          | `hostile-values`                                                                                            |                                        |
+| `batch.test.ts`                                    |     5 | yes      |                                                                                                             | internals, not behaviour               |
+| `block-review.test.ts`                             |    52 |          | `put-shrunk-buffer`                                                                                         | internals, not behaviour               |
+| `bounds.test.ts`                                   |    48 |          | `grid`, `grid.precision`, `grid.snap-in`                                                                    |                                        |
+| `bundler-hints.test.ts`                            |    21 |          |                                                                                                             | internals, not behaviour               |
+| `cache-failures.test.ts`                           |   138 |          | `cache-faults-property`, `cache-model-property`                                                             |                                        |
+| `cache-hydrate-rejections.test.ts`                 |    23 | yes      |                                                                                                             | internals, not behaviour               |
+| `cache-invalidate-clear.test.ts`                   |    67 | yes      | `cache-model-property`                                                                                      |                                        |
+| `cache-own-watermark.test.ts`                      |    70 |          | `cache-model-property`                                                                                      |                                        |
+| `cache-property.test.ts` (file)                    |   262 | yes      | `cache-model-property`                                                                                      |                                        |
+| `cache-put.test.ts`                                |   113 | yes      | `cache-model-property`                                                                                      | checks types only                      |
+| `cache-reader-ranges.test.ts`                      |    30 |          |                                                                                                             | internals, not behaviour               |
+| `cache-version.test.ts`                            |   112 | yes      | `cache-model-property`                                                                                      |                                        |
+| `cache-warnings.test.ts` (file)                    |   108 | yes      | `cache-model-property`                                                                                      |                                        |
+| `cache-watermark.test.ts`                          |   180 | yes      | `cache-model-property`                                                                                      |                                        |
+| `calendar-engine.test.ts`                          |    54 | yes      | `calendar-grid`                                                                                             | no real cost                           |
+| `calendar-entry-review.test.ts` (file)             |    39 |          | `calendar-held-grids`                                                                                       |                                        |
+| `calendar-events-review.test.ts` (file)            |    90 |          |                                                                                                             | no real cost                           |
+| `calendar-grid.test.ts`                            |    24 | yes      | `calendar-grid`                                                                                             | internals, not behaviour               |
+| `calendar-held-grids.test.ts`                      |    10 |          |                                                                                                             | no real cost                           |
+| `calendar-load-review.test.ts`                     |    79 |          |                                                                                                             | no real cost                           |
+| `calendar-round1-fill.test.ts` (file)              |    68 |          |                                                                                                             | no real cost                           |
+| `calendar-round1-rejected.test.ts` (file)          |    80 |          | `calendar-held-grids`                                                                                       | no real cost                           |
+| `calendar-round1-tables.test.ts` (file)            |    68 |          | `calendar-grid-cost`, `calendar-security-review`                                                            | no real cost                           |
+| `calendar-security-review.test.ts`                 |    20 |          | `calendar-held-grids`, `calendar-security-review`                                                           |                                        |
+| `calendar-tables-review.test.ts`                   |    10 |          | `calendar-held-grids`                                                                                       |                                        |
+| `client-lazy-hosting.test.ts`                      |    19 |          | `client-lazy-hosting`                                                                                       | internals, not behaviour               |
+| `client.test.ts`                                   |    67 |          | `deploy-skew-rpc`, `startup-delivery-rules`                                                                 |                                        |
+| `coverage.test.ts`                                 |   290 | yes      | `coverage`                                                                                                  |                                        |
+| `dense-segment.test.ts`                            |    59 |          | `dense-segment`, `dense-segment-slice-into`                                                                 |                                        |
+| `deploy-skew-entry.test.ts`                        |    98 |          | `deploy-skew-rpc`, `generations`                                                                            |                                        |
+| `deploy-skew-features.test.ts`                     |    32 |          | `m7-change-rpc`, `rpc`                                                                                      |                                        |
+| `deploy-skew-late-event.test.ts`                   |   146 |          | `deploy-skew-late-event`, `startup-delivery-rules`                                                          | no real cost                           |
+| `deploy-skew-rpc.test.ts`                          |   369 |          | `deploy-skew-rpc`                                                                                           | internals, not behaviour; no real cost |
+| `dev-warnings.test.ts`                             |    16 |          | `dev-warnings`                                                                                              |                                        |
+| `emitter.test.ts`                                  |    22 | yes      | `emitter`, `engine-events`                                                                                  |                                        |
+| `engine-e2e.test.ts`                               |    22 | yes      | `engine-e2e`, `engine-listeners`                                                                            |                                        |
+| `engine-errors.test.ts`                            |   145 | yes      | `cache-invalidate-clear`, `cache-rejections`, `cache-version`, `cache-watermark`, `m7-change-events`, `rpc` |                                        |
+| `engine-events.test.ts`                            |     8 | yes      |                                                                                                             | checks types only                      |
+| `engine-ops.test.ts`                               |   192 | yes      | `cache-model-property`, `client`, `dev-warnings`, `engine-e2e`, `engine-events`, `read-ownership`           |                                        |
+| `engine-snapshot.test.ts`                          |    61 | yes      | `cache-hydrate-rejections`, `cache-snapshot`, `engine-snapshot`, `m7-change-events`                         |                                        |
+| `errors.test.ts`                                   |    15 |          | `errors`                                                                                                    | checks types only                      |
+| `fast-put-contract.test.ts`                        |    30 | yes      | `put-views`                                                                                                 |                                        |
+| `fetch-field-values.test.ts` (file)                |    54 | yes      | `orchestrator-subtraction`, `put-field-values`                                                              |                                        |
+| `fetcher-identity.test.ts`                         |    22 | yes      | `fetcher-identity`                                                                                          |                                        |
+| `generations.test.ts`                              |   121 |          |                                                                                                             | dead code; no real cost                |
+| `grid.precision.test.ts`                           |    16 |          | `grid.precision`                                                                                            |                                        |
+| `hosting-handshake.test.ts`                        |    16 |          | `client`                                                                                                    |                                        |
+| `m3-memory-client.test.ts`                         |    24 |          | `m3-memory-client`                                                                                          |                                        |
+| `m3-memory-events.test.ts`                         |    18 | yes      | `m7-change-events`                                                                                          |                                        |
+| `m3-memory-orchestrator.test.ts`                   |    37 | yes      | `m3-memory-accounting`, `m3-memory-client`                                                                  |                                        |
+| `m7-change-events.test.ts`                         |    77 | yes      | `m7-change-rpc`                                                                                             |                                        |
+| `merge-failures.test.ts`                           |    52 |          | `cache-faults-property`                                                                                     |                                        |
+| `merge-layout.test.ts` (file)                      |   161 | yes      | `cache-model-property`, `cache-put`                                                                         |                                        |
+| `merge-property.test.ts`                           |    63 | yes      | `cache-model-property`                                                                                      |                                        |
+| `merge-replace.test.ts`                            |   155 | yes      | `cache-model-property`, `put-path-checks`                                                                   |                                        |
+| `merge-warnings.test.ts`                           |   112 | yes      | `cache-model-property`                                                                                      | dead code                              |
+| `orchestrator-auth.test.ts` (file)                 |    38 |          | `orchestrator-subtraction`                                                                                  | dead code; internals, not behaviour    |
+| `orchestrator-deploy-skew.test.ts`                 |    69 | yes      | `deploy-skew-rpc`, `orchestrator`                                                                           | no real cost                           |
+| `orchestrator-plan.test.ts`                        |    58 | yes      | `orchestrator-plan`                                                                                         | internals, not behaviour               |
+| `orchestrator-subtraction.test.ts`                 |    50 | yes      | `orchestrator`, `orchestrator-subtraction`                                                                  | internals, not behaviour               |
+| `orchestrator.test.ts`                             |   576 |          | `orchestrator`, `orchestrator-plan`, `orchestrator-subtraction`                                             |                                        |
+| `perf/gate.test.ts`                                |    98 |          |                                                                                                             | no real cost                           |
+| `perf/memory-budget.test.ts`                       |    60 |          |                                                                                                             | internals, not behaviour               |
+| `perf/persist.test.ts`                             |    56 |          | `m3-memory-persistence`, `persister-flush`, `persister-load`                                                |                                        |
+| `perf/setups.test.ts` (file)                       |    55 |          |                                                                                                             | internals, not behaviour               |
+| `persist-clear-disk.test.ts`                       |    70 |          | `persist-clear-disk`                                                                                        | no real cost                           |
+| `persist-clear-only.test.ts`                       |    37 |          | `persist-clear-only`                                                                                        |                                        |
+| `persist-deploy-skew.test.ts`                      |   120 | yes      | `persist-deploy-skew`, `persist-supersede-choices`                                                          |                                        |
+| `persist-hosted.test.ts`                           |   137 |          | `persist-hosted`, `persist-hosted-supersede-orders`, `persister-quota`                                      |                                        |
+| `persist-store-conformance.test.ts`                |   151 | yes      | `persist-store-conformance`, `persister-clearall`, `persister-load`                                         | no real cost                           |
+| `persist-supersede-choices.test.ts`                |    32 | yes      | `persister-supersede-deletions`, `persister-supersede-orders`                                               |                                        |
+| `persister-clearall.test.ts`                       |    96 | yes      | `persister-abandon`, `persister-clearall`, `persister-quota`, `persister-supersede-orders`                  |                                        |
+| `persister-deferred-cleanup.test.ts`               |   100 |          | `persister-deferred-cleanup`, `persister-supersede-orders`                                                  |                                        |
+| `persister-flush.test.ts`                          |    30 | yes      | `persister-clearall`                                                                                        |                                        |
+| `persister-load.test.ts`                           |    35 | yes      | `persister-load`, `persister-quota`                                                                         |                                        |
+| `persister-quota.test.ts`                          |    66 | yes      | `persister-clearall`, `persister-load`, `persister-quota`                                                   |                                        |
+| `persister-supersede-deletions.test.ts`            |    26 | yes      | `persister-supersede-deletions`                                                                             | no real cost                           |
+| `persister-supersede.test.ts`                      |    87 | yes      | `persister-supersede-deletions`                                                                             |                                        |
+| `put-block-edges.test.ts`                          |    53 |          | `fast-put-contract`                                                                                         | no real cost                           |
+| `put-field-error-wire.test.ts`                     |    44 | yes      | `put-field-error-wire`                                                                                      |                                        |
+| `put-field-values.test.ts`                         |    60 | yes      | `put-field-values`                                                                                          |                                        |
+| `put-path-checks.test.ts`                          |    77 |          |                                                                                                             | no real cost                           |
+| `put-shrunk-buffer.test.ts`                        |    10 |          | `put-shrunk-buffer`                                                                                         |                                        |
+| `put-views.test.ts`                                |    15 |          |                                                                                                             | internals, not behaviour               |
+| `read-collect.test.ts`                             |    89 | yes      | `cache-model-property`                                                                                      |                                        |
+| `read-property.test.ts` (file)                     |   136 | yes      | `cache-model-property`                                                                                      |                                        |
+| `read-rejections.test.ts` (file)                   |    66 | yes      |                                                                                                             | no real cost                           |
+| `read-result.test.ts`                              |   294 | yes      | `cache-model-property`                                                                                      |                                        |
+| `restore-owned.test.ts`                            |    14 |          |                                                                                                             | internals, not behaviour               |
+| `rpc.test.ts`                                      |    87 |          | `rpc`                                                                                                       | no real cost                           |
+| `segment-payload.test.ts`                          |    14 | yes      | `segment-payload`                                                                                           |                                        |
+| `snapshot-byte-order.test.ts`                      |     5 |          | `snapshot-codec`                                                                                            |                                        |
+| `snapshot-own-watermark.test.ts`                   |    19 | yes      | `engine-snapshot`, `snapshot-own-watermark`                                                                 |                                        |
+| `validate.test.ts`                                 |    35 |          | `batch`, `engine-cache`                                                                                     |                                        |
+| `vite-fetcher-url-hooks.test.ts`                   |   160 |          | `vite-fetcher-url`, `vite-fetcher-url-hooks`                                                                | internals, not behaviour; no real cost |
+| `vite-iife-warning.test.ts`                        |    27 |          | `vite-iife-warning`                                                                                         |                                        |
+| `reference/shared/test/live.test.ts`               |    71 |          |                                                                                                             | dead code; no real cost                |
+| `reference/shared/test/range.test.ts`              |    22 |          |                                                                                                             | no real cost                           |
+| `reference/shared/test/session.test.ts`            |    16 |          |                                                                                                             | no real cost                           |
+
+## Decision concerns
+
+None.

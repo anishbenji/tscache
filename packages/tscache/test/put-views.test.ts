@@ -196,19 +196,4 @@ describe("a put's timestamps on a fixed grid", () => {
       expect(bad).toEqual({ index: t < 0 ? 0 : 2, timestamp: t });
     },
   );
-
-  it("reads each once, where a run ends too", () => {
-    const reads = new Map<string, number>();
-    const timestamps = new Proxy([0, 1, 2, 7, 8, 20, 30, 31], {
-      get(target, key, receiver) {
-        if (key !== "length") {
-          reads.set(String(key), (reads.get(String(key)) ?? 0) + 1);
-        }
-        return Reflect.get(target, key, receiver);
-      },
-    });
-    const { bad } = convert(timestamps, 1);
-    expect(bad).toBeUndefined();
-    expect([...reads.values()]).toEqual(new Array(8).fill(1));
-  });
 });

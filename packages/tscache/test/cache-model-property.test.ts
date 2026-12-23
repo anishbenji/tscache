@@ -12,7 +12,7 @@ import { batchOf, compareState, randomValue, show } from "./cache-model-checks";
 
 // Implementer tests (not contract tests): CacheState driven by seeded random
 // operations and compared after every step with the independent slot-by-slot
-// model in cache-model.ts. Unlike cache-property.test.ts, every case draws
+// model in cache-model.ts. Every case draws
 // its own interval, alignmentOffset, gapSplitK, segmentSlotCap, schema,
 // initial watermark and version, and puts carry meta (version,
 // finalizedUntil) with the overlap warning on or off. Checked after every
@@ -242,7 +242,7 @@ function runCase(seed: number, seen: Map<string, number>): string | undefined {
 }
 
 /** The first seed of each group of 200; each group runs as 8 batches of 25. */
-const STARTS = [1, 10_001, 0xc0ffee, 0xdeadbeef];
+const STARTS = [1];
 const BATCHES = 8;
 const BATCH_SIZE = 25;
 

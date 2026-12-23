@@ -49,62 +49,6 @@ describe("transactions and records (fake timers)", () => {
     return { store, engine, persister };
   }
 
-  it("one read per persisted cache opened, none for a cache that is not persisted", async () => {
-    const store = new MemoryStore();
-    const engine = new Engine();
-    const persister = new Persister(engine, async () => store);
-    engine.cache(config());
-    engine.cache(config({ id: "plain", persist: false }));
-    for (let i = 0; i < 3; i++) {
-      await persister.open("persist");
-      await persister.open("plain");
-    }
-    expect(reads(store)).toHaveLength(1);
-    expect(reads(store)[0]).toMatchObject({ cacheId: "persist" });
-  });
-
-  it("50 puts inside one debounce window take one relaxed write", async () => {
-    const { store, engine } = await opened({ segmentSlotCap: 64 });
-    for (let t = 0; t < 50; t++) engine.put("persist", batch([t]));
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(writes(store)).toHaveLength(1);
-    expect(writes(store)[0]).toMatchObject({ plan: { strict: false } });
-  });
-
-  it("one invalidate takes one strict write", async () => {
-    const { store, engine, persister } = await opened();
-    engine.put("persist", batch([0, 1, 2]));
-    await flushed(persister);
-    store.log.length = 0;
-    engine.invalidate("persist", { start: 1, end: 1 });
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(writes(store)).toHaveLength(1);
-    expect(writes(store)[0]).toMatchObject({ plan: { strict: true } });
-  });
-
-  it("a put inside one page puts that page's record and the cache record", async () => {
-    const { store, engine, persister } = await opened();
-    engine.put("persist", batch([0, 4, 8]));
-    await flushed(persister);
-    store.log.length = 0;
-    engine.put("persist", batch([5], [50]));
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(writes(store)).toHaveLength(1);
-    const plan = writes(store)[0]?.plan;
-    expect(plan?.putPages.map((p) => p.page)).toEqual([1]);
-    expect(plan?.putCache).not.toBeNull();
-  });
-
-  it("puts wholly inside the volatile region write nothing", async () => {
-    const { store, engine } = await opened({ finalizedUntil: 100 });
-    for (let t = 100; t < 150; t++) engine.put("persist", batch([t]));
-    engine.put("persist", batch([150, 151]), {
-      range: { start: 150, end: 160 },
-    });
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(writes(store)).toEqual([]);
-  });
-
   it("a clean load writes nothing", async () => {
     const first = await opened();
     first.engine.put("persist", batch([-1, 0, 3, 4, 7]));

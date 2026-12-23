@@ -67,10 +67,18 @@ export async function press(
     .click();
 }
 
-/** One test per launch of the apps `which` selects. */
+/**
+ * One test per launch of the apps `which` selects. The reference clients share
+ * the code behind their launches, and clients.spec.ts opens each of them, so
+ * all of the launches run for one client and the first for the others.
+ */
 export function launchTests(which: (app: App) => boolean): void {
   for (const entry of catalog.filter((entry) => which(entry.app))) {
-    for (const launch of entry.launches) {
+    const repeats =
+      entry.app === "reference-react" || entry.app === "reference-solid";
+    for (const launch of repeats
+      ? entry.launches.slice(0, 1)
+      : entry.launches) {
       test(`${entry.app} ${launch.path} opens from the hub and draws data`, async ({
         page: hub,
       }) => {

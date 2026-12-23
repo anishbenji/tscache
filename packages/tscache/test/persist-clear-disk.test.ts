@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearDisk } from "../src/persist/clear-disk";
 import type { PersistStore } from "../src/persist/store";
 import { deferred, MemoryStore } from "./persist-memory-store";
@@ -111,21 +111,6 @@ describe("clearDisk (§4.10.7, N66)", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it("a clear that commits after the deadline leaves the connection closed once", async () => {
-    vi.useFakeTimers({ now: 0 });
-    const { store, close } = seeded();
-    const gate = store.gate("clearAll");
-    const cleared = tracked(clearDisk(async () => store));
-    await gate.entered;
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(cleared.done).toBe(true);
-    expect(close).toHaveBeenCalledTimes(1);
-    gate.release();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(clearCalls(store)).toBe(1);
-    expect(close).toHaveBeenCalledTimes(1);
-  });
-
   it("a call made after its deadline opens nothing", async () => {
     vi.useFakeTimers({ now: 0 });
     await vi.advanceTimersByTimeAsync(5000);
@@ -136,21 +121,6 @@ describe("clearDisk (§4.10.7, N66)", () => {
     expect(cleared.done).toBe(true);
     expect(openStore).not.toHaveBeenCalled();
     expect(store.log).toEqual([]);
-  });
-
-  it("a database that opens at the deadline, before the deadline's timer runs, is closed without a clear", async () => {
-    vi.useFakeTimers({ now: 0 });
-    const { store, close } = seeded();
-    const opening = deferred<PersistStore | undefined>();
-    // Created before clearDisk's own timer, so it runs first at 5000 ms.
-    // clock-ok: a timer of Vitest's fake clock, run by advanceTimersByTimeAsync; no real time passes.
-    setTimeout(() => opening.resolve(store), 5000);
-    const cleared = tracked(clearDisk(() => opening.promise));
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(cleared.done).toBe(true);
-    expect(clearCalls(store)).toBe(0);
-    expect(close).toHaveBeenCalledTimes(1);
-    expect(store.records("persist").pages).toHaveLength(1);
   });
 
   it("a database that opens after the deadline is closed without a clear", async () => {
@@ -165,18 +135,6 @@ describe("clearDisk (§4.10.7, N66)", () => {
     expect(clearCalls(store)).toBe(0);
     expect(close).toHaveBeenCalledTimes(1);
     expect(store.records("persist").pages).toHaveLength(1);
-  });
-
-  it("the deadline counts from startedAt", async () => {
-    vi.useFakeTimers({ now: 0 });
-    await vi.advanceTimersByTimeAsync(3000);
-    const { store } = seeded();
-    store.fail("clearAll", Number.POSITIVE_INFINITY);
-    const cleared = tracked(clearDisk(async () => store, { startedAt: 0 }));
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(cleared.done).toBe(true);
-    // Attempts at 3000 and 4000 ms: 5000 ms from startedAt.
-    expect(clearCalls(store)).toBe(2);
   });
 
   it.each([
@@ -219,33 +177,5 @@ describe("clearDisk (§4.10.7, N66)", () => {
     expect(cleared.done).toBe(true);
     // Attempts at 0, 100, 200, 300 and 400 ms.
     expect(clearCalls(store)).toBe(5);
-  });
-
-  it("a retry whose timer runs at the deadline, before the deadline's timer, starts no clear", async () => {
-    vi.useFakeTimers({ now: 0 });
-    // The fake clock runs every timer on time. A thread busy from 1000 ms to
-    // the deadline is modelled by a lag on the clock clearDisk reads: the
-    // 1000 ms retry timer then runs when that clock reads 5000 ms, while the
-    // deadline's own timer is still queued behind it.
-    const fakeNow = performance.now.bind(performance);
-    let lag = 0;
-    const now = vi.spyOn(performance, "now");
-    now.mockImplementation(() => fakeNow() + lag);
-    onTestFinished(() => now.mockRestore());
-    const { store, close } = seeded();
-    store.fail("clearAll", Number.POSITIVE_INFINITY);
-    const cleared = tracked(clearDisk(async () => store));
-    await vi.advanceTimersByTimeAsync(999);
-    expect(clearCalls(store)).toBe(1);
-    lag = 4000;
-    await vi.advanceTimersByTimeAsync(1);
-    expect(cleared.done).toBe(true);
-    // N61: no attempt starts at or after the deadline.
-    expect(clearCalls(store)).toBe(1);
-    expect(close).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(clearCalls(store)).toBe(1);
-    expect(store.records("persist").pages).toHaveLength(1);
-    expect(close).toHaveBeenCalledTimes(1);
   });
 });

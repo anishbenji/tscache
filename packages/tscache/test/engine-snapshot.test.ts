@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Engine } from "../src/engine/engine";
-import { InvalidRangeError, UnknownCacheError } from "../src/errors";
+import { UnknownCacheError } from "../src/errors";
 import type { Range, Snapshot } from "../src/types";
 import { batch, engineConfig, result } from "./engine-test-helpers";
-import { snapshotFixture, thrown } from "./snapshot-test-helpers";
+import { snapshotFixture } from "./snapshot-test-helpers";
 
 describe("Engine snapshots — architecture §2.8, §4.6", () => {
   it("E01 synchronously delegates snapshots, snapshot-enabled reads and hydrate results", () => {
@@ -70,67 +70,6 @@ describe("Engine snapshots — architecture §2.8, §4.6", () => {
       expect(engine.has("absent")).toBe(false);
     },
   );
-
-  it("E03 keeps CacheState validation errors and does not change either cache", () => {
-    const engine = new Engine();
-    for (const id of ["a", "b"]) {
-      engine.cache(engineConfig({ id }));
-      engine.put(id, batch([3, 13]));
-    }
-    const range = { start: -7, end: 73 };
-    const beforeA = engine.get("a", range);
-    const beforeB = engine.get("b", range);
-    expect(() => engine.snapshot("a", { start: 23, end: 3 })).toThrow(
-      InvalidRangeError,
-    );
-    expect(() =>
-      engine.get("a", { start: 23, end: 3 }, { snapshot: true }),
-    ).toThrow(InvalidRangeError);
-    expect(
-      thrown(() =>
-        engine.hydrate("a", {
-          ...snapshotFixture(),
-          interval: 11,
-        } as Snapshot),
-      ).message,
-    ).toMatch(/^invalid snapshot:/);
-    expect(
-      thrown(() =>
-        engine.hydrate("a", {
-          ...snapshotFixture(),
-          segments: [{ ...snapshotFixture().segments[0], format: 2 }],
-        } as unknown as Snapshot),
-      ).message,
-    ).toMatch(/^invalid segment payload:/);
-    expect(engine.get("a", range)).toEqual(beforeA);
-    expect(engine.get("b", range)).toEqual(beforeB);
-  });
-
-  it("E04 hydrate emits no cacheCleared event or warnings on adoption, replacement, repeat or mismatch", () => {
-    const engine = new Engine();
-    engine.cache(engineConfig({ id: "target", warnOnOverlapDiff: true }));
-    engine.cache(engineConfig({ id: "newer", version: "live" }));
-    const listener = vi.fn(() => {
-      throw new Error("hydrate must never emit a clear");
-    });
-    engine.on("cacheCleared", listener);
-    engine.put("target", batch([3, 13, 23, 43], [999, 999, 999, 999]));
-    engine.invalidate("target", { start: 3, end: 43 });
-    expect(engine.hydrate("target", snapshotFixture())).toEqual({
-      applied: [{ start: 3, end: 43 }],
-    });
-    expect(engine.hydrate("target", snapshotFixture())).toEqual({
-      applied: [],
-    });
-    expect(engine.hydrate("newer", snapshotFixture())).toEqual({
-      applied: [],
-      skipped: "version-mismatch",
-    });
-    expect(listener).not.toHaveBeenCalled();
-    expect(engine.snapshot("newer", { start: 3, end: 43 }).version).toBe(
-      "live",
-    );
-  });
 
   it("E05 a later fetch survives a stale same-version seed, and another cache is untouched", () => {
     const engine = new Engine();
