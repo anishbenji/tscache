@@ -1,10 +1,10 @@
 # Step 190 — tests that repeat others or guard nothing that matters
 
-Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 3 · Status: in review · Verdict after triage: pending
+Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 4 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- Removes tests from 118 files, about 8,033 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
+- Removes tests from 117 files, about 7,945 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
 - Removes `heldTables` and the `onFloorStep` hook of `packages/tscache/src/grid.ts`: only removed tests used them. Three constants are no longer exported.
 - The model test and the fault test of the cache run fewer seeds (800 to 200, and four starts to two). Every check below ran with these fewer seeds.
 - Changelog: none; nothing a user of the package sees.
@@ -75,6 +75,17 @@ Every fix of rounds 1 and 2 was confirmed. Six findings, once more only about re
 | R3-4 | P1  | Nothing tests that the reference feed redraws from its channel when the worker has no `cacheChanged`        | accepted | The audit called the branch unreachable, but the branch is still in the code, and a guard that stays keeps its test. It is back                                                                  |
 | R3-5 | P1  | Nothing tests that a conflict only in documentation leaves a `Perf-Accepted` trailer valid                  | rejected | The fault fails safe: the gate stops the pull request and names the trailer that it set aside, and the author adds it again. The opposite fault, a slowdown let through, is tested since round 2 |
 | R3-6 | P1  | The hub's links to the other pages of the React and Solid clients are not opened (R2-7 again)               | rejected | The first link of each client is opened, so its origin is tested. The paths of all three come from one call of the same function with no argument                                                |
+
+## Round 4 (`5f14aae4`): merge after fixes
+
+The commit ids of rounds 1 to 3 are from before the branch was moved onto the merged step 189. Every accepted finding was confirmed as fixed and no rejected one came back. The faults of R4-2 and R4-3 were put into the source: only the tests that are now back noticed them.
+
+| #    | Sev | Finding                                                                                                              | Decision | Resolution                                                                                                                                                                                                                |
+| ---- | --- | -------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R4-1 | P1  | Nothing tests that a failed deletion keeps the time of its retry when the first of two removals reaches its deadline | rejected | The cost is one attempt a few hundred milliseconds early, on a disk that has just refused one. The user approved giving this up. That the removals answer at their deadlines and that the deletion is retried stay tested |
+| R4-2 | P1  | Nothing tests the Vite plugin's check on a chunk that the fetcher reaches through a static and then a dynamic import | accepted | The test is back. The fault would let a user's build pass and its worker fail                                                                                                                                             |
+| R4-3 | P1  | `docs/benchmarking.md` gives exact numbers for what a memory budget costs a read, and nothing checks them            | accepted | `perf/memory-budget.test.ts` is back as it was                                                                                                                                                                            |
+| R4-4 | P3  | Architecture §4.1 says that the tests assert the number of steps of a floor search                                   | accepted | It now says what they assert: the slots reached and the 12 lookups                                                                                                                                                        |
 
 ## Kept on purpose
 
@@ -169,7 +180,6 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `orchestrator-subtraction.test.ts`                 |    50 | yes      | `orchestrator`, `orchestrator-subtraction`                                                                  | internals, not behaviour               |
 | `orchestrator.test.ts`                             |   576 |          | `orchestrator`, `orchestrator-plan`, `orchestrator-subtraction`                                             |                                        |
 | `perf/gate.test.ts`                                |    57 |          |                                                                                                             | no real cost                           |
-| `perf/memory-budget.test.ts`                       |    60 |          |                                                                                                             | internals, not behaviour               |
 | `perf/persist.test.ts`                             |    56 |          | `m3-memory-persistence`, `persister-flush`, `persister-load`                                                |                                        |
 | `perf/setups.test.ts` (file)                       |    55 |          |                                                                                                             | internals, not behaviour               |
 | `persist-clear-disk.test.ts`                       |    27 |          | `persist-clear-disk`                                                                                        | no real cost                           |
@@ -201,7 +211,7 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `snapshot-byte-order.test.ts`                      |     5 |          | `snapshot-codec`                                                                                            |                                        |
 | `snapshot-own-watermark.test.ts`                   |    19 | yes      | `engine-snapshot`, `snapshot-own-watermark`                                                                 |                                        |
 | `validate.test.ts`                                 |    35 |          | `batch`, `engine-cache`                                                                                     |                                        |
-| `vite-fetcher-url-hooks.test.ts`                   |   160 |          | `vite-fetcher-url`, `vite-fetcher-url-hooks`                                                                | internals, not behaviour; no real cost |
+| `vite-fetcher-url-hooks.test.ts`                   |   145 |          | `vite-fetcher-url`, `vite-fetcher-url-hooks`                                                                | internals, not behaviour; no real cost |
 | `vite-iife-warning.test.ts`                        |    27 |          | `vite-iife-warning`                                                                                         |                                        |
 | `reference/shared/test/live.test.ts`               |    27 |          |                                                                                                             | dead code; no real cost                |
 | `reference/shared/test/range.test.ts`              |    22 |          |                                                                                                             | no real cost                           |
