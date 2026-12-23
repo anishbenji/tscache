@@ -1,10 +1,10 @@
 # Step 190 — tests that repeat others or guard nothing that matters
 
-Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 0 · Status: in review · Verdict after triage: pending
+Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 1 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- Removes tests from 118 files, about 8,324 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
+- Removes tests from 118 files, about 8,251 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
 - Removes `heldTables` and the `onFloorStep` hook of `packages/tscache/src/grid.ts`: only removed tests used them. Three constants are no longer exported.
 - The model test and the fault test of the cache run fewer seeds (800 to 200, and four starts to two). Every check below ran with these fewer seeds.
 - Changelog: none; nothing a user of the package sees.
@@ -34,11 +34,25 @@ Stryker changed the core source (`packages/tscache/src`: engine, segment, grid, 
 
 After those mistakes, the names of all tests that run were compared with `main` and with the audit. Three more tests that the audit keeps had gone with their neighbours and are back: an opener and a chunk loader that fail with an unreadable value (`persister-load.test.ts`, `persist-hosted.test.ts`), and the order of two errors of the grid entry (now in `calendar-held-grids.test.ts`).
 
+## Round 1 (`4bd8d773`): merge after fixes
+
+Codex saw no wrong or missing change to the source; all seven findings ask for a removed test back. Six are for faults that the approved list gives up knowingly, or that another test was shown to catch. For each, what the fault would cost was checked again.
+
+| #    | Sev | Finding                                                                                                   | Decision | Resolution                                                                                                                                                                                                                                                                              |
+| ---- | --- | --------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1-1 | P1  | Nothing tests that a grid drops its reference to an evicted table                                         | rejected | The cost is memory only, and bounded: one table of 512 starts (4 KB) for each calendar grid in use, so for each calendar cache; the values stay right. That the tables themselves are dropped stays tested (`calendar-grid-cost`, `calendar-security-review`)                           |
+| R1-2 | P1  | Nothing tests a clear that starts exactly at the deadline, ahead of its timer                             | rejected | The cost is one more clear of a disk that the caller has just asked to clear. A database that opens after the deadline, and a call made after it, stay tested                                                                                                                           |
+| R1-3 | P1  | No browser test has two tabs read ranges that overlap in part                                             | rejected | The browser's part, two tabs of one worker sharing a fetch, stays tested in `dedup.spec.ts`. Which part of a range is fetched is decided in the orchestrator, by the same code for any port; with that code broken, T7 of `orchestrator-subtraction` failed as well as the removed test |
+| R1-4 | P1  | Nothing tests that a stored watermark that is set aside still counts toward a calendar load's budget      | rejected | The cost is 12 lookups of a budget of 524,288. The budget itself stays tested, a valid watermark's 12 included                                                                                                                                                                          |
+| R1-5 | P1  | The test that the IndexedDB adapter rejects only with readable errors is one that decision 145 A asks for | accepted | The audit had missed that. The test is back. The other tests removed here were searched for user decisions; none is a condition of one                                                                                                                                                  |
+| R1-6 | P1  | Nothing counts the lookups of a hydrate with a subscribed tab                                             | rejected | The cost is time in one event, 12 lookups for each range it reports; the event and its ranges stay tested, and so does the bound on the engine's own work                                                                                                                               |
+| R1-7 | P1  | Nothing calls `collect` and `read` with a malformed slot range                                            | rejected | No caller can pass one: `CacheState` snaps and validates the range first, and that stays tested (`cache-invalidate-clear`, `bounds`)                                                                                                                                                    |
+
 ## Kept on purpose
 
 - Tests with rigged input (a getter that changes its answer, a revoked proxy) for guards that stay in the code: they are the only tests of those guards.
 - `persister-event-orders.test.ts` and `persist-hosted-event-orders.test.ts`: `scripts/ci.sh` names them.
-- The tests that user decision 145 pinned in `rpc-persist.test.ts`.
+- The three tests that user decision 145 A asks for (step 132): two in `rpc-persist.test.ts`, one in `persist-store-conformance.test.ts` (back since round 1).
 
 ## What was removed
 
@@ -134,7 +148,7 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `persist-clear-only.test.ts`                       |    37 |          | `persist-clear-only`                                                                                        |                                        |
 | `persist-deploy-skew.test.ts`                      |   120 | yes      | `persist-deploy-skew`, `persist-supersede-choices`                                                          |                                        |
 | `persist-hosted.test.ts`                           |   137 |          | `persist-hosted`, `persist-hosted-supersede-orders`, `persister-quota`                                      |                                        |
-| `persist-store-conformance.test.ts`                |   151 | yes      | `persist-store-conformance`, `persister-clearall`, `persister-load`                                         | no real cost                           |
+| `persist-store-conformance.test.ts`                |    78 | yes      | `persist-store-conformance`, `persister-clearall`, `persister-load`                                         | no real cost                           |
 | `persist-supersede-choices.test.ts`                |    32 | yes      | `persister-supersede-deletions`, `persister-supersede-orders`                                               |                                        |
 | `persister-clearall.test.ts`                       |    96 | yes      | `persister-abandon`, `persister-clearall`, `persister-quota`, `persister-supersede-orders`                  |                                        |
 | `persister-deferred-cleanup.test.ts`               |   100 |          | `persister-deferred-cleanup`, `persister-supersede-orders`                                                  |                                        |
