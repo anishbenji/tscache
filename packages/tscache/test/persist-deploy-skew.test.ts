@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Engine, observeCaches } from "../src/engine/engine";
 import { ClearOnlyPersistence } from "../src/persist/clear-only";
+import { ClearPosts } from "../src/persist/clear-posts";
 import { HostedPersistence } from "../src/persist/hosted";
 import * as lazy from "../src/persist/lazy";
 import type { ClientEvents } from "../src/types";
@@ -595,6 +596,16 @@ it("8: duplicate channel deliveries during one disk clear relay only once", asyn
 
   expect(store.log.map(({ kind }) => kind)).toEqual(["clearAll"]);
   expect(post.mock.calls).toEqual([["remote-clear"]]);
+});
+
+it("N135: an own clear id relayed back before its disk clear settles is not posted again", () => {
+  const post = vi.fn<Post>();
+  const clears = new ClearPosts({ post, nextClearId: () => "own" });
+  const settled = clears.begin();
+  // Another worker cleared faster and relayed the id.
+  clears.begin("own")();
+  settled();
+  expect(post.mock.calls).toEqual([["own"], ["own"]]);
 });
 
 /** FIFO delivery to the subscribers present at post, excluding the sender.
