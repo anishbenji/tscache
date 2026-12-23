@@ -138,7 +138,7 @@ export type CacheChange =
  */
 export interface ReaderChange {
   /**
-   * The slots the call touched: a put's authority or batch span, a
+   * The slots the call touched: a put's authority or its batch's runs, a
    * hydrate's parts, provisional slots included, whether or not values
    * differed, and also when the write failed part-way.
    */

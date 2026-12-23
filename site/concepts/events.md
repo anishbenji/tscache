@@ -22,7 +22,8 @@ on the page; one that throws does not stop the others.
 misses, may have changed, whichever tab caused it. It carries ranges, never data, in milliseconds on the
 grid, ascending and disjoint:
 
-- `written`: the slots a call wrote, a put's range or its batch's span, a fetch's range, a hydrate's
+- `written`: the slots a call wrote, a put's range or its batch's span (less any hole of 8,388,608 slots or
+  more), a fetch's range, a hydrate's
   applied parts, the forming bar included. They are the slots the call touched, whether or not a value
   differed.
 - `removed`: coverage the call withdrew, by `invalidate` or a watermark moved back; the points may still
