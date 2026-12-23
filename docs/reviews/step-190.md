@@ -1,10 +1,10 @@
 # Step 190 — tests that repeat others or guard nothing that matters
 
-Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 9 · Status: in review · Verdict after triage: pending
+Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 10 · Status: settled · Verdict after triage: merge
 
 ## Scope
 
-- Removes tests from 104 files, about 7,042 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
+- Removes tests from 103 files, about 6,952 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
 - Two constants of `packages/tscache/src/engine/validate.ts` are no longer exported, as only removed tests imported them. Nothing else in the package's source changes.
 - The model test and the fault test of the cache run fewer seeds (800 to 200, and four starts to two). Every check below ran with these fewer seeds.
 - Changelog: none; nothing a user of the package sees.
@@ -134,7 +134,17 @@ Three of the four files that this round names had drawn a finding before. Going 
 | R9-2 | P1  | Nothing tests that the benchmark page refuses an address with an unknown mode                                                                               | accepted | Back with `e2e/examples/benchmark.spec.ts`, as on `main`                                                                                                                                                                                                                 |
 | R9-3 | P1  | Nothing tests that the Solid uPlot example fetches again after its worker is lost                                                                           | accepted | Back with `e2e/examples/solid-uplot.spec.ts`, as on `main`                                                                                                                                                                                                               |
 
-The mutation comparison above was made before the tests of rounds 1 to 9 came back, so it lists more faults as given up than this branch gives up: those in `heldTables` and in a grid's reference to a dropped table are tested again.
+The mutation comparison above was made before the tests of rounds 1 to 10 came back, so it lists more faults as given up than this branch gives up: those in `heldTables` and in a grid's reference to a dropped table are tested again.
+
+## Round 10 (`6cbc8881`): merge after fixes
+
+The last round that the workflow allows. Every accepted finding of the rounds before was confirmed as fixed. What changed after it is one test file, put back as it is on `main`; that change had no review round of its own.
+
+| #     | Sev | Finding                                                                                                          | Decision | Resolution                                                                                                                                                                          |
+| ----- | --- | ---------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R10-1 | P1  | Nothing tests the order of two versions whose pre-release numbers are above 2^53                                 | rejected | The versions compared are those of this package's own releases, so far 0.1.0, 0.2.0 and 0.3.0. None will be numbered above nine quadrillion                                         |
+| R10-2 | P1  | Nothing tests that a view which moves away and back with cache-only reads asks for no refill of what was evicted | accepted | A download that the app did not ask for. `evicted-refill.test.ts` is back as on `main`, and with it the test of R5-3                                                                |
+| R10-3 | P1  | Nothing tests the settings of the named benchmark setups                                                         | rejected | The settings stand once, in a table of constants, and the test repeated that table. Only the calibration workflow, which is started by hand, can use another setup than the default |
 
 ## Kept on purpose
 
@@ -161,7 +171,6 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `integrations/test/change-reads.test.ts`           |    31 |          | `change-reads`                                                                                              |                                        |
 | `integrations/test/changes.test.ts`                |    12 |          | `changes`                                                                                                   | internals, not behaviour               |
 | `integrations/test/connection.test.ts`             |    30 |          | `connection`, `snapshot-codec`                                                                              |                                        |
-| `integrations/test/evicted-refill.test.ts`         |    82 |          | `evicted-refill`                                                                                            | no real cost                           |
 | `integrations/test/hydration.test.ts`              |    28 |          | `cache-hydrate`, `hydration`                                                                                |                                        |
 | `integrations/test/vue.test.ts`                    |    42 |          | `vue`                                                                                                       |                                        |
 | `batch-realms.test.ts`                             |    25 |          | `hostile-values`                                                                                            |                                        |
