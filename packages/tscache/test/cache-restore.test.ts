@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Engine } from "../src/engine/engine";
+import { SegmentStore } from "../src/engine/merge";
 import { TscacheError } from "../src/errors";
 import {
   all,
@@ -213,5 +214,33 @@ describe("restore's schema match and rewrite decision (§4.10.5)", () => {
       rewrite: true,
     });
     expect(target.get(all).timestamps).toEqual(new Float64Array([0, 2]));
+  });
+});
+
+describe("a load that runs out of memory part-way", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("throws, and covers only the pages it has written", () => {
+    const source = new Engine();
+    source.cache(config());
+    source.put("persist", batch([-1, 0, 7]));
+    const records = recordsOf(source);
+    expect(records.pages.length).toBeGreaterThan(1);
+    const target = state();
+    const put = SegmentStore.prototype.put;
+    let calls = 0;
+    vi.spyOn(SegmentStore.prototype, "put").mockImplementation(function (
+      this: SegmentStore,
+      points,
+      authority,
+    ) {
+      if (++calls === 2) throw new RangeError("Array buffer allocation failed");
+      return put.call(this, points, authority);
+    });
+    expect(() => target.restore(records)).toThrow(RangeError);
+    expect(calls).toBe(2);
+    const { timestamps, coverage } = target.get(all);
+    expect([...timestamps]).toEqual([-1]);
+    expect(coverage).toEqual([{ start: -1, end: -1 }]);
   });
 });

@@ -1335,6 +1335,24 @@ describe("a tab that joins while auth is invalid is told (step 142, #106 C)", ()
     },
   );
 
+  it("a hook that rejects while auth is valid leaves the old session working", async () => {
+    resetLog();
+    const server = new RpcServer(new Engine(), "0.0.0");
+    const a = await join(server, "old");
+    await a.request("cache", config);
+    expect((await get(a, { start: 3, end: 13 })).misses).toEqual([]);
+
+    log().rejectAuth = true;
+    await expect(a.request("updateAuth", { context: "new" })).rejects.toThrow(
+      "hook failed",
+    );
+
+    const after = await get(a, { start: 23, end: 33 });
+    expect(after.misses).toEqual([]);
+    expect([...after.timestamps]).toEqual([23, 33]);
+    expect(log().requests.map((r) => r.context)).toEqual(["old", "old"]);
+  });
+
   it("C9: a join during the first import waits only for the updates queued before it", async () => {
     // Codex round 8, R8-2: an updateAuth queued after the join's init, while
     // the first import is still running, does not hold up its init-ok (N142:

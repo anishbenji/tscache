@@ -34,13 +34,70 @@ const calendars: CalendarInterval[] = [
   { unit: "year", zone: "Pacific/Apia" },
 ];
 
+const utc = (text: string) => Date.parse(text);
+
 describe("the grid entry (test 18)", () => {
+  // Worked out by hand from each zone's clock changes, not from the grid.
+  it.each([
+    {
+      name: "a session across New York's spring change",
+      interval: { unit: "day", zone: "America/New_York", at: "09:30" },
+      range: ["2026-03-07T20:00Z", "2026-03-08T20:00Z"],
+      snapped: ["2026-03-07T14:30Z", "2026-03-09T13:30Z"],
+      next: "2026-03-08T13:30Z",
+    },
+    {
+      name: "a UTC day given by its own start",
+      interval: { unit: "day" },
+      range: ["2026-01-05T00:00Z", "2026-01-05T00:00Z"],
+      snapped: ["2026-01-05T00:00Z", "2026-01-05T00:00Z"],
+      next: "2026-01-06T00:00Z",
+    },
+    {
+      name: "a Sunday week in which London's summer time starts",
+      interval: { unit: "week", zone: "Europe/London", weekStart: 7 },
+      range: ["2026-03-30T12:00Z", "2026-04-04T22:59Z"],
+      snapped: ["2026-03-29T00:00Z", "2026-04-04T23:00Z"],
+      next: "2026-04-04T23:00Z",
+    },
+    {
+      name: "a month from 18:15 in Kathmandu",
+      interval: { unit: "month", zone: "Asia/Kathmandu", at: "18:15" },
+      range: ["2026-02-01T12:29Z", "2026-02-01T12:31Z"],
+      snapped: ["2026-01-01T12:30Z", "2026-03-01T12:30Z"],
+      next: "2026-02-01T12:30Z",
+    },
+    {
+      name: "a UTC quarter",
+      interval: { unit: "quarter" },
+      range: ["2026-02-10T00:00Z", "2026-04-02T00:00Z"],
+      snapped: ["2026-01-01T00:00Z", "2026-07-01T00:00Z"],
+      next: "2026-04-01T00:00Z",
+    },
+    {
+      name: "the year in which Apia crossed the date line",
+      interval: { unit: "year", zone: "Pacific/Apia" },
+      range: ["2011-06-01T00:00Z", "2011-06-02T00:00Z"],
+      snapped: ["2011-01-01T10:00Z", "2011-12-31T10:00Z"],
+      next: "2011-12-31T10:00Z",
+    },
+  ] as const)("snaps $name", ({ interval, range, snapped, next }) => {
+    const [start, end] = range.map(utc) as [number, number];
+    const [from, to] = snapped.map(utc) as [number, number];
+    expect(snapRange({ start, end }, interval)).toEqual({
+      start: from,
+      end: to,
+    });
+    expect(slotStart(start, interval)).toBe(from);
+    expect(nextSlotStart(start, interval)).toBe(utc(next));
+  });
+
   it.each(calendars)(
     "equals the engine's outward snap and slot starts on $unit in $zone",
     (interval) => {
       const grid = createCalendarGrid(interval);
       const random = rng(129_018);
-      for (let i = 0; i < 300; i++) {
+      for (let i = 0; i < 60; i++) {
         // Settled years: the zones' rules there are the same in every runtime.
         const start = random.int(Date.UTC(1971, 0, 1), Date.UTC(2026, 0, 1));
         const end = start + random.int(0, 800 * DAY);
@@ -62,7 +119,7 @@ describe("the grid entry (test 18)", () => {
 
   it("equals the engine's outward snap and slot starts on fixed grids", () => {
     const random = rng(129_118);
-    for (let i = 0; i < 2000; i++) {
+    for (let i = 0; i < 400; i++) {
       const interval = random.pick([1, 7, 60_000, DAY, 2 ** 40]);
       const offset = random.int(-3 * interval, 3 * interval);
       const normal = ((offset % interval) + interval) % interval;

@@ -28,6 +28,8 @@ import { batchOf, compareState, randomValue, show } from "./cache-model-checks";
 // one seed reaches fewer rules than a start's 200.
 
 const STEPS = 120;
+/** From this many points a put reads typed columns through views (`VIEW_FROM`). */
+const LONG = 16;
 const VERSIONS = ["v1", "v2", "v3"] as const;
 const FIELD_SETS: Record<string, Dtype>[] = [
   { price: "f64" },
@@ -40,6 +42,7 @@ const RULES = [
   "unranged put",
   "ranged put",
   "ranged put holding no point",
+  "long typed put",
   "invalidate dropped coverage",
   "setFinalizedUntil moved back and dropped coverage",
   "clear",
@@ -119,7 +122,7 @@ function pickSlots(
       ? 0
       : density === 1
         ? 1
-        : r.int(0, Math.min(candidates.length, 12));
+        : r.int(0, Math.min(candidates.length, r.int(0, 2) === 0 ? 60 : 12));
   if (density === 3 && candidates.length > 0) {
     const first = r.int(0, candidates.length - 1);
     for (let i = first; i < Math.min(candidates.length, first + count); i++) {
@@ -183,7 +186,9 @@ function runCase(seed: number, seen: Map<string, number>): string | undefined {
       else if (kind === 3) meta = { version: r.pick(VERSIONS) };
       else if (kind === 4)
         meta = { version: r.pick(VERSIONS), finalizedUntil: ownWatermark() };
-      const batch = batchOf(model, slots, columns, meta, r.int(0, 1) === 1);
+      const typed = r.int(0, 1) === 1;
+      const batch = batchOf(model, slots, columns, meta, typed);
+      if (typed && slots.length >= LONG) note("long typed put");
       log.push(
         `put slots=${show(slots)} range=${show(range)} meta=${show(meta)} values=${show(columns)}`,
       );
@@ -196,6 +201,11 @@ function runCase(seed: number, seen: Map<string, number>): string | undefined {
         got = c.put(batch, range === undefined ? undefined : { range });
       } catch (error) {
         return `put threw ${String(error)}\n${where()}`;
+      }
+      // The cache keeps copies: what the caller does to its arrays afterwards
+      // changes nothing, also when a long put read them through a view.
+      for (const values of Object.values(batch.fields)) {
+        (values as number[]).fill(0);
       }
       const want = model.put(slots, columns, range, meta);
       if (got.cleared !== want.cleared) {

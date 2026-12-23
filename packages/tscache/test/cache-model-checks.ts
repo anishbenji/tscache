@@ -221,7 +221,21 @@ export function randomValue(r: ReturnType<typeof rng>, dtype: Dtype): number {
   return r.int(0, 3);
 }
 
-/** The batch for `slots`, as plain arrays or as Float64Arrays. */
+const ARRAYS = {
+  f64: Float64Array,
+  f32: Float32Array,
+  i8: Int8Array,
+  u8: Uint8Array,
+  i16: Int16Array,
+  u16: Uint16Array,
+  i32: Int32Array,
+  u32: Uint32Array,
+} as const satisfies Record<Dtype, unknown>;
+
+/**
+ * The batch for `slots`, as plain arrays or as typed ones, whose fields start
+ * past their buffer's start.
+ */
 export function batchOf(
   model: CacheModel,
   slots: readonly number[],
@@ -230,12 +244,19 @@ export function batchOf(
   typed: boolean,
 ): PutBatch {
   const timestamps = slots.map((s) => model.ms(s));
+  // An odd number of points comes in arrays of the fields' own types, which a
+  // long put reads through a view instead of a copy; an even one in f64.
+  const own = slots.length % 2 === 1;
   return {
     timestamps: typed ? new Float64Array(timestamps) : timestamps,
     fields: Object.fromEntries(
       model.names.map((name, i) => {
         const column = [...(columns[i] as readonly number[])];
-        return [name, typed ? new Float64Array(column) : column];
+        const dtype = own ? (model.config.fields[name] as Dtype) : "f64";
+        return [
+          name,
+          typed ? ARRAYS[dtype].of(9, ...column).subarray(1) : column,
+        ];
       }),
     ),
     ...(meta === undefined ? {} : { meta: { ...meta } }),

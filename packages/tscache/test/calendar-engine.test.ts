@@ -123,6 +123,10 @@ it.each([...badOuter, ...badInner])(
       ...stored,
       cache: { ...requireCache(stored), finalizedUntil: timestamp },
     });
+    // The stored page is applied; only the watermark is set aside.
+    expect(target.get(ID, span(march6)).timestamps).toEqual(
+      new Float64Array([march6]),
+    );
     expect(target.snapshot(ID, span(march6))).not.toHaveProperty(
       "finalizedUntil",
     );
