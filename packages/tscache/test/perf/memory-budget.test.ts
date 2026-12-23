@@ -3,9 +3,11 @@ import { candleConfig, MINUTE, series } from "../../bench/fixtures";
 import { CacheState } from "../../src/engine/cache";
 import { Engine } from "../../src/engine/engine";
 import { Orchestrator } from "../../src/orchestrator/orchestrator";
-import type { PortClient } from "../../src/rpc/port-client";
+import { PortClient } from "../../src/rpc/port-client";
+import type { MessagePortLike } from "../../src/rpc/protocol";
+import { RpcServer } from "../../src/rpc/server";
 import { DenseSegment } from "../../src/segment/dense";
-import type { Range } from "../../src/types";
+import type { GetResult, Range } from "../../src/types";
 
 // Performance budgets for M3 (docs/benchmarking.md; architecture §2.9,
 // cost): counted, not timed, so exact on any machine. With a budget set, a
@@ -15,6 +17,12 @@ import type { Range } from "../../src/types";
 
 /** A year of 24/7 bars: 17 pages of the default slot cap. */
 const year = series("allDay", 365);
+const SCREEN = 500 * MINUTE;
+/** A chart's read for the newest screen, a screen each side. */
+const viewport: Range = {
+  start: year.range.end - 3 * SCREEN,
+  end: year.range.end - MINUTE,
+};
 const MB = 1_000_000;
 
 /** The response for `range`: the year's bars inside it, as typed arrays. */
@@ -91,7 +99,59 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Messages one cached read costs through the port. */
+async function messagesPerRead(engine: Engine): Promise<number> {
+  const channel = new MessageChannel();
+  let messages = 0;
+  const port = channel.port2;
+  const counted: MessagePortLike = {
+    postMessage(message, transfer = []) {
+      messages++;
+      port.postMessage(message, transfer);
+    },
+    addEventListener: (type, fn) =>
+      port.addEventListener(type, fn as EventListener),
+    removeEventListener: (type, fn) =>
+      port.removeEventListener(type, fn as EventListener),
+    start: () => port.start(),
+    close: () => port.close(),
+  };
+  new RpcServer(engine, "0.0.0").attach(channel.port1 as MessagePortLike);
+  const client = await PortClient.connect(counted, {
+    fetcher: { module: fetcherModule },
+  });
+  open.push(client);
+  const cacheId = filled(engine);
+  const get = () =>
+    client.request("get", { cacheId, range: viewport }) as Promise<GetResult>;
+  await get();
+  const before = messages;
+  expect((await get()).misses).toEqual([]);
+  return messages - before;
+}
+
 describe("M3 budgets: what a budget costs per call", () => {
+  it("a cached read through the port takes one message up with a budget, as without", async () => {
+    expect(await messagesPerRead(new Engine({ memoryBudget: 100 * MB }))).toBe(
+      await messagesPerRead(new Engine()),
+    );
+  });
+
+  it("with a budget a viewport read moves its one page, a year's read its 17; without one none", () => {
+    const budgeted = new Engine({ memoryBudget: 100 * MB });
+    const plain = new Engine();
+    const ids = [filled(budgeted), filled(plain)];
+    const counted = countPages();
+    budgeted.get(ids[0] as string, viewport);
+    expect(counted.pages).toBe(1);
+    counted.pages = 0;
+    budgeted.get(ids[0] as string, year.range);
+    expect(counted.pages).toBe(17);
+    counted.pages = 0;
+    plain.get(ids[1] as string, year.range);
+    expect(counted.pages).toBe(0);
+  });
+
   it("with a budget a put re-counts only the page it touched; without one nothing", () => {
     const budgeted = new Engine({ memoryBudget: 100 * MB });
     const plain = new Engine();

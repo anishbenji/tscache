@@ -107,6 +107,21 @@ describe("fetcherUrl's generateBundle (step 109)", () => {
     return errors[0];
   }
 
+  it("fails on the helper in a chunk the fetcher imports, naming both chunks", async () => {
+    const message = await check({
+      "fetcher.js": {
+        type: "chunk",
+        code: "",
+        facadeModuleId: FILE,
+        imports: ["a.js"],
+      },
+      "a.js": { type: "chunk", code: "", dynamicImports: ["b.js"] },
+      "b.js": { type: "chunk", code: HELPER },
+    });
+    expect(message).toMatch(/^The fetcher fetcher\.js uses import\(\)/);
+    expect(message).toContain("(in b.js)");
+  });
+
   it("checks every fetcher: fails on the second when only it reaches the helper", async () => {
     const message = await check(
       {
