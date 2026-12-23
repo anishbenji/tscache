@@ -104,6 +104,8 @@ function monthIndex(day: number): number {
 export interface CalendarGridOptions {
   /** The zone's UTC offset in ms at an instant; default: the runtime's `Intl`. */
   offsetAt?: (zone: string, instant: number) => number;
+  /** Called for each step `floorSlot` takes from its candidate slot. */
+  onFloorStep?: (direction: -1 | 1) => void;
   /** Tables of slot starts held at most; default 256. */
   tableCapacity?: number;
   /** Offset lookups one `hydrate` or one load may cause; default 524,288. */
@@ -189,6 +191,11 @@ export function heldGrids(context: CalendarGridContext): number {
   return (context as Context).gridCount;
 }
 
+/** The tables a grid references (tests): no package entry exports it. */
+export function heldTables(g: Grid): number {
+  return g.calendar?.heldTables ?? 0;
+}
+
 /**
  * Grids the shared context holds at most (S2.2). A page can pass the grid
  * entry any number of descriptors, a zone in every spelling among them;
@@ -199,6 +206,7 @@ const SHARED_GRIDS = 64;
 
 class Context implements CalendarGridContext {
   readonly #offsetAt: ((zone: string, instant: number) => number) | undefined;
+  readonly onFloorStep: ((direction: -1 | 1) => void) | undefined;
   readonly lookupBudget: number;
   readonly #capacity: number;
   /** One grid per descriptor as written, least recently used first. */
@@ -214,6 +222,7 @@ class Context implements CalendarGridContext {
   constructor(options: CalendarGridOptions, gridCapacity: number = Infinity) {
     this.#gridCapacity = gridCapacity;
     this.#offsetAt = options.offsetAt;
+    this.onFloorStep = options.onFloorStep;
     this.lookupBudget = options.lookupBudget ?? LOOKUP_BUDGET;
     this.#capacity = options.tableCapacity ?? TABLE_CAPACITY;
   }
@@ -737,6 +746,13 @@ class Calendar {
     this.#context.hold(this.#key, this.grid);
   }
 
+  /** The tables this grid references: those it holds, and its shortcut's. */
+  get heldTables(): number {
+    const tables = new Set(this.#tables.values());
+    if (this.#lastTable !== undefined) tables.add(this.#lastTable);
+    return tables.size;
+  }
+
   /** Gives up every table: the context no longer holds this grid. */
   release(): void {
     for (const table of this.#tables.values()) this.#context.forget(table);
@@ -915,6 +931,7 @@ class Calendar {
   /** The first of the two slots below `candidate` that starts at or before `t`. */
   #below(candidate: number, t: number): number {
     for (let k = candidate - 1; k >= candidate - 2; k--) {
+      this.#context.onFloorStep?.(-1);
       const start = this.#near(k);
       if (start > t) continue;
       this.#start = start;
@@ -931,6 +948,7 @@ class Calendar {
       this.#start = start;
       return candidate;
     }
+    this.#context.onFloorStep?.(1);
     this.#start = next;
     return candidate + 1;
   }

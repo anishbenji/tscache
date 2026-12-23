@@ -85,3 +85,31 @@ test("zooming inside the loaded hours asks the backend for nothing", async ({
   await expect.poll(() => count(page, "points")).toBeLessThan(sixHours / 2);
   expect(await notices(page)).toHaveLength(before);
 });
+
+test("a lost worker is replaced by a new client that refills its cache", async ({
+  context,
+}) => {
+  // The first tab to connect hosts the SharedWorker in its own renderer.
+  const host = await context.newPage();
+  await openSixHours(host);
+  const survivor = await context.newPage();
+  await openSixHours(survivor);
+  const before = (await notices(survivor)).length;
+  const crashed = host.waitForEvent("crash");
+  const cdp = await context.newCDPSession(host);
+  // The target dies before it can answer.
+  cdp.send("Page.crash").catch(() => {});
+  await crashed;
+  await expect(survivor.locator(".log")).toContainText("worker lost");
+  // The new worker starts with an empty cache, so the six hours are fetched
+  // again.
+  await expect
+    .poll(async () =>
+      (await notices(survivor))
+        .slice(before)
+        .some((notice) => span(notice) >= 6 * HOUR),
+    )
+    .toBe(true);
+  await expect(survivor.getByTestId("status")).toHaveText("ready");
+  await expect(survivor.getByTestId("mode")).toHaveText("shared");
+});

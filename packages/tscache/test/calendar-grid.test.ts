@@ -244,17 +244,41 @@ it("2: slot zero contains the epoch date, and leap years and unit changes retain
   }
 });
 
-it("2: floor reaches two slots back and one forward of its UTC candidate", () => {
-  const west = calendarGrid(
+it("2: floor walks at most one slot forward or two back from its UTC candidate", () => {
+  const steps: number[] = [];
+  const { context } = probe(() => -8 * HOUR, {
+    onFloorStep: (direction) => steps.push(direction),
+  });
+  const g = calendarGrid(
     { unit: "day", zone: "America/Los_Angeles", at: "18:00" },
-    probe(() => -8 * HOUR).context,
+    context,
   );
-  expect(floorSlot(utc("2026-01-15T00:30Z"), west)).toBe(daySlot("2026-01-13"));
-  const east = calendarGrid(
-    { unit: "day", zone: APIA },
-    probe(() => 14 * HOUR).context,
+  expect(floorSlot(utc("2026-01-15T00:30Z"), g)).toBe(daySlot("2026-01-13"));
+  expect(steps).toEqual([-1, -1]);
+
+  const east = probe(() => 14 * HOUR, {
+    onFloorStep: (direction) => steps.push(direction),
+  });
+  const gEast = calendarGrid({ unit: "day", zone: APIA }, east.context);
+  steps.length = 0;
+  expect(floorSlot(utc("2026-01-15T23:30Z"), gEast)).toBe(
+    daySlot("2026-01-16"),
   );
-  expect(floorSlot(utc("2026-01-15T23:30Z"), east)).toBe(daySlot("2026-01-16"));
+  expect(steps).toEqual([1]);
+
+  const random = rng(129_102);
+  for (const { descriptor } of boundaries) {
+    const instrumented = calendarGrid(
+      { ...descriptor, zone: APIA },
+      east.context,
+    );
+    for (let i = 0; i < 20; i++) {
+      steps.length = 0;
+      floorSlot(random.int(-31_536_000_000, 1_800_000_000_000), instrumented);
+      expect(steps.filter((step) => step === 1).length).toBeLessThanOrEqual(1);
+      expect(steps.filter((step) => step === -1).length).toBeLessThanOrEqual(2);
+    }
+  }
 });
 
 it("3: New York's daily session keeps 09:30 on both sides of spring DST", () => {

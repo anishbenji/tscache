@@ -1,11 +1,11 @@
 # Step 190 — tests that repeat others or guard nothing that matters
 
-Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 8 · Status: in review · Verdict after triage: pending
+Branch: `chore/190-trim-repeated-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 9 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- Removes tests from 110 files, about 7,233 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
-- Removes `heldTables` and the `onFloorStep` hook of `packages/tscache/src/grid.ts`: only removed tests used them. Three constants are no longer exported.
+- Removes tests from 104 files, about 7,042 lines net. The user approved the list on 2026-12-23, after an audit of all 244 test files.
+- Two constants of `packages/tscache/src/engine/validate.ts` are no longer exported, as only removed tests imported them. Nothing else in the package's source changes.
 - The model test and the fault test of the cache run fewer seeds (800 to 200, and four starts to two). Every check below ran with these fewer seeds.
 - Changelog: none; nothing a user of the package sees.
 
@@ -126,6 +126,16 @@ Three of the four files that this round names had drawn a finding before. Going 
 | R8-4 | P1  | Nothing tests that a dedicated worker's init names no worker URL                      | accepted | The same                            |
 | R8-5 | P1  | Nothing tests a `Perf-Accepted` trailer on a branch behind `main`                     | accepted | Back with `perf/gate.test.ts`       |
 
+## Round 9 (`a7dde973`): merge after fixes
+
+| #    | Sev | Finding                                                                                                                                                     | Decision | Resolution                                                                                                                                                                                                                                                               |
+| ---- | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R9-1 | P1  | Nothing tests that a dropped calendar grid lets go of its tables (R1-1, R2-4, R3-2 again), which can be 1 MB and not the 4 KB that those rejections counted | accepted | The larger figure holds for a grid that is dropped and still referenced. The calendar table tests are back as on `main`, with `heldTables` and the `onFloorStep` hook that they use, so `grid.ts` and architecture §4.1 are as on `main` too, and R4-4 no longer applies |
+| R9-2 | P1  | Nothing tests that the benchmark page refuses an address with an unknown mode                                                                               | accepted | Back with `e2e/examples/benchmark.spec.ts`, as on `main`                                                                                                                                                                                                                 |
+| R9-3 | P1  | Nothing tests that the Solid uPlot example fetches again after its worker is lost                                                                           | accepted | Back with `e2e/examples/solid-uplot.spec.ts`, as on `main`                                                                                                                                                                                                               |
+
+The mutation comparison above was made before the tests of rounds 1 to 9 came back, so it lists more faults as given up than this branch gives up: those in `heldTables` and in a grid's reference to a dropped table are tested again.
+
 ## Kept on purpose
 
 - Tests with rigged input (a getter that changes its answer, a revoked proxy) for guards that stay in the code: they are the only tests of those guards.
@@ -140,9 +150,7 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | -------------------------------------------------- | ----: | -------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | `e2e/auth.spec.ts`                                 |    75 |          | `auth-refresh`, `orchestrator`                                                                              |                                        |
 | `e2e/dedup.spec.ts`                                |    36 | yes      | `orchestrator-subtraction`                                                                                  | no real cost                           |
-| `e2e/examples/benchmark.spec.ts`                   |    15 |          | `benchmark`, `run`                                                                                          |                                        |
 | `e2e/examples/solid-ssr.spec.ts`                   |    30 |          | `hydration`, `react-ssr`                                                                                    |                                        |
-| `e2e/examples/solid-uplot.spec.ts`                 |    28 |          | `solid-connected-client`, `solid-lwcharts`                                                                  |                                        |
 | `e2e/reference/clients.spec.ts`                    |     7 |          | `appended`, `clients`                                                                                       | internals, not behaviour               |
 | `e2e/version.spec.ts`                              |    47 |          | `orchestrator`                                                                                              |                                        |
 | `examples/mock-backend/test/backend.test.ts`       |    25 |          | `columns`                                                                                                   |                                        |
@@ -172,13 +180,9 @@ Test files are in `packages/tscache/test/` unless the path says otherwise. "(fil
 | `calendar-engine.test.ts`                          |    54 | yes      | `calendar-grid`                                                                                             | no real cost                           |
 | `calendar-entry-review.test.ts` (file)             |    39 |          | `calendar-held-grids`                                                                                       |                                        |
 | `calendar-events-review.test.ts` (file)            |    90 |          |                                                                                                             | no real cost                           |
-| `calendar-grid.test.ts`                            |    24 | yes      | `calendar-grid`                                                                                             | internals, not behaviour               |
-| `calendar-held-grids.test.ts`                      |    10 |          |                                                                                                             | no real cost                           |
 | `calendar-round1-fill.test.ts` (file)              |    68 |          |                                                                                                             | no real cost                           |
 | `calendar-round1-rejected.test.ts` (file)          |    80 |          | `calendar-held-grids`                                                                                       | no real cost                           |
-| `calendar-round1-tables.test.ts` (file)            |    68 |          | `calendar-grid-cost`, `calendar-security-review`                                                            | no real cost                           |
 | `calendar-security-review.test.ts`                 |    20 |          | `calendar-held-grids`, `calendar-security-review`                                                           |                                        |
-| `calendar-tables-review.test.ts`                   |    10 |          | `calendar-held-grids`                                                                                       |                                        |
 | `client-lazy-hosting.test.ts`                      |    19 |          | `client-lazy-hosting`                                                                                       | internals, not behaviour               |
 | `client.test.ts`                                   |    67 |          | `deploy-skew-rpc`, `startup-delivery-rules`                                                                 |                                        |
 | `coverage.test.ts`                                 |   290 | yes      | `coverage`                                                                                                  |                                        |
