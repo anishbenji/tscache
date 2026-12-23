@@ -168,6 +168,40 @@ describe("release", () => {
     ).toThrow("nothing under ## [Unreleased] to release");
   });
 
+  // One case for each thing that docs/releasing.md says is no entry.
+  it.each([
+    "> ### Fixed",
+    "[unreleased]: https://example.com/compare/v0.2.0...HEAD",
+    "<!-- An entry goes here. -->",
+    "- [x] ...",
+    "- ...",
+    "---",
+  ])("refuses an unreleased section holding only %j", (entries) => {
+    expect(() =>
+      release(
+        `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow("nothing under ## [Unreleased] to release");
+  });
+
+  it.each([
+    { entry: "[^note]: A fix.", problem: "line 9 defines a footnote" },
+    {
+      entry: "[^1]: https://example.com",
+      problem: "line 9 defines a link label starting with `^`",
+    },
+  ])("refuses the footnote $entry beside an entry", ({ entry, problem }) => {
+    expect(() =>
+      release(
+        `${HEADER}\n## [Unreleased]\n\n- A fix.\n\n${entry}\n\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toThrow(problem);
+  });
+
   it("refuses a version the file already has", () => {
     expect(() =>
       release(
