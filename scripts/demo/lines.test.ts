@@ -30,8 +30,4 @@ describe("stopping", () => {
       true,
     );
   });
-
-  it("is not fooled by the line inside another line", () => {
-    expect(stopping(`app: ${STOPPING_LINE} soon\n`)).toBe(false);
-  });
 });

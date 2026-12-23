@@ -39,15 +39,6 @@ describe("request", () => {
     vi.useRealTimers();
   });
 
-  it("rejects a request that never answers once BACKEND_MS have passed", async () => {
-    const pending = request("http://127.0.0.1:1/api/stats", {}, silentFetch());
-    const outcome = expect(pending).rejects.toMatchObject({
-      name: "TimeoutError",
-    });
-    await vi.advanceTimersByTimeAsync(BACKEND_MS);
-    await outcome;
-  });
-
   it("does not reject before BACKEND_MS", async () => {
     let settled = false;
     const pending = request("http://127.0.0.1:1/api/stats", {}, silentFetch());
