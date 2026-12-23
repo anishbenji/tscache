@@ -98,8 +98,9 @@ function testFiles(): string[] {
     "examples/*/test/**",
     "integrations/test/**",
     "reference/*/test/**",
-    "scripts/**/*.test.ts",
-    "site/scripts/**/*.test.ts",
+    // Without `glob`, Git's `**/` needs a folder between the two slashes.
+    ":(glob)scripts/**/*.test.ts",
+    ":(glob)site/scripts/**/*.test.ts",
     "e2e/**",
   ]);
   return (
