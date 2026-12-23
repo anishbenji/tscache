@@ -427,7 +427,10 @@ describe("check-push-email", () => {
     // SHA-1 commit (the sha and a NUL), so it needs more than 25,575 commits:
     // 26,000 print 1,066,000 bytes. `git cat-file --batch` prints each raw
     // commit with its header line, about 280 bytes each, so it passes the
-    // default far sooner. fast-import writes them in one process.
+    // default far sooner. fast-import writes them in one process, without
+    // compressing them, and only the hook's own Bun process checks them:
+    // with compression and a second check in this process, the test took 5.5
+    // to 6.3 s in the weekly flake hunt, over Vitest's 5 s (step 189).
     const count = 26_000;
     const ident = `A <${ALLOWED_EMAIL}> 1767225600 +0000`;
     const stream = Array.from({ length: count }, (_, i) =>
@@ -439,13 +442,12 @@ describe("check-push-email", () => {
         "",
       ].join("\n"),
     ).join("");
-    execFileSync("git", ["fast-import", "--quiet"], {
-      cwd: dir,
-      env,
-      input: stream,
-    });
+    execFileSync(
+      "git",
+      ["-c", "pack.compression=0", "fast-import", "--quiet"],
+      { cwd: dir, env, input: stream },
+    );
     const head = git(["rev-parse", "refs/heads/main"]);
-    expect(run(line(head, ZERO))).toEqual([]);
     const result = script(line(head, ZERO));
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
