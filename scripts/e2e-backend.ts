@@ -256,17 +256,20 @@ const routes: Record<
 };
 
 /**
- * The columns decoder as a browser module, for the fixture fetcher to
- * import: the example's TypeScript with its types stripped.
+ * A TypeScript file of the repository, by its path from the root, as a
+ * browser module: its types stripped. It may import nothing but types.
  */
-export async function columnsModule(): Promise<Response> {
-  const source = await Bun.file(
-    new URL("../examples/mock-backend/src/columns.ts", import.meta.url),
-  ).text();
+export async function typescriptModule(path: string): Promise<Response> {
+  const source = await Bun.file(new URL(`../${path}`, import.meta.url)).text();
   const code = new Bun.Transpiler({ loader: "ts" }).transformSync(source);
   return new Response(code, {
     headers: { "content-type": "text/javascript; charset=utf-8" },
   });
+}
+
+/** The columns decoder, for the fixture fetcher to import. */
+export function columnsModule(): Promise<Response> {
+  return typescriptModule("examples/mock-backend/src/columns.ts");
 }
 
 /** Answers a request under /backend/. */

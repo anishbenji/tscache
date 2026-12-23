@@ -62,7 +62,7 @@ interface Tokens {
 /** The backend's first pair (scripts/e2e-backend.ts). */
 const initialTokens: Tokens = { access: "at-0", refresh: "rt-0" };
 
-/** pages/auth-refresh.js, the snippet the examples ship. */
+/** /auth-refresh.js: the snippet the examples ship (scripts/e2e-server.ts). */
 interface RefreshSnippet {
   refreshOnAuthInvalid(
     client: TscacheClient,
@@ -210,7 +210,8 @@ function configureClient(
       const refresh =
         ns === undefined
           ? undefined
-          : ((await import(snippet)) as RefreshSnippet);
+          : // fallow-ignore-next-line unresolved-import
+            ((await import(snippet)) as RefreshSnippet);
       if (opts !== undefined) {
         w.client = await w.tscache.createClient(opts);
         w.log = [];
@@ -751,6 +752,7 @@ export function refreshScenario(page: Page, name: string): Promise<RefreshLog> {
   return page.evaluate(async (scenario) => {
     // A served URL, not a module of this repository's graph.
     const url = "/refresh-harness.js";
+    // fallow-ignore-next-line unresolved-import
     const { scenarios } = (await import(url)) as RefreshHarness;
     const run = scenarios[scenario];
     if (run === undefined) throw new Error(`no scenario ${scenario}`);

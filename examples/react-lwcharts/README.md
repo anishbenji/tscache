@@ -97,9 +97,8 @@ empty, the three days are fetched once more. The log shows each step
 - `src/auth.ts` installs the snippet and tracks the tab's auth state with a
   reducer: `pending` from an `authInvalid` or an `auth-pending` miss until a
   complete answer, `lost` when the snippet gives up.
-- `src/auth-refresh.ts` is the refresh snippet, ready to copy: the logic of
-  `e2e/pages/auth-refresh.js`, which the library's end-to-end suite
-  exercises (`e2e/auth.spec.ts`), with TypeScript types added.
+- `src/auth-refresh.ts` is the refresh snippet, ready to copy: the
+  library's end-to-end suite runs this file (`e2e/auth.spec.ts`).
 - `src/tokens.ts` keeps the tokens all tabs share in `localStorage`; the
   fetcher context carries only the access token.
 - `src/Chart.tsx` draws with the Lightweight Charts v5 API: candles in the

@@ -181,7 +181,7 @@ config, the test, the examples and the guide switched to the import.
 
 ### Context
 
-`e2e/pages/auth-refresh.js` (copied as `examples/react-lwcharts/src/auth-refresh.ts`) refreshes under
+`examples/react-lwcharts/src/auth-refresh.ts` (until step 192 also copied as `e2e/pages/auth-refresh.js`) refreshes under
 a Web Lock when the stored access token equals `accessOf(context)` of the refused context (N33), and
 adopts the stored tokens otherwise. The adversarial reviewer of ⑫b noted (`docs/reviews/step-12.md`,
 DC-1): if a refresh returned the **same** access token with a new refresh token, every tab hearing one

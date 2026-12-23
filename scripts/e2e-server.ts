@@ -11,7 +11,7 @@
 // and the built package as a later library version (/dist-next/, with the
 // fixture page at /next/).
 
-import { backend, columnsModule } from "./e2e-backend";
+import { backend, columnsModule, typescriptModule } from "./e2e-backend";
 
 const root = new URL("..", import.meta.url);
 const port = Number(process.env.E2E_PORT ?? 4173);
@@ -77,6 +77,9 @@ const generated: Record<string, () => Response | Promise<Response>> = {
   // page exists (a 404 would never count as "up").
   "/healthz": () => new Response("ok"),
   "/columns.js": columnsModule,
+  // The refresh snippet as the examples ship it and the docs show it.
+  "/auth-refresh.js": () =>
+    typescriptModule("examples/react-lwcharts/src/auth-refresh.ts"),
   // The fixture page of the later library version.
   "/next/": () => rewritten("e2e/pages/index.html", "/dist/", "/dist-next/"),
 };

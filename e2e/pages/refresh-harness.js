@@ -1,9 +1,12 @@
-// In-page harness for the refresh snippet (auth-refresh.js). Stand-in
+// In-page harness for the refresh snippet
+// (examples/react-lwcharts/src/auth-refresh.ts). Stand-in
 // clients share one token store and one Web Lock, as tabs of one origin
 // would, and their updateAuth answers only when the scenario says so, so a
 // scenario can deliver authInvalid events, each naming the refused token,
 // in any order a real port could.
 
+// The end-to-end server's path, not one of this repository.
+// fallow-ignore-next-line unresolved-import
 import { refreshOnAuthInvalid } from "/auth-refresh.js";
 
 // clock-ok: a turn of the event loop, not a wait for time.
