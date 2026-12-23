@@ -290,6 +290,30 @@ test("a failed build stops the other builds, with what they started", async () =
 });
 
 /**
+ * Stands in for every build while the recorder waits for the demo: the
+ * package's passes; each app's records its pid and a child's and runs for a
+ * minute.
+ */
+const SLOW_BUILD = `
+const [dir, name] = [process.env.FAKE_BUILD_DIR, process.argv[2]];
+if (name === "tscache") process.exit(0);
+const child = Bun.spawn(["sleep", "60"]);
+await Bun.write(\`\${dir}/\${name}.pids\`, \`\${process.pid} \${child.pid}\`);
+await Bun.sleep(60_000);
+`;
+
+/** The pids each fake build recorded in `dir`. */
+async function recordedPids(dir: string): Promise<number[]> {
+  const pids: number[] = [];
+  for (const file of await readdir(dir)) {
+    if (!file.endsWith(".pids")) continue;
+    const text = await readFile(join(dir, file), "utf8");
+    pids.push(...text.split(" ").map(Number));
+  }
+  return pids;
+}
+
+/**
  * The recorder's directories for its raw videos under `temp`; the demo's
  * servers keep caches of their own there (node-compile-cache).
  */
@@ -323,6 +347,46 @@ function interrupt(launched: Launch): void {
   if (pid === undefined) throw new Error("the recorder did not start");
   process.kill(-pid, "SIGINT");
 }
+
+test("an interrupted recorder stops the demo's builds while it waits for them", async () => {
+  test.setTimeout(90_000);
+  const hub = await freePorts();
+  const apps = appPortsAfter(hub);
+  const dir = await mkdtemp(join(tmpdir(), "tscache-record-build-"));
+  const temp = await mkdtemp(join(tmpdir(), "tscache-record-tmp-"));
+  const script = join(dir, "build.ts");
+  await writeFile(script, SLOW_BUILD);
+  let launched: Launch | undefined;
+  let pids: number[] = [];
+  try {
+    launched = launch(
+      hub,
+      [],
+      {
+        DEMO_BUILD_SCRIPT: script,
+        FAKE_BUILD_DIR: dir,
+        RECORD_FFMPEG: "true",
+        TMPDIR: temp,
+      },
+      recorderPath,
+    );
+    await expect
+      .poll(async () => (await recordedPids(dir)).length, { timeout: 60_000 })
+      .toBe(2 * APP_COUNT);
+    pids = await recordedPids(dir);
+    interrupt(launched);
+    expect(await launched.exit()).toBe(130);
+    expect(pids.filter(running)).toEqual([]);
+    expect(await allFree([hub, ...apps])).toBe(true);
+    // Its directory for the raw videos is gone too.
+    expect(await rawVideoDirs(temp)).toEqual([]);
+  } finally {
+    for (const pid of pids) kill(pid);
+    cleanUp(launched, apps);
+    await rm(dir, { recursive: true, force: true });
+    await rm(temp, { recursive: true, force: true });
+  }
+});
 
 test("an interrupted recorder stops Chromium and the demo while it records", async () => {
   test.setTimeout(120_000);
@@ -369,13 +433,17 @@ test("an interrupted recorder stops Chromium and the demo while it records", asy
 });
 
 /**
- * Stands in for ffmpeg: writes a partial file at its output path (the last
- * argument), records its pid, and runs for a minute, as a long conversion
- * does.
+ * Stands in for ffmpeg: writes its output path (the last argument). The first
+ * two of a scenario's three conversions end at once. The last, the GIF,
+ * records its pid and runs until it is stopped, and then succeeds, as one that
+ * had just finished does: only the recorder's own checks still stand between
+ * the signal and the media.
  */
 const SLOW_FFMPEG = `#!/usr/bin/env bun
 const output = process.argv[process.argv.length - 1];
-await Bun.write(output, "partial");
+await Bun.write(output, "converted");
+if (!output.endsWith(".gif")) process.exit(0);
+process.on("SIGTERM", () => process.exit(0));
 await Bun.write(\`\${process.env.FAKE_FFMPEG_DIR}/ffmpeg.pid\`, String(process.pid));
 await Bun.sleep(60_000);
 `;
@@ -427,7 +495,10 @@ test("a recorder that finds an app's port taken starts nothing and sends that po
   const hub = await freePorts();
   const apps = appPortsAfter(hub);
   const [first = 0, ...others] = apps;
+  const dir = await mkdtemp(join(tmpdir(), "tscache-record-build-"));
   const temp = await mkdtemp(join(tmpdir(), "tscache-record-tmp-"));
+  const script = join(dir, "build.ts");
+  await writeFile(script, SLOW_BUILD);
   // A demo already running, whose dist/ a build would change.
   const taken = await listen(first);
   let connections = 0;
@@ -438,26 +509,31 @@ test("a recorder that finds an app's port taken starts nothing and sends that po
   try {
     launched = launch(
       hub,
-      ["--reuse-builds", "--only", CONVERSION.name],
-      { ...CONVERSION.env, RECORD_FFMPEG: "true", TMPDIR: temp },
+      [],
+      {
+        DEMO_BUILD_SCRIPT: script,
+        FAKE_BUILD_DIR: dir,
+        RECORD_FFMPEG: "true",
+        TMPDIR: temp,
+      },
       recorderPath,
     );
     expect(await launched.exit()).toBe(1);
-    // The recorder's own message: the launcher, which checks its ports only
-    // after the builds, was not started.
     expect(launched.stderr()).toContain(`port ${first} is already in use`);
-    expect(launched.stderr()).toContain("Nothing was started.");
+    // Nothing was built: the launcher checks its ports only after the builds.
+    expect(await recordedPids(dir)).toEqual([]);
     expect(connections).toBe(0);
     expect(await allFree([hub, ...others])).toBe(true);
     expect(await rawVideoDirs(temp)).toEqual([]);
   } finally {
     cleanUp(launched, apps);
     await taken.close();
+    await rm(dir, { recursive: true, force: true });
     await rm(temp, { recursive: true, force: true });
   }
 });
 
-test("a recorder stopped while it converts leaves the media as they were and stops ffmpeg", async () => {
+test("a recorder stopped during its last conversion leaves the media as they were and stops ffmpeg", async () => {
   test.setTimeout(120_000);
   const hub = await freePorts();
   const apps = appPortsAfter(hub);

@@ -216,11 +216,11 @@ describe("release", () => {
   it("refuses a release heading underlined as a setext heading", () => {
     const setext = OLDER.replace(
       "## [0.2.0] - 2026-11-17",
-      "[0.2.0] - 2026-11-17\n---",
+      "Notes on\n[0.2.0]\n---",
     );
     expect(() =>
       release(`${HEADER}\n${UNRELEASED}\n${setext}`, HEADING, "0.3.0"),
-    ).toThrow('underlines "[0.2.0] - 2026-11-17" as a heading');
+    ).toThrow('underlines "[0.2.0]" as a heading');
   });
 
   it("refuses a carriage return that ends no line", () => {
