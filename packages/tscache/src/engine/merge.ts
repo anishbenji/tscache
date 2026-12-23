@@ -12,7 +12,7 @@
  */
 
 import { type Grid, gridOf, type SlotRange } from "../grid";
-import { assertPoints } from "../segment/assert";
+import { assertPoints, isRun } from "../segment/assert";
 import { DenseSegment } from "../segment/dense";
 import { FIELD_ARRAYS, type FieldArrayConstructor } from "../segment/dtype";
 import { getOwn, setOwn } from "../segment/own";
@@ -192,6 +192,13 @@ export class SegmentStore {
 
   #put(points: Columns, authority: SlotRange | undefined): SlotWarning[] {
     const incoming = this.#incoming(points);
+    if (
+      !this.#warn &&
+      authority !== undefined &&
+      this.#overwrite(incoming, authority)
+    ) {
+      return [];
+    }
     const warnings = this.#warn
       ? overlapWarnings(this.#segments, incoming)
       : [];
@@ -208,6 +215,23 @@ export class SegmentStore {
   }
 
   /**
+   * The commonest replace, a page put again: a value for every slot of the
+   * authority, all of it inside one stored segment. Nothing would survive
+   * the removal and no gap can open, so the batch is written over the stored
+   * points. The buffers already hold these slots, so nothing can fail.
+   */
+  #overwrite({ slots, columns }: Incoming, authority: SlotRange): boolean {
+    if (slots.length !== authority.end - authority.start + 1) return false;
+    const segment = this.#segments[this.#firstEndingFrom(authority.start)];
+    if (segment === undefined) return false;
+    const { start, end } = extentOf(segment);
+    if (start > authority.start || end < authority.end) return false;
+    segment.mergeFrom(this.#columns(slots, 0, slots.length, columns));
+    this.#onWrite?.(this.#page(start));
+    return true;
+  }
+
+  /**
    * Writes the batch one write run at a time, in ascending slot order (N70).
    * A write run is a maximal stretch of consecutive batch points, each on the
    * same page as the one before it with at most K slots between them; it is
@@ -215,17 +239,72 @@ export class SegmentStore {
    */
   #insertChunks(incoming: Incoming): void {
     const { slots, columns } = incoming;
+    const n = slots.length;
+    const consecutive = isRun(slots);
     let from = 0;
-    for (let k = 1; k <= slots.length; k++) {
-      if (
-        k < slots.length &&
-        this.#together(slots[k - 1] as number, slots[k] as number)
-      ) {
-        continue;
+    while (from < n) {
+      let k = from + 1;
+      if (k < n) {
+        // The page is found once per run: ascending slots leave it only
+        // upwards.
+        const first = slots[from] as number;
+        const last = this.#pageRange(this.#page(first)).end;
+        if (consecutive) k = Math.min(n, from + (last - first) + 1);
+        for (let a = first; !consecutive && k < n; k++) {
+          const b = slots[k] as number;
+          if (b > last || b - a - 1 > this.#k) break;
+          a = b;
+        }
       }
       this.#insert(this.#columns(slots, from, k, columns));
       from = k;
     }
+  }
+
+  /**
+   * Takes over `segments` (ascending, one page's) as they are, if they come
+   * after every stored one and already have the layout above (N14, N15);
+   * otherwise changes nothing and returns false. They then belong to the
+   * store.
+   */
+  adopt(segments: readonly Segment[]): boolean {
+    let before = this.#segments.at(-1);
+    let page: number | undefined;
+    for (const segment of segments) {
+      if (segment.size === 0) return false;
+      page ??= this.#page(extentOf(segment).start);
+      if (!this.#follows(before, segment, page)) return false;
+      before = segment;
+    }
+    let bytes = 0;
+    for (const segment of segments) {
+      this.#segments.push(segment);
+      if (this.#total !== undefined) bytes += segment.bytes;
+    }
+    this.#counted(bytes);
+    for (const segment of segments) {
+      this.#onWrite?.(this.#page(extentOf(segment).start));
+    }
+    return true;
+  }
+
+  /**
+   * Whether `segment` lies in `page`, holds no gap over K, and comes after
+   * `before` far enough apart to be a segment of its own.
+   */
+  #follows(
+    before: Segment | undefined,
+    segment: Segment,
+    page: number,
+  ): boolean {
+    if (segment.hasGapOver(this.#k)) return false;
+    const { start, end } = extentOf(segment);
+    if (this.#page(start) !== page || this.#page(end) !== page) return false;
+    if (before === undefined) return true;
+    const last = extentOf(before).end;
+    return (
+      start > last && (start - last - 1 > this.#k || this.#page(last) !== page)
+    );
   }
 
   /** Drops every segment. */
@@ -340,15 +419,6 @@ export class SegmentStore {
     return pageRange(page, this.#cap);
   }
 
-  /**
-   * Whether two consecutive batch points belong to the same write run (N70):
-   * same page and at most K slots between them. Stored points between them
-   * are not counted, so the answer depends on the batch alone.
-   */
-  #together(a: number, b: number): boolean {
-    return b - a - 1 <= this.#k && this.#page(a) === this.#page(b);
-  }
-
   /** Index of the first segment ending at or after `slot`. */
   #firstEndingFrom(slot: number): number {
     let lo = 0;
@@ -456,6 +526,8 @@ export class SegmentStore {
    */
   #resplit(segment: Segment, authority: SlotRange): void {
     const extent = extentOf(segment);
+    // Every slot present: the replace opened no gap.
+    if (segment.size === extent.end - extent.start + 1) return;
     const { slots } = segment.slice({
       start: Math.max(extent.start, authority.start - this.#k - 1),
       end: Math.min(extent.end, authority.end + this.#k + 1),

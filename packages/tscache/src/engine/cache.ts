@@ -34,7 +34,7 @@ import type {
   ResolvedCacheConfig,
   Snapshot,
 } from "../types";
-import { validateBatch } from "./batch";
+import { assertIntact, validateBatch } from "./batch";
 import { pageRange, SegmentStore } from "./merge";
 import type { SlotWarning } from "./overlap";
 import { collect, read } from "./read";
@@ -286,6 +286,11 @@ export interface RestoreResult {
 export interface StoredRecords {
   cache: unknown;
   pages: readonly unknown[];
+  /**
+   * Set by a caller that gives the records up, as the persister does with
+   * the clones IndexedDB made for it: the cache may keep their buffers.
+   */
+  owned?: boolean;
 }
 
 /**
@@ -450,6 +455,7 @@ export class CacheState {
       this.grid,
     );
     const meta = this.#validateMeta(batch.meta);
+    assertIntact(points);
     return this.#mutating(() => this.#putValid(points, authority, meta));
   }
 

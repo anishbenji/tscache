@@ -585,6 +585,12 @@ export function withGridOf<T>(
   return heldAfter(grid, use);
 }
 
+/** The first timestamp of a put that breaks a rule, as it was read. */
+export interface BadTimestamp {
+  readonly index: number;
+  readonly timestamp: unknown;
+}
+
 /**
  * One calendar grid (§4.1): slot numbering, the supported domain, the two
  * primitives and the tables of slot starts. Internal to this module's
@@ -983,19 +989,59 @@ class Calendar {
 
   /**
    * Converts the first `n` timestamps of a put into `out`, after the fill
-   * rule: the index of the first one that is no slot's start, or `n`.
+   * rule. Returns the first one that is no slot's start or is not above its
+   * predecessor, if any; `out` holds NaN there in the first case, and the
+   * slot in the second.
    */
-  slotsOf(timestamps: ArrayLike<number>, n: number, out: Float64Array): number {
+  slotsOf(
+    given: ArrayLike<number>,
+    n: number,
+    out: Float64Array,
+  ): BadTimestamp | undefined {
+    if (this.#utc) return this.#convert(given, n, out);
+    // The fill rule looks ahead, and a zone lookup or another agent may change
+    // what was looked at, so the timestamps are read once, into `out`, and
+    // converted in place.
+    let read = 0;
+    let bad: BadTimestamp | undefined;
+    try {
+      for (; read < n; read++) {
+        const timestamp = given[read] as unknown;
+        if (typeof timestamp !== "number") {
+          bad = { index: read, timestamp };
+          out[read] = Number.NaN;
+          break;
+        }
+        out[read] = timestamp;
+      }
+    } catch (error) {
+      // An accessor's error is the caller's only when nothing before is wrong.
+      bad = this.#convert(out, read, out);
+      if (bad !== undefined) return bad;
+      throw error;
+    }
+    return this.#convert(out, read, out) ?? bad;
+  }
+
+  /** `slotsOf` after the fill rule; `timestamps` may be `out` itself. */
+  #convert(
+    timestamps: ArrayLike<number>,
+    n: number,
+    out: Float64Array,
+  ): BadTimestamp | undefined {
     let i = 0;
     while (i < n) {
       const end = this.#run(timestamps, i, n, true);
       for (; i < end; i++) {
-        const k = this.slotIfAligned(timestamps[i] as number);
-        if (Number.isNaN(k)) return i;
+        const timestamp = timestamps[i] as number;
+        const k = this.slotIfAligned(timestamp);
         out[i] = k;
+        if (Number.isNaN(k) || (i > 0 && k <= (out[i - 1] as number))) {
+          return { index: i, timestamp };
+        }
       }
     }
-    return n;
+    return undefined;
   }
 
   /** Replaces a read's ascending slots by their starts, a block's run at a time. */
@@ -1031,6 +1077,11 @@ function fixedAligned(t: number, g: FixedGrid): boolean {
   if (!Number.isSafeInteger(t)) return false;
   const r = t % g.interval;
   return r === g.alignmentOffset || r === g.alignmentOffset - g.interval;
+}
+
+/** The slot `t` starts, or NaN when `t` is no slot's start. */
+function fixedSlot(t: number, g: FixedGrid): number {
+  return fixedAligned(t, g) ? fixedFloor(t, g) : Number.NaN;
 }
 
 /**
@@ -1121,22 +1172,43 @@ export function inDomain(slot: number, g: Grid): boolean {
 
 /**
  * A put's timestamps as slots (§4.3), the grid kind decided once: converts
- * the first `n` into `out` and returns the index of the first that is not
- * aligned, or `n`.
+ * the first `n` into `out` and returns the first that is not aligned or not
+ * above its predecessor, if any. `out` holds NaN there in the
+ * first case, and the slot in the second. Each timestamp is read once.
  */
 export function slotsOf(
   timestamps: ArrayLike<number>,
   n: number,
   g: Grid,
   out: Float64Array,
-): number {
+): BadTimestamp | undefined {
   if (g.calendar !== undefined) return g.calendar.slotsOf(timestamps, n, out);
-  for (let i = 0; i < n; i++) {
-    const t = timestamps[i] as number;
-    if (!fixedAligned(t, g)) return i;
-    out[i] = fixedFloor(t, g);
+  if (n === 0) return undefined;
+  const { interval } = g;
+  const MAX = Number.MAX_SAFE_INTEGER;
+  let t = timestamps[0] as number;
+  let previous = Number.NaN;
+  let i = 0;
+  // One pass per run of consecutive slots.
+  for (;;) {
+    const slot = fixedSlot(t, g);
+    out[i] = slot;
+    // `previous` is NaN for the first, which nothing is at or below.
+    if (Number.isNaN(slot) || t <= previous) return { index: i, timestamp: t };
+    // Most bars follow the one before, which a product and a sum settle; the
+    // remainders above are calls into libm in V8. `room` keeps both exact.
+    const from = i;
+    const first = t;
+    const room = Math.floor(Math.min(MAX, MAX - first) / interval);
+    for (i++; i < n; i++) {
+      t = timestamps[i] as number;
+      const k = i - from;
+      if (k > room || t !== first + k * interval) break;
+      out[i] = slot + k;
+    }
+    if (i === n) return undefined;
+    previous = first + (i - from - 1) * interval;
   }
-  return n;
 }
 
 /** A read's ascending slots as timestamps, in place (§4.4), the grid kind decided once. */

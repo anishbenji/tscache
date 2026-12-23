@@ -10,6 +10,7 @@
 import { InvalidRangeError, TscacheError } from "../errors";
 import { lookupBudgetOf, type SlotRange, slotAtOrAfter, toMs } from "../grid";
 import { gridMismatch } from "../segment/payload";
+import type { Segment } from "../segment/types";
 import type { Range } from "../types";
 import {
   below,
@@ -20,8 +21,13 @@ import {
   type StoredRecords,
 } from "./cache";
 import { pageOf } from "./merge";
-import { collect } from "./read";
-import { chargeOf, type ValidSnapshot, validateSnapshot } from "./snapshot";
+import { collect, firstEndingFrom } from "./read";
+import {
+  chargeOf,
+  type Owned,
+  type ValidSnapshot,
+  validateSnapshot,
+} from "./snapshot";
 
 /** The structural config fields every cache record names (§4.10.2). */
 const RECORD_CONFIG = [
@@ -125,7 +131,14 @@ export function restore(
     inner.adoptVersion(record.version);
   }
   restoreWatermark(state, inner, record.watermark);
-  const result = restorePages(state, inner, pages, record);
+  const result = restorePages(
+    state,
+    inner,
+    pages,
+    record,
+    // One set for the load: two pages of one clone may name one buffer.
+    stored.owned === true && new Set(),
+  );
   return record.setAside ? { ...result, rewrite: true } : result;
 }
 
@@ -175,6 +188,7 @@ function restorePages(
   inner: CacheInternals,
   pages: readonly unknown[],
   record: StoredMeta,
+  owned: Owned,
 ): RestoreResult {
   const { version } = record;
   const parts: SlotRange[] = [];
@@ -182,13 +196,14 @@ function restorePages(
   let rewrite = first > 0;
   let last: number | undefined;
   for (const page of pages.slice(first)) {
-    const valid = acceptPage(state, page, version, last);
+    const valid = acceptPage(state, page, version, last, owned);
     if (valid === undefined) {
       rewrite = true;
       continue;
     }
     last = valid.page;
-    if (!restorePage(state, inner, valid.snapshot, parts)) rewrite = true;
+    if (!restorePage(state, inner, valid.snapshot, parts, owned))
+      rewrite = true;
   }
   // A cache record whose pages cover nothing is not what a flush writes.
   return {
@@ -275,6 +290,7 @@ function acceptPage(
   page: unknown,
   version: string | undefined,
   after: number | undefined,
+  owned: Owned,
 ): { page: number; snapshot: ValidSnapshot } | undefined {
   if (
     !isRecord(page) ||
@@ -283,7 +299,13 @@ function acceptPage(
   ) {
     return undefined;
   }
-  const snapshot = pageSnapshotOf(state, page.snapshot, page.page, version);
+  const snapshot = pageSnapshotOf(
+    state,
+    page.snapshot,
+    page.page,
+    version,
+    owned,
+  );
   return snapshot === undefined ? undefined : { page: page.page, snapshot };
 }
 
@@ -296,10 +318,11 @@ function pageSnapshotOf(
   input: unknown,
   page: number,
   version: string | undefined,
+  owned: Owned,
 ): ValidSnapshot | undefined {
   let snapshot: ValidSnapshot;
   try {
-    snapshot = validateSnapshot(input, state.config, state.grid);
+    snapshot = validateSnapshot(input, state.config, state.grid, owned);
   } catch {
     // Untrusted bytes: whatever fails to decode is a page to skip.
     return undefined;
@@ -324,18 +347,21 @@ function restorePage(
   inner: CacheInternals,
   valid: ValidSnapshot,
   parts: SlotRange[],
+  owned: Owned,
 ): boolean {
   let whole = isHull(valid);
+  // Counted first: a segment the store keeps can take in the next part.
+  const points = pointsIn(valid);
   let written = 0;
   for (const covered of valid.coverage) {
     const from = inner.volatileFrom;
     const part = from === undefined ? covered : below(covered, from);
     if (part?.end !== covered.end) whole = false;
     if (part === undefined) continue;
-    written += restorePart(state, inner, valid, part);
+    written += restorePart(state, inner, valid, part, owned);
     parts.push(part);
   }
-  return whole && written === pointsIn(valid);
+  return whole && written === points;
 }
 
 /** Writes a part with the page's points inside it as authority, and covers it; returns how many. */
@@ -344,7 +370,10 @@ function restorePart(
   inner: CacheInternals,
   valid: ValidSnapshot,
   part: SlotRange,
+  owned: Owned,
 ): number {
+  const adopted = owned ? adoptPart(inner, valid, part) : undefined;
+  if (adopted !== undefined) return adopted;
   const points = collect(valid.segments, part, state.config.fields);
   try {
     inner.store.put(points, part);
@@ -354,6 +383,35 @@ function restorePart(
   }
   inner.coverage.add(part);
   return points.slots.length;
+}
+
+/**
+ * As `restorePart`, but keeps the page's segments themselves: possible when
+ * each one that reaches the part lies inside it and the store can take them
+ * as they are. Undefined, with nothing changed, otherwise.
+ */
+function adoptPart(
+  inner: CacheInternals,
+  { segments }: ValidSnapshot,
+  part: SlotRange,
+): number | undefined {
+  const inside: Segment[] = [];
+  let points = 0;
+  for (
+    let i = firstEndingFrom(segments, part.start);
+    i < segments.length;
+    i++
+  ) {
+    const segment = segments[i] as Segment;
+    const { start, end } = segment.extent as SlotRange;
+    if (start > part.end) break;
+    if (start < part.start || end > part.end) return undefined;
+    inside.push(segment);
+    points += segment.size;
+  }
+  if (!inner.store.adopt(inside)) return undefined;
+  inner.coverage.add(part);
+  return points;
 }
 
 /** Slot parts in ascending order → ms ranges, adjacent ones merged. */

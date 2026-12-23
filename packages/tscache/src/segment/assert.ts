@@ -25,10 +25,23 @@ export function assertSlotRange(r: SlotRange, what: string): void {
   }
 }
 
+/** How many slots from the first are consecutive safe integers; 0 when it is none. */
+function runLength(slots: Float64Array): number {
+  const n = slots.length;
+  const first = slots[0] as number;
+  if (!Number.isSafeInteger(first)) return 0;
+  const end = Math.min(n, Number.MAX_SAFE_INTEGER - first + 1);
+  let i = 1;
+  while (i < end && slots[i] === first + i) i++;
+  return i;
+}
+
 function assertAscending(slots: Float64Array): void {
-  let previous = Number.NEGATIVE_INFINITY;
+  // Most batches are one run, which a comparison per slot settles.
+  let i = runLength(slots);
+  let previous = i === 0 ? Number.NEGATIVE_INFINITY : (slots[i - 1] as number);
   // Indexed: JSC iterates a typed array with for…of several times slower.
-  for (let i = 0; i < slots.length; i++) {
+  for (; i < slots.length; i++) {
     const slot = slots[i] as number;
     assertSlot(slot, "point slot");
     if (slot <= previous) {
@@ -83,4 +96,10 @@ export function assertPoints(
       `points [${first}, ${last}] lie outside the authority [${authority.start}, ${authority.end}]`,
     );
   }
+}
+
+/** Whether checked slots, one at least, are consecutive: they span as many as they are. */
+export function isRun(slots: Float64Array): boolean {
+  const n = slots.length;
+  return (slots[n - 1] as number) - (slots[0] as number) === n - 1;
 }

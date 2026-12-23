@@ -785,7 +785,7 @@ export class Persister {
     this.#run(cache);
     let rewrite: boolean;
     try {
-      ({ rewrite } = cache.state.restore(stored));
+      ({ rewrite } = cache.state.restore({ ...stored, owned: true }));
     } catch (error) {
       this.#stop(cache, "error", failureOf(error));
       return;

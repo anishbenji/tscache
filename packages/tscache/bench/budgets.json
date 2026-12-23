@@ -1,11 +1,11 @@
 {
   "brotli": {
     "index": 6976,
-    "index:lazy": 19504,
+    "index:lazy": 20960,
     "index:lazy:nested": 7888,
-    "worker": 22608,
+    "worker": 24000,
     "worker:lazy": 7584,
-    "engine": 16016,
+    "engine": 17392,
     "fetcher": 656,
     "grid": 4240,
     "vite": 1488

@@ -8,11 +8,14 @@ import { TscacheError } from "../errors";
 import { inDomain, sameCalendar, slotOf } from "../grid";
 import type {
   CalendarSegmentPayload,
+  Dtype,
   FieldArray,
   ResolvedCalendarInterval,
 } from "../types";
-import { DenseSegment } from "./dense";
+import { countBits } from "./bits";
+import { DenseSegment, MIN_CAPACITY } from "./dense";
 import { FIELD_ARRAYS } from "./dtype";
+import { byteLengthOf, sizeOf, typedArrayLength } from "./intrinsic";
 import { setOwn } from "./own";
 import type {
   Columns,
@@ -119,9 +122,7 @@ function checkGrid(p: DenseSegmentPayload, options: SegmentOptions): void {
  * the count. Each is read and converted once, and every later check uses
  * the returned values: an anchor costs one conversion (N113), and the
  * messages print the values that were checked. Each payload field is read
- * once; a buffer an accessor detaches or resizes after its check is not
- * re-checked (an in-process caller only; structured clone carries no
- * accessors).
+ * once.
  */
 function checkSpan(
   p: DenseSegmentPayload,
@@ -168,18 +169,26 @@ function checkSpan(
   return [first, count];
 }
 
-/** Checks the mask for `count` slots; returns it, read once. */
+/**
+ * Checks the mask for `count` slots; returns a copy, made by index, since its
+ * owner can shrink it while the fields are read.
+ */
 function checkMask(p: DenseSegmentPayload, count: number): Uint8Array {
   const { mask } = p;
   const bytes = Math.ceil(count / 8);
-  if (!(mask instanceof Uint8Array) || mask.length !== bytes) {
+  if (
+    !(mask instanceof Uint8Array) ||
+    sizeOf(mask, typedArrayLength) !== bytes
+  ) {
     fail(`mask must be a Uint8Array of ${bytes} bytes`);
   }
+  const own = new Uint8Array(bytes);
+  for (let i = 0; i < bytes; i++) own[i] = mask[i] as number;
   const used = count % 8;
-  if (used !== 0 && (mask[bytes - 1] as number) >> used !== 0) {
+  if (used !== 0 && (own[bytes - 1] as number) >> used !== 0) {
     fail("mask has trailing bits set beyond count");
   }
-  return mask;
+  return own;
 }
 
 type FieldEntry = DenseSegmentPayload["fields"][number];
@@ -208,6 +217,25 @@ function entriesByName(
   return byName;
 }
 
+/** `buffer`, when it is an ArrayBuffer of `bytes` bytes. */
+function sizedBuffer(
+  buffer: unknown,
+  name: string,
+  bytes: number,
+): ArrayBuffer {
+  if (
+    !(buffer instanceof ArrayBuffer) ||
+    sizeOf(buffer, byteLengthOf) !== bytes
+  ) {
+    failSize(name, bytes);
+  }
+  return buffer;
+}
+
+function failSize(name: string, bytes: number): never {
+  fail(`field "${name}" data must be an ArrayBuffer of ${bytes} bytes`);
+}
+
 /**
  * Field data by name, checked against the schema for `count` slots. Entries
  * may come in any order: a schema declared in a different key order names
@@ -231,11 +259,15 @@ function checkFields(
       );
     }
     const bytes = count * FIELD_ARRAYS[dtype].BYTES_PER_ELEMENT;
-    const buffer: unknown = entry.data;
-    if (!(buffer instanceof ArrayBuffer) || buffer.byteLength !== bytes) {
-      fail(`field "${name}" data must be an ArrayBuffer of ${bytes} bytes`);
+    data.set(name, sizedBuffer(entry.data, name, bytes));
+  }
+  // Again: a later entry's getter may have resized or detached one. By the
+  // built-in getter alone: `instanceof` can run a proxy of the caller's.
+  for (const [name, dtype] of schema) {
+    const bytes = count * FIELD_ARRAYS[dtype].BYTES_PER_ELEMENT;
+    if (sizeOf(data.get(name), byteLengthOf) !== bytes) {
+      failSize(name, bytes);
     }
-    data.set(name, buffer);
   }
   return data;
 }
@@ -271,14 +303,29 @@ function presentPoints(
 }
 
 /**
+ * `from` copied into `into`. Not `slice`, nor a typed array made from another:
+ * a payload's owner can override the first, and its `constructor` can decide
+ * what older engines allocate for the second.
+ */
+function copied(from: FieldArray, into: FieldArray): FieldArray {
+  into.set(from);
+  return into;
+}
+
+/**
  * Rebuilds a segment from a payload, copying its buffers so the segment
  * shares nothing with the payload's owner. Throws TscacheError for an
  * invalid payload. The result's extent is the tight bounds of the present
  * points, whatever padding the payload carried.
+ *
+ * With `owned` the caller gives the payload up, and a long enough payload
+ * without padding becomes the segment without a copy. Payloads that may name
+ * each other's buffers are decoded with one set, which collects those taken.
  */
 export function segmentFromPayload(
   payload: DenseSegmentPayload,
   options: SegmentOptions,
+  owned: boolean | Set<ArrayBufferLike> = false,
 ): Segment {
   if (typeof payload !== "object" || payload === null) {
     fail("payload must be an object");
@@ -287,6 +334,27 @@ export function segmentFromPayload(
   const [first, count] = checkSpan(payload, options);
   const mask = checkMask(payload, count);
   const data = checkFields(payload, count, options);
+  // A shorter one is merged: it costs little, and a segment that small would
+  // hold less than its smallest allocation, which the memory budget counts.
+  if (
+    count >= MIN_CAPACITY &&
+    countBits(mask, 0, 1) + countBits(mask, count - 1, count) === 2
+  ) {
+    // A buffer becomes one column's: a payload can name it for two fields,
+    // for its mask too, or as another payload does. One with absent slots is
+    // copied, since those are zeroed and another may still read them.
+    const full = countBits(mask, 0, count) === count;
+    const taken = typeof owned === "object" ? owned : new Set();
+    const columns = new Map<string, FieldArray>();
+    for (const [name, buffer] of data) {
+      const ctor = FIELD_ARRAYS[options.fields[name] as Dtype];
+      const stored = new ctor(buffer, 0, count);
+      const keep = owned !== false && full && !taken.has(buffer);
+      if (keep) taken.add(buffer);
+      columns.set(name, keep ? stored : copied(stored, new ctor(count)));
+    }
+    return DenseSegment.adopt(options, first, count, mask, columns);
+  }
   const segment = new DenseSegment(options);
   segment.mergeFrom(presentPoints(mask, first, count, data, options));
   return segment;

@@ -18,6 +18,17 @@ may break the API, a patch release never does.
 
 ### Changed
 
+- **Storing bars is faster.** Putting a page of bars again takes about a
+  fifth of the time in Chromium and a twentieth in Bun, whose engine is
+  Safari's; filling an empty month takes under half and about a ninth.
+  Restoring a page of stored or server-rendered history takes about a third
+  and a quarter. Reloading over saved 1-minute history, up to the first read,
+  takes about 40 % less time in Chromium with three months saved and 60 % less
+  with a year. Putting one bar at a time takes about as long as before. What is
+  read, reported and saved is the same, except that under a memory budget a
+  page put again keeps the room it had, so eviction may choose differently.
+  The worker, the in-process hosting and `@anishbenji/tscache/engine` each
+  grow by about 1.4 kB compressed.
 - The Solid examples (`examples/solid-lwcharts`, `examples/solid-uplot`,
   `examples/solid-ssr`) reconnect through the integrations' shared
   connection, with the new `integrations/solid/connected-client.ts`. While a
@@ -31,6 +42,9 @@ may break the API, a patch release never does.
 
 ### Fixed
 
+- A `put` reads its timestamps and the ends of its range once, so an object
+  whose getters answer differently each time can no longer store a timestamp
+  off the grid or make the cache forget what it covers.
 - `decodeSnapshot` throws `TscacheError` for an input whose values cannot be
   read (a revoked proxy, or an object with a getter that throws), as it does
   for any other invalid input. It used to let the original error through; the

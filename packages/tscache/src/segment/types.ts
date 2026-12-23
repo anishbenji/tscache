@@ -54,6 +54,8 @@ export interface Segment {
 
   /** How many points `slice(range)` would return, without copying any. */
   countIn(range: SlotRange): number;
+  /** Whether more than `k` slots in a row inside the extent hold no point. */
+  hasGapOver(k: number): boolean;
 
   /**
    * Writes the points `slice(range)` would return into `out`, from index
