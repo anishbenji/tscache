@@ -104,9 +104,9 @@ describe("release", () => {
     );
   });
 
-  it("does not take a heading inside fenced code for a section", () => {
+  it("does not take a heading inside code, a list item or a block quote for a section", () => {
     const entries =
-      "- Headings in a fence:\n\n  ```md\n  ## [0.3.0] - 2026-12-05\n  ```\n\n~~~~\n## [Unreleased]\n~~~\n~~~~";
+      "- Headings in a fence:\n\n  ```md\n  ## [0.3.0] - 2026-12-05\n  ```\n\n~~~~\n## [Unreleased]\n~~~\n~~~~\n\n    ## [0.3.0] in indented code\n\n- ## [0.3.0] in a list item\n\n> ## [0.3.0] in a block quote";
     const before = `${HEADER}\n## [Unreleased]\n\n${entries}\n\n${OLDER}`;
     expect(release(before, HEADING, "0.3.0")).toBe(
       `${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n\n${OLDER}`,
@@ -121,6 +121,17 @@ describe("release", () => {
       crlf(release(before.replaceAll("\r\n", "\n"), HEADING, "0.3.0")),
     );
     expect(after.replaceAll("\r\n", "")).not.toContain("\n");
+  });
+
+  it("keeps every line ending of a file that mixes them", () => {
+    const entries = "- A pasted line.\r\n- Another.\n";
+    expect(
+      release(
+        `${HEADER}\n## [Unreleased]\n\n${entries}\n${OLDER}`,
+        HEADING,
+        "0.3.0",
+      ),
+    ).toBe(`${HEADER}\n## [Unreleased]\n\n${HEADING}\n\n${entries}\n${OLDER}`);
   });
 
   it("puts a blank line between the release heading and an entry right below unreleased", () => {
@@ -176,6 +187,8 @@ describe("release", () => {
     "Notes\n---\n\n- A fix.",
     "<!-- An entry goes here. -->",
     "- [x] ...",
+    "-",
+    "- -",
     "- ...",
     "---",
   ])("refuses an unreleased section holding only %j", (entries) => {
@@ -194,6 +207,10 @@ describe("release", () => {
       entry: "[^1]: https://example.com",
       problem: "line 9 defines a link label starting with `^`",
     },
+    {
+      entry: "[^release notes]: https://example.com",
+      problem: "line 9 defines a link label starting with `^`",
+    },
   ])("refuses the footnote $entry beside an entry", ({ entry, problem }) => {
     expect(() =>
       release(
@@ -204,26 +221,34 @@ describe("release", () => {
     ).toThrow(problem);
   });
 
-  it("refuses a second heading that shows Unreleased, however it is formatted", () => {
-    const second = "## **[Unreleased]**\n\n- Another entry.\n";
+  it.each([
+    "## **[Unreleased]**",
+    "## [Unreleased](https://example.com)",
+    "## Unreleased",
+    "## ![Unreleased](unreleased.svg)",
+    "## Unreleased notes",
+  ])("refuses the second unreleased heading %j", (second) => {
     expect(() =>
       release(
-        `${HEADER}\n${UNRELEASED}\n${second}\n${OLDER}`,
+        `${HEADER}\n${UNRELEASED}\n${second}\n\n- Another entry.\n\n${OLDER}`,
         HEADING,
         "0.3.0",
       ),
     ).toThrow("one ## [Unreleased] section, above every release");
   });
 
-  it("refuses a release heading underlined as a setext heading", () => {
-    const setext = OLDER.replace(
-      "## [0.2.0] - 2026-11-17",
-      "Notes on\n[0.2.0]\n---",
-    );
-    expect(() =>
-      release(`${HEADER}\n${UNRELEASED}\n${setext}`, HEADING, "0.3.0"),
-    ).toThrow('underlines "[0.2.0]" as a heading');
-  });
+  it.each(["[0.2.0]", "[Unreleased]"])(
+    "refuses %s in a heading underlined with hyphens",
+    (named) => {
+      expect(() =>
+        release(
+          `${HEADER}\n${UNRELEASED}\nNotes on\n${named}\n---\n\n${OLDER}`,
+          HEADING,
+          "0.3.0",
+        ),
+      ).toThrow(`underlines "${named}" as a heading`);
+    },
+  );
 
   it("refuses a carriage return that ends no line", () => {
     const pasted = `${HEADER}\n${UNRELEASED}\n- A\rpasted line.\n\n${OLDER}`;
@@ -235,8 +260,11 @@ describe("release", () => {
   it("refuses a version the file already has, however its heading shows it", () => {
     for (const named of [
       "## [0.2.0] - 2026-11-17",
+      "##  [0.2.0]",
+      "## [0.2.0](https://example.com) - 2026-11-17",
       "## v0.2.0",
       "## ![0.2.0](release.svg)",
+      '## <img alt="0.2.0" src="release.svg">',
     ]) {
       const older = OLDER.replace("## [0.2.0] - 2026-11-17", named);
       expect(() =>
@@ -249,16 +277,19 @@ describe("release", () => {
     }
   });
 
-  it("does not read a version inside a longer one", () => {
-    const older = OLDER.replace("## [0.2.0]", "## [10.2.0]");
-    expect(() =>
-      release(
-        `${HEADER}\n${UNRELEASED}\n${older}`,
-        "## [0.2.0] - 2026-12-05",
-        "0.2.0",
-      ),
-    ).not.toThrow();
-  });
+  it.each(["10.2.0", "0.2.01"])(
+    "does not read 0.2.0 in the longer version %s",
+    (longer) => {
+      const older = OLDER.replace("0.2.0", longer);
+      expect(() =>
+        release(
+          `${HEADER}\n${UNRELEASED}\n${older}`,
+          "## [0.2.0] - 2026-12-05",
+          "0.2.0",
+        ),
+      ).not.toThrow();
+    },
+  );
 
   it("refuses a heading for another version or of another shape", () => {
     const before = `${HEADER}\n${UNRELEASED}\n${OLDER}`;

@@ -1,10 +1,10 @@
 # Step 191 — fewer tests for the repository's own scripts
 
-Branch: `chore/191-trim-tool-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 5 · Status: in review · Verdict after triage: pending
+Branch: `chore/191-trim-tool-tests` · Reviewer: GPT-6.2 Sol (high) · Rounds: 6 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
-- Removes tests of the repository's own tools: the push-email check, the changelog script, the two documentation checks, the demo's helpers and launcher, and one Vite flag of the examples. About 2,560 lines net.
+- Removes tests of the repository's own tools: the push-email check, the changelog script, the two documentation checks, the demo's helpers, and one Vite flag of the examples. About 2,160 lines net.
 - Only test files change. None of them is a contract test, and nothing the package ships is tested by them.
 - The user approved the list on 2026-12-23, after the audit of all 244 test files (step 190 removes the rest of that list).
 - Changelog: none; nothing a user of the package sees.
@@ -15,19 +15,18 @@ These scripts run on this repository's own files, by its own maintainers, and a 
 
 ## What was removed
 
-| File                                                         | Lines | Removed                                                                                                                                                                                           | Stays                                                                                                                                                                           |
-| ------------------------------------------------------------ | ----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scripts/check-push-email.test.ts`                           |   701 | Unusual but harmless encodings and names; the test file's own helpers (the package-runner pattern, the hook-dump reader, the guard of `runPreCommit`); pre-commit paths that `bun run ci` repeats | Every refusal of a private address in a commit, a pushed tag and a merged signed tag; replace refs; the large history of step 189; the approved list of hook commands           |
-| `scripts/changelog.test.ts`                                  |   688 | All but one case each of heading shapes, setext headings, footnotes, link definitions and fences                                                                                                  | Tag forms, moving the entries, an empty or missing section, a version already present, each refusal that the release guide promises, a failing git-cliff, the atomic write      |
-| `site/scripts/check-doc-anchors.test.ts`                     |   362 | Which line a message names for include forms the site does not use; page counts in the success message; guards against a scanner the TypeScript compiler replaced                                 | Every kind of wrong anchor, and what declares a name                                                                                                                            |
-| `site/scripts/check-mermaid.test.ts`                         |   322 | Shapes of a raw `<Mermaid>` tag, bare CR line endings, a caller that already has a window                                                                                                         | Broken diagrams, includes, dynamic routes, symbolic links, the run under Bun                                                                                                    |
-| `e2e/demo/launcher.spec.ts`                                  |   364 | The spec's test of its own clean-up, a test of other tests, and races between the recorder and another process at one moment                                                                      | A port in use (launcher and recorder), a port taken during the builds, SIGTERM, a failed build, a recorder interrupted while it builds or records, or stopped while it converts |
-| `e2e/examples/preview-lock.spec.ts`                          |   106 | The file: it guards one Vite flag, and without the flag the run stops with a message that names the cause                                                                                         | —                                                                                                                                                                               |
-| `scripts/demo/lines.test.ts`, `scripts/demo/request.test.ts` |    13 | Two repeats and one notice inside another line                                                                                                                                                    | The rest                                                                                                                                                                        |
+| File                                                         | Lines | Removed                                                                                                                                                                                           | Stays                                                                                                                                                                 |
+| ------------------------------------------------------------ | ----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/check-push-email.test.ts`                           |   701 | Unusual but harmless encodings and names; the test file's own helpers (the package-runner pattern, the hook-dump reader, the guard of `runPreCommit`); pre-commit paths that `bun run ci` repeats | Every refusal of a private address in a commit, a pushed tag and a merged signed tag; replace refs; the large history of step 189; the approved list of hook commands |
+| `scripts/changelog.test.ts`                                  |   657 | All but one case each of heading shapes, setext headings, footnotes, link definitions and fences                                                                                                  | Tag forms, moving the entries, each example of a refusal that the release guide gives, a failing git-cliff, the atomic write                                          |
+| `site/scripts/check-doc-anchors.test.ts`                     |   362 | Which line a message names for include forms the site does not use; page counts in the success message; guards against a scanner the TypeScript compiler replaced                                 | Every kind of wrong anchor, and what declares a name                                                                                                                  |
+| `site/scripts/check-mermaid.test.ts`                         |   322 | Shapes of a raw `<Mermaid>` tag, bare CR line endings, a caller that already has a window                                                                                                         | Broken diagrams, includes, dynamic routes, symbolic links, the run under Bun                                                                                          |
+| `e2e/examples/preview-lock.spec.ts`                          |   106 | The file: it guards one Vite flag, and without the flag the run stops with a message that names the cause                                                                                         | —                                                                                                                                                                     |
+| `scripts/demo/lines.test.ts`, `scripts/demo/request.test.ts` |    13 | Two repeats and one notice inside another line                                                                                                                                                    | The rest                                                                                                                                                              |
 
 ## How each repeat was shown
 
-For each test removed as a repeat, the script was broken in the one place it guards: the removed test and the one that stays both failed, and both passed on the unbroken script. The two launcher claims ran on GitHub.
+For each test removed as a repeat, the script was broken in the one place it guards: the removed test and the one that stays both failed, and both passed on the unbroken script.
 
 Six removals in `check-push-email.test.ts` were withdrawn: the guard in the file's `runPreCommit` fails first whatever is broken, so those breaks showed nothing. The approved list of hook commands was marked for removal as a second copy of `lefthook.yml`; it stays, because that guard uses it.
 
@@ -93,6 +92,24 @@ The scripts were broken once for each of R4-5, R4-6, R4-8 and R4-9 (its commit a
 | R5-3 | P1  | Nothing tests a version already present as the text of an image, which the guide names                                                           | accepted | One heading more in the same test                                                                                                                                                              |
 | R5-4 | P2  | When the conversion test times out, what it started can stay for ten minutes                                                                     | accepted | The stand-in for ffmpeg now ends by itself ten seconds after the test's limit, and the recorder and its demo with it                                                                           |
 | R5-5 | P2  | Nothing tests that a developer's own preview runs beside Playwright's (R1-8, R3-6 again)                                                         | rejected | The new argument is right that CI stays green, but the preview that fails names the lock and the flag, and nothing else is lost                                                                |
+
+## Round 6 (`49148157`): merge after fixes
+
+Two files had drawn findings in every round, each time for a narrower case, so both were settled as a whole instead of one case at a time:
+
+- **`e2e/demo/launcher.spec.ts` is out of this step.** It is back as it is on `main`, about 360 lines, so this branch changes nothing in how the demo's launcher and recorder are tested. The rows above that restored or changed a test in it (R2-1, R3-1 to R3-3, R4-1 to R4-4, R5-1, R5-2, R5-4) no longer apply.
+- **`scripts/changelog.test.ts` now follows the release guide.** Every example that `docs/releasing.md` gives of a heading or a line that is refused, or that is no section or no entry, is a row in a table.
+
+| #    | Sev | Finding                                                                            | Decision | Resolution                                        |
+| ---- | --- | ---------------------------------------------------------------------------------- | -------- | ------------------------------------------------- |
+| R6-1 | P1  | A conversion started after the stop can be killed before the test sees it          | settled  | The file is as on `main`                          |
+| R6-2 | P1  | The port test cannot tell when the stopping notice is printed                      | settled  | The same                                          |
+| R6-3 | P1  | Nothing tests that the recorder checks the hub's port before it builds             | settled  | The same; that test is back with the file         |
+| R6-4 | P1  | Nothing tests a version already present in inline HTML                             | accepted | One of the guide's examples, which are all in now |
+| R6-5 | P1  | Nothing tests a changelog that mixes line endings                                  | accepted | One case: an entry with a CRLF line in an LF file |
+| R6-6 | P2  | When the conversion test times out, what it started can stay for up to two minutes | settled  | The file is as on `main`                          |
+
+The changelog script was broken four ways: inline HTML ignored, line endings made one, nested headings read as sections, and a second unreleased heading noticed only in brackets. Each time only the cases for it failed.
 
 ## Decision concerns
 
