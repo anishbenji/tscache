@@ -1,6 +1,6 @@
 # Step 189 — the push-email test that failed every flake hunt
 
-Branch: `fix/189-push-email-test` · Reviewer: GPT-6.2 Sol (high) · Rounds: 2 · Status: in review · Verdict after triage: pending
+Branch: `fix/189-push-email-test` · Reviewer: GPT-6.2 Sol (high) · Rounds: 3 · Status: settled · Verdict after triage: merge
 
 ## Scope
 
@@ -37,6 +37,10 @@ The limit of 5 s and the 26,000 commits stay. With either `maxBuffer` of `check-
 | #    | Sev | Finding                                                                                     | Decision | Resolution                                                                                                                                                 |
 | ---- | --- | ------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | R2-1 | P1  | Nothing tests the refusal added for R1-1: with `log.error` ignored, every test still passes | accepted | A test with a stand-in for git, which reports `ENOBUFS` beside status 0 for the log and for the commits in turn. With either check removed, its case fails |
+
+## Round 3 (`8ecdca7d`): merge
+
+No findings.
 
 ## Decision concerns
 
