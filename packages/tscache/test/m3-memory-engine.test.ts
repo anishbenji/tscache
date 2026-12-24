@@ -12,6 +12,7 @@ import { ConfigError } from "../src/errors";
 import { Orchestrator } from "../src/orchestrator/orchestrator";
 import { DenseSegment } from "../src/segment/dense";
 import type { Segment } from "../src/segment/types";
+import type { GetResult, Range } from "../src/types";
 import { rng } from "./cache-model";
 import {
   batch,
@@ -391,36 +392,49 @@ describe("M3 engine contracts (design §5 tests 1–12)", () => {
             truth.set(t, random.int(-10, 10));
       };
       redraw();
-      const check = () => {
-        for (let start = -8; start <= 15; start++)
-          for (let end = start; end <= 15; end++) {
-            const a = bounded.get("a", span(start, end));
-            const b = reference.get("a", span(start, end));
-            for (const range of a.coverage) {
-              for (let slot = range.start; slot <= range.end; slot++) {
-                expect(
-                  b.coverage.some((r) => r.start <= slot && slot <= r.end),
-                  `seed=${seed}, slot=${slot}`,
-                ).toBe(true);
-                // Compare absence too: a lost point must never become a confirmed gap.
-                const ai = [...a.timestamps].indexOf(slot);
-                const bi = [...b.timestamps].indexOf(slot);
-                expect(ai === -1).toBe(bi === -1);
-                if (ai !== -1)
-                  expect(a.fields.value?.[ai]).toBe(b.fields.value?.[bi]);
-              }
-            }
-            expect(a.misses.every((miss) => miss.reason === "uncached")).toBe(
-              true,
-            );
-          }
+      // A read is a use, so a step reads only its own range: reading every
+      // range each time would give every step the same order of use, and so
+      // the same evictions. `coverage` and the cache's state below the engine
+      // are no use, so they look at the whole.
+      const check = (range: Range) => {
+        const where = `seed=${seed}, range=${range.start}..${range.end}`;
+        const all = span(-8, 15);
+        const read = bounded.get("a", range);
+        reference.get("a", range);
+        const a = cacheStateOf(bounded, "a").get(all);
+        const b = cacheStateOf(reference, "a").get(all);
+        const rows = (r: GetResult) =>
+          new Map([...r.timestamps].map((t, i) => [t, r.fields.value?.[i]]));
+        const [inA, inB] = [rows(a), rows(b)];
+        const known = reference.coverage("a", all);
+        for (const part of [...read.coverage, ...a.coverage]) {
+          expect(
+            known.some((r) => r.start <= part.start && part.end <= r.end),
+            where,
+          ).toBe(true);
+        }
+        for (const part of a.coverage) {
+          // Compare absence too: a lost point must never become a confirmed gap.
+          const slots = times(part.start, part.end);
+          expect(
+            slots.map((slot) => inA.get(slot)),
+            where,
+          ).toEqual(slots.map((slot) => inB.get(slot)));
+        }
+        const got = rows(read);
+        for (const part of read.coverage)
+          for (const slot of times(part.start, part.end))
+            expect(got.get(slot), where).toBe(inB.get(slot));
+        expect(read.misses.every((miss) => miss.reason === "uncached")).toBe(
+          true,
+        );
       };
       // Guaranteed eviction before random operations (no vacuous subset property).
       for (const e of [bounded, reference])
         for (const slot of [-8, 0, 8])
           e.put("a", batch([slot], [truth.get(slot) as number]));
-      check();
-      for (let step = 0; step < 48; step++) {
+      check(span(-8, 15));
+      for (let step = 0; step < 240; step++) {
         const start = random.int(-8, 12);
         const end = Math.min(15, start + random.int(0, 5));
         const ts = times(start, end).filter((t) => truth.has(t));
@@ -448,9 +462,10 @@ describe("M3 engine contracts (design §5 tests 1–12)", () => {
               e.clear("a");
               break;
           }
-        check();
+        check(span(start, end));
         if (operation === 5) redraw();
       }
+      check(span(-8, 15));
       expect(seen.size).toBe(6);
       expect(bounded.memoryStats().evictedPages).toBeGreaterThan(0);
       function randomWatermark(step: number): number {

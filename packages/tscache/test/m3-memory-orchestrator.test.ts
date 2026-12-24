@@ -182,6 +182,41 @@ describe("M3 orchestration and engine-level RPC contracts", () => {
     expect([...e.get("a", whole).timestamps]).toEqual(times(12, 15));
   });
 
+  it("a cache cleared while a get waits is fetched again, and the get lets go of its pages", async () => {
+    const gate = deferred<void>();
+    const entered = deferred<void>();
+    const requests = fetching(async ({ range }) => {
+      if (requests.length === 1) {
+        entered.resolve();
+        await gate.promise;
+      }
+      return batch(times(range.start, range.end));
+    });
+    const e = new MemoryEngine({ memoryBudget: PAGE_BYTES });
+    e.cache(config());
+    e.put("a", batch(times(0, 3)));
+    const o = new Orchestrator(e, () => {});
+    await o.load({ module: fetcherModule });
+    const pending = o.get("a", span(0, 7));
+    await entered.promise;
+    e.clear("a");
+    gate.resolve();
+    const result = await pending;
+    // What was asked before the clear is dropped (N29), so all of it is asked
+    // again, not only what the clear took.
+    expect(requests.map(({ range }) => range)).toEqual([
+      span(3, 7),
+      span(0, 7),
+    ]);
+    expect([...result.timestamps]).toEqual(times(0, 7));
+    expect(result.misses).toEqual([]);
+    expect(e.memoryStats()).toMatchObject({
+      bytes: PAGE_BYTES,
+      pinnedBytes: 0,
+    });
+    expect(engineMemoryInternals(e).pinnedPages).toBe(0);
+  });
+
   it.each(["cacheOnly", "no fetcher"])(
     "4/7: %s reads are uses and register no pending-get pin",
     async (mode) => {

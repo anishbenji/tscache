@@ -140,6 +140,7 @@ const OUTCOMES = [
   "fault in a field array",
   "fault in a slot array",
   "fault in a mask",
+  "fault in a long typed put",
 ] as const;
 
 /** The same present points with the same values (NaN and −0 included). */
@@ -247,7 +248,8 @@ function runCase(
       ? model.inward(range)
       : Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
     const chosen = new Set<number>();
-    const n = r.int(0, 10);
+    // Past 16 distinct points a put reads typed columns through views.
+    const n = r.int(0, 3) === 0 ? 40 : r.int(0, 10);
     for (let i = 0; i < n && candidates.length > 0; i++)
       chosen.add(r.pick(candidates));
     const slots = [...chosen].sort((x, y) => x - y);
@@ -259,7 +261,8 @@ function runCase(
     if (kind === 0)
       meta = { finalizedUntil: model.ms(r.int(lo, hi + 2)) + r.pick([0, 0.5]) };
     else if (kind === 1) meta = { version: r.pick(["v1", "v2"]) };
-    const batch = batchOf(model, slots, columns, meta, r.int(0, 1) === 1);
+    const typed = r.int(0, 1) === 1;
+    const batch = batchOf(model, slots, columns, meta, typed);
     const options = range === undefined ? undefined : { range };
     log.push(
       `put slots=${show(slots)} range=${show(range)} meta=${show(meta)}`,
@@ -303,6 +306,7 @@ function runCase(
     }
     log.push(`  ^ failed by injection in ${firedIn}`);
     note(`fault in ${firedIn}`);
+    if (typed && slots.length >= 16) note("fault in a long typed put");
 
     // onMutate fires once for a put that passed validation and never for
     // one that did not (§4.10.4).
