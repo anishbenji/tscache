@@ -7,6 +7,22 @@ says to commit `design/boards/`, do not. A fresh clone starts with no boards; th
 **Run Tinka with Bun here.** Wherever the instructions below or the Tinka docs say `node`, use
 `bun` instead, for example `bun tinka/app/cli.mjs start --config tinka/local/config.json`.
 
+## Install the pinned release
+
+Use this in place of the install and update commands in Tinka's own text below. Plain
+`tinka/setup.mjs` and `tinka/app/cli.mjs update` run whatever release is newest, checked only against a
+checksum from that same release, so they would not notice a hijacked one. `tinka/pinned.sha256` names
+the release this project uses and its checksum. From the project root:
+
+```sh
+zip=$(awk '{print $2}' tinka/pinned.sha256) && v=${zip#tinka-} && d=$(mktemp -d) &&
+  curl -fsSL -o "$d/$zip" "https://github.com/bladnman/tinka/releases/download/${v%.zip}/$zip" &&
+  bun tinka/setup.mjs --zip "$d/$zip" --checksum tinka/pinned.sha256
+```
+
+To update Tinka, look at the new release first, then change `tinka/pinned.sha256` in a commit and run
+the same commands. Leave the update policy at `notify`: `auto` would skip the pin.
+
 <!-- tinka:start - managed by Tinka; changes between these markers are replaced -->
 ## Install or update Tinka
 
