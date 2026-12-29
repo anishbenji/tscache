@@ -1,6 +1,6 @@
 # Step 193 — Tinka for local design boards
 
-Branch: `chore/193-tinka` · Reviewer: GPT-6.2 Sol (high) · Rounds: 0 · Status: in review · Verdict after triage: pending
+Branch: `chore/193-tinka` · Reviewer: GPT-6.2 Sol (high) · Rounds: 1 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
@@ -13,3 +13,17 @@ Branch: `chore/193-tinka` · Reviewer: GPT-6.2 Sol (high) · Rounds: 0 · Status
 ## Security
 
 An automated review of the first commit found that `tinka/setup.mjs` downloads and runs the newest release, checked only against a checksum from that same release. Accepted: `TINKA.md` now installs one pinned release against a checksum kept in this repository. Tested on a clean clone: the pinned release installs, and a changed checksum is refused before anything is unpacked. Limit: nothing stops a person from running plain `setup.mjs`. No CI job, hook or package script runs it.
+
+## Round 1 (`83283964`) — reviewer verdict: merge after fixes
+
+| #    | Sev | Finding                                                | Decision | Resolution                                                                                                                                                                                                                                                                   |
+| ---- | --- | ------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1-1 | P1  | Routine code reviews can trigger unrelated board edits | accepted | Confirmed by reading: the marked block of `TINKA.md` runs the inbox when "a review" is mentioned, and the one in `AGENTS.md` asks every agent to use boards unprompted. Fixed in 2fc4197a: limits above both blocks keep reviewers, headless sessions and children off Tinka |
+
+## Contract-test changes
+
+None.
+
+## Decision concerns
+
+None.
