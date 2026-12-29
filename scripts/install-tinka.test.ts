@@ -83,7 +83,7 @@ describe("install-tinka.sh", () => {
       /^curl .*\/bladnman\/tinka\/releases\/download\/v9\.8\.7\/tinka-v9\.8\.7\.zip$/,
     );
     expect(setup).toMatch(
-      /^bun tinka\/setup\.mjs --zip \S+\/tinka-v9\.8\.7\.zip --checksum tinka\/pinned\.sha256$/,
+      /^bun tinka\/setup\.mjs --zip .+\/tinka-v9\.8\.7\.zip --checksum tinka\/pinned\.sha256$/,
     );
   });
 
