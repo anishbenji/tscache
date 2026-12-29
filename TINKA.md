@@ -16,9 +16,15 @@ review is never a reason to open the inbox (`AGENTS.md`, Tinka boards: limits).
 Use this in place of the install and update commands in Tinka's own text below. Plain
 `tinka/setup.mjs` and `tinka/app/cli.mjs update` run whatever release is newest, checked only against a
 checksum from that same release, so they would not notice a hijacked one. `tinka/pinned.sha256` names
-the release this project uses and its checksum. From the project root:
+the release this project uses and its checksum. From the project root, first keep
+the local files out of git on every branch of this clone (`.gitignore` covers only branches that have it,
+so switching to an older one would offer the boards to `git add`), then install:
 
 ```sh
+exclude=$(git rev-parse --git-path info/exclude) && mkdir -p "$(dirname "$exclude")" &&
+  for rule in /design/boards/ /tinka/app/ /tinka/local/ '/tinka/.app.*'; do
+    grep -qxF "$rule" "$exclude" 2>/dev/null || printf '\n%s\n' "$rule" >> "$exclude"
+  done
 zip=$(awk '{print $2}' tinka/pinned.sha256) && v=${zip#tinka-} && d=$(mktemp -d) &&
   curl -fsSL -o "$d/$zip" "https://github.com/bladnman/tinka/releases/download/${v%.zip}/$zip" &&
   bun tinka/setup.mjs --zip "$d/$zip" --checksum tinka/pinned.sha256
