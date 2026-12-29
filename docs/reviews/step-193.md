@@ -1,6 +1,6 @@
 # Step 193 — Tinka for local design boards
 
-Branch: `chore/193-tinka` · Reviewer: GPT-6.2 Sol (high) · Rounds: 2 · Status: in review · Verdict after triage: pending
+Branch: `chore/193-tinka` · Reviewer: GPT-6.2 Sol (high) · Rounds: 3 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
@@ -27,6 +27,16 @@ R1-1 is confirmed fixed.
 | #    | Sev | Finding                                                      | Decision | Resolution                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ---- | --- | ------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | R2-1 | P1  | A symlink can put private boards outside the Git ignore rule | rejected | Needs a person to replace `design/boards` with a symlink into a tracked folder by hand, which is choosing to track the boards. Checked: no code in `tinka/setup.mjs` or the installed app creates a symlink; the repository tracks none; `design` and `design/boards` are real directories; setup creates the folder with `mkdir` at the path in `tinka/project.json`, which the ignore rule covers; `git add -A -n` stages no board file |
+
+## Round 3 (`8f7d75a5`) — reviewer verdict: merge after fixes
+
+R1-1 is confirmed fixed, and the rejection of R2-1 stands.
+
+| #    | Sev | Finding                                                                         | Decision | Resolution                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---- | --- | ------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R3-1 | P1  | Switching to an older branch exposes private boards and local config to staging | accepted | Reproduced in a clone: on `a935487b`, `git add -A -n` listed a board, the app and the local config. Fixed in 92eefbbd: the install steps in `TINKA.md` write the rules to the clone's own `info/exclude`, which holds on every branch and in every worktree. The same test, after an install and a reinstall in Bash and in zsh, now lists nothing; it also caught the `tinka/.app.*` backups, beyond the finding |
+
+**Convergence.** R2-1 and R3-1 both concern how the boards stay out of git, so the approach changed instead of the rule being patched: the protection belongs to the clone, not to a branch. `.gitignore` stays for a clone where the install steps have not run yet.
 
 ## Contract-test changes
 
