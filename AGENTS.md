@@ -53,7 +53,7 @@ The marked section below is Tinka's own text, and Tinka rewrites it. These limit
 
 - Boards are for a session where the user is talking to the agent. A reviewer, a headless session and a delegated child never start Tinka, change a board or read its inbox.
 - "Review", "comments" and "feedback" there mean comments left on a board. A code review, a pull request or a review round is never a reason to open the inbox.
-- Run Tinka with `bun`, and install or update it only as `TINKA.md` says (Install the pinned release).
+- Run Tinka with `bun`, and install or update it only with `bash scripts/install-tinka.sh` (`TINKA.md`).
 
 <!-- tinka:start - managed by Tinka; changes between these markers are replaced -->
 ## Tinka
