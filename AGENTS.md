@@ -47,6 +47,14 @@ The resolved decisions are indexed in architecture §7 (starter §9, 2026-06-11)
 
 Every review — automated or prompted — checks the diff against `docs/review-checklist.md` and reports in the output format defined there, most severe first. Prioritise violations of locked decisions and the invariants in that checklist over style. Only report issues tied to a specific line and a concrete failure scenario.
 
+## Tinka boards: limits
+
+The marked section below is Tinka's own text, and Tinka rewrites it. These limits win over it and over `TINKA.md`:
+
+- Boards are for a session where the user is talking to the agent. A reviewer, a headless session and a delegated child never start Tinka, change a board or read its inbox.
+- "Review", "comments" and "feedback" there mean comments left on a board. A code review, a pull request or a review round is never a reason to open the inbox.
+- Run Tinka with `bun`, and install or update it only as `TINKA.md` says (Install the pinned release).
+
 <!-- tinka:start - managed by Tinka; changes between these markers are replaced -->
 ## Tinka
 

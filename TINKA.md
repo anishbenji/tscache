@@ -7,6 +7,10 @@ says to commit `design/boards/`, do not. A fresh clone starts with no boards; th
 **Run Tinka with Bun here.** Wherever the instructions below or the Tinka docs say `node`, use
 `bun` instead, for example `bun tinka/app/cli.mjs start --config tinka/local/config.json`.
 
+**Who uses boards.** Only an agent in conversation with the user, and the inbox only when the user asks
+about board comments. Reviewers, headless sessions and delegated children leave Tinka alone; a code
+review is never a reason to open the inbox (`AGENTS.md`, Tinka boards: limits).
+
 ## Install the pinned release
 
 Use this in place of the install and update commands in Tinka's own text below. Plain
