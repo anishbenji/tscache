@@ -1,6 +1,6 @@
 # Step 193 — Tinka for local design boards
 
-Branch: `chore/193-tinka` · Reviewer: GPT-6.2 Sol (high) · Rounds: 1 · Status: in review · Verdict after triage: pending
+Branch: `chore/193-tinka` · Reviewer: GPT-6.2 Sol (high) · Rounds: 2 · Status: in review · Verdict after triage: pending
 
 ## Scope
 
@@ -19,6 +19,14 @@ An automated review of the first commit found that `tinka/setup.mjs` downloads a
 | #    | Sev | Finding                                                | Decision | Resolution                                                                                                                                                                                                                                                                   |
 | ---- | --- | ------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | R1-1 | P1  | Routine code reviews can trigger unrelated board edits | accepted | Confirmed by reading: the marked block of `TINKA.md` runs the inbox when "a review" is mentioned, and the one in `AGENTS.md` asks every agent to use boards unprompted. Fixed in 2fc4197a: limits above both blocks keep reviewers, headless sessions and children off Tinka |
+
+## Round 2 (`634841b1`) — reviewer verdict: merge after fixes
+
+R1-1 is confirmed fixed.
+
+| #    | Sev | Finding                                                      | Decision | Resolution                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---- | --- | ------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R2-1 | P1  | A symlink can put private boards outside the Git ignore rule | rejected | Needs a person to replace `design/boards` with a symlink into a tracked folder by hand, which is choosing to track the boards. Checked: no code in `tinka/setup.mjs` or the installed app creates a symlink; the repository tracks none; `design` and `design/boards` are real directories; setup creates the folder with `mkdir` at the path in `tinka/project.json`, which the ignore rule covers; `git add -A -n` stages no board file |
 
 ## Contract-test changes
 
