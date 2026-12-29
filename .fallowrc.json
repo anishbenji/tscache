@@ -34,6 +34,8 @@
   // which may not exist yet: the pre-push hook runs Fallow beside the build,
   // and `bun run fallow` can run in a checkout that was never built.
   "ignoreUnresolvedImports": ["@anishbenji/tscache", "@anishbenji/tscache/**"],
+  // Tinka's own installer (TINKA.md): third-party, replaced on every update.
+  "ignorePatterns": ["tinka/**"],
   "workspaces": {
     "packages": [
       "packages/*",

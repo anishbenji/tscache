@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "includes": ["**", "!.claude"]
+    "includes": ["**", "!.claude", "!tinka"]
   },
   "formatter": {
     "enabled": true,
@@ -40,6 +40,12 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["AGENTS.md"],
+      "formatter": {
+        "enabled": false
+      }
+    },
     {
       "includes": [".fallowrc.json", "**/tsconfig*.json"],
       "json": {
