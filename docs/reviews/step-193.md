@@ -1,6 +1,6 @@
 # Step 193 — Tinka for local design boards
 
-Branch: `chore/193-tinka` · Reviewer: GPT-6.2 Sol (high) · Rounds: 4 · Status: in review · Verdict after triage: pending
+Branch: `chore/193-tinka` · Reviewer: GPT-6.2 Sol (high) · Rounds: 5 · Status: settled · Verdict after triage: merge
 
 ## Scope
 
@@ -47,6 +47,14 @@ R1-1 is confirmed fixed, and the rejection of R2-1 stands.
 | R4-1 | P1  | Tinka installation continues if Git cannot save the privacy rules | accepted | Realistic: a sandbox can make `.git` read-only. Fixed in f506632e: `scripts/install-tinka.sh` replaces the pasted steps and stops at the first failure. Its test fails when `set -e` is removed. In a clean clone the real install and a reinstall work, and a wrong checksum or a read-only exclude file leaves no app |
 
 **Convergence.** The third finding in a row on the install steps, so the steps were redesigned, not patched: a tested script instead of commands to paste.
+
+## Round 5 (`28bc5018`) — reviewer verdict: merge
+
+R1-1, R3-1 and R4-1 are confirmed fixed, and the rejection of R2-1 stands. No P0 or P1: settled.
+
+| #    | Sev | Finding                                                           | Decision | Resolution                                                                  |
+| ---- | --- | ----------------------------------------------------------------- | -------- | --------------------------------------------------------------------------- |
+| R5-1 | P3  | Installer test fails when the temporary directory contains spaces | accepted | Fixed in fab6595e; the test passes with `TMPDIR` set to a path with a space |
 
 ## Contract-test changes
 
