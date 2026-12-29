@@ -12,3 +12,5 @@ playwright-report/
 # Stryker's reports and sandboxes (docs/benchmarks/mutation.md)
 reports/mutation/
 .stryker-tmp/
+# Tinka boards stay on this machine: they link to private files (TINKA.md)
+/design/boards/

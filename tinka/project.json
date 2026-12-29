@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "projectLabel": "tscache",
+  "boards": "design/boards",
+  "repo": "bladnman/tinka"
+}

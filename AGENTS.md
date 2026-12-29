@@ -46,3 +46,27 @@ The resolved decisions are indexed in architecture §7 (starter §9, 2026-06-11)
 ## Code Review Rules
 
 Every review — automated or prompted — checks the diff against `docs/review-checklist.md` and reports in the output format defined there, most severe first. Prioritise violations of locked decisions and the invariants in that checklist over style. Only report issues tied to a specific line and a concrete failure scenario.
+
+<!-- tinka:start - managed by Tinka; changes between these markers are replaced -->
+## Tinka
+
+This project has Tinka boards. Use them without being asked:
+- **Thinking together** (a brainstorm, a plan, a choice, "help me think"): once there are two or three
+  ideas worth keeping, open a board and keep it true as you talk: one big sentence, one picture you
+  make, three points at most. First read "Thinking together on a board" in `tinka/app/docs/QUICKREF.md`.
+- **Anything to look at** (designs, mockups, images, diagrams, prototypes, screenshots for review): add
+  it to a board as well as showing it the usual way. `tinka/app/docs/KINDS.md` says where.
+
+Never make a wall of sticky notes. Say less, bigger, with a picture.
+
+Whenever you mention something on a board, in any message, old or new, yours or a helper's, give its own
+Tinka link. Show pictures in the chat with their links, never a file path or image link instead. Helpers
+hand back links; pass them on. Not on a board yet? Add it, or say so. Links open only on this computer:
+if the user may be away, send the picture and say that.
+Read [TINKA.md](TINKA.md) for which board to use, how to add work, find a link, and install or restore Tinka.
+
+When returning to boards, run this project's `start` command from TINKA.md, even if a saved URL answers.
+If `node` fails or prints nothing, use the full path of a v22+ one:
+`find ~/.nvm /opt/homebrew/bin /usr/local/bin -path '*bin/node'`. Start says when it has
+checked its address: always give the person the one it prints. Never stop or change another instance.
+<!-- tinka:end -->
