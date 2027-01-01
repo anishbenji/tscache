@@ -10,9 +10,9 @@
   "dependencies": {
     "@examples/mock-backend": "workspace:*",
     "@reference/shared": "workspace:*",
-    "@solidjs/web": "2.0.4",
+    "@solidjs/web": "2.0.6",
     "@tscache/integrations": "workspace:*",
-    "solid-js": "2.0.4",
+    "solid-js": "2.0.6",
     "@anishbenji/tscache": "workspace:*"
   },
   "devDependencies": {
