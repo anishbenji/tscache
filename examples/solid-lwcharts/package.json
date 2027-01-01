@@ -16,7 +16,7 @@
     "@anishbenji/tscache": "workspace:*"
   },
   "devDependencies": {
-    "vite": "^8.4.0",
+    "vite": "^8.4.6",
     "@solidjs/vite-plugin": "3.0.1"
   }
 }
