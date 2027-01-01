@@ -22,7 +22,7 @@
     "@anishbenji/tscache": "workspace:*"
   },
   "devDependencies": {
-    "vite": "^8.4.0",
-    "ws": "^8.23.1"
+    "vite": "^8.4.6",
+    "ws": "^8.23.4"
   }
 }
